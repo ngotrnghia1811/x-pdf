@@ -32,6 +32,12 @@ body {
   height: 100%;
 }
 
+/* WHY: a class with display: flex wins over the hidden attribute. Without
+   this rule the file list stays on screen under the PDF view. */
+[hidden] {
+  display: none !important;
+}
+
 button,
 .bar-button {
   font: inherit;
@@ -270,7 +276,10 @@ button,
   padding-top: calc(6px + env(safe-area-inset-top));
   background: var(--bar);
   border-bottom: 1px solid var(--line);
-  overflow-x: auto;
+  /* WHY wrap: on the iPad mini 5 (768 px wide) one row cuts off Undo, Redo
+     and the zoom. A second row keeps every button in reach. */
+  flex-wrap: wrap;
+  row-gap: 6px;
   flex: none;
 }
 
