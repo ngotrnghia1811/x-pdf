@@ -112,17 +112,28 @@ async function waitStrokes(page, wanted, timeout = 3000) {
 
 // A synthetic drag of Pointer Events from (fx0, fy0) to (fx1, fy1), in
 // fractions of page 1. The pause between moves lets the page draw frames.
-const drag = (page, { pointerType, pointerId = 1, from, to, steps = 20 }) =>
+// WHY a size: the page takes a contact of 1 px or less as the stylus (R32).
+// A finger is about 50 px. A touch drag is a finger unless `size` says so.
+// `stylusTouch` sends a Touch with touchType "stylus" after the pointerdown.
+const drag = (page, { pointerType, pointerId = 1, from, to, steps = 20, size, stylusTouch = false }) =>
   page.evaluate(
-    async ({ pointerType, pointerId, from, to, steps }) => {
+    async ({ pointerType, pointerId, from, to, steps, size, stylusTouch }) => {
       const scroller = document.querySelector(".scroller")
       const rect = document.querySelector('.page[data-page="1"]').getBoundingClientRect()
       const at = (f) => [rect.left + rect.width * f[0], rect.top + rect.height * f[1]]
+      const side = size ?? (pointerType === "touch" ? 50 : 1)
       const fire = (type, [x, y]) =>
         scroller.dispatchEvent(
-          new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType, isPrimary: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pressure: type === "pointerup" ? 0 : 0.5 }),
+          new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType, isPrimary: true, clientX: x, clientY: y, width: side, height: side, button: 0, buttons: type === "pointerup" ? 0 : 1, pressure: type === "pointerup" ? 0 : 0.5 }),
         )
       fire("pointerdown", at(from))
+      if (stylusTouch) {
+        const [x, y] = at(from)
+        // WHY defineProperty: Chromium drops touchType from the Touch constructor.
+        const touch = new Touch({ identifier: pointerId, target: scroller, clientX: x, clientY: y, radiusX: 0, radiusY: 0 })
+        Object.defineProperty(touch, "touchType", { value: "stylus" })
+        scroller.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch] }))
+      }
       for (let i = 1; i <= steps; i++) {
         await new Promise((r) => setTimeout(r, 8))
         fire("pointermove", at([from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps]))
@@ -130,7 +141,7 @@ const drag = (page, { pointerType, pointerId = 1, from, to, steps = 20 }) =>
       fire("pointerup", at(to))
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     },
-    { pointerType, pointerId, from, to, steps },
+    { pointerType, pointerId, from, to, steps, size, stylusTouch },
   )
 
 // A two-finger tap made of touch Pointer Events. Desktop WebKit cannot make
@@ -140,7 +151,7 @@ const twoFingerTaps = (page, count) =>
     const scroller = document.querySelector(".scroller")
     const rect = scroller.getBoundingClientRect()
     const fire = (type, id, x) =>
-      scroller.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: "touch", isPrimary: id === 11, clientX: x, clientY: rect.top + 300, buttons: type === "pointerup" ? 0 : 1 }))
+      scroller.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: "touch", isPrimary: id === 11, clientX: x, clientY: rect.top + 300, width: 50, height: 50, buttons: type === "pointerup" ? 0 : 1 }))
     for (let i = 0; i < count; i++) {
       fire("pointerdown", 11, rect.left + 200)
       fire("pointerdown", 12, rect.left + 300)
@@ -298,6 +309,44 @@ async function checkBrowser(name, launcher, launchOptions) {
     await drag(page, { pointerType: "mouse", pointerId: 1, from: [0.2, 0.55], to: [0.8, 0.55] })
     const after7 = await waitStrokes(page, 4)
     expect(after7 === 4, `${name}: 7 a mouse drag with the pen draws one stroke`, `count ${after7}`)
+
+    // 7b. Q-A 6.2: after a color tap, a stylus that Safari reports as a touch
+    // (contact 0.5 x 0.5 px) draws and never scrolls. A finger still scrolls.
+    // Cmd+Z removes the test stroke again, so the counts below stay.
+    const scrollTop = () => page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    await page.click('.swatch[data-color]:nth-child(2)')
+    const after7bTap = await page.evaluate(() => {
+      const scroller = document.querySelector(".scroller")
+      const captured = [1, 2, 3, 4, 5, 6, 7, 8, 9].some((id) => scroller.hasPointerCapture(id))
+      return { focus: document.activeElement?.tagName ?? "none", captured }
+    })
+    expect(after7bTap.focus !== "BUTTON" && !after7bTap.captured, `${name}: 7b after a color tap no button keeps the focus and no pointer is captured`, `focus ${after7bTap.focus}, captured ${after7bTap.captured}`)
+    const top7b = await scrollTop()
+    await drag(page, { pointerType: "touch", pointerId: 8, size: 0.5, from: [0.2, 0.6], to: [0.8, 0.5] })
+    const after7b = await waitStrokes(page, 5)
+    const top7b2 = await scrollTop()
+    expect(after7b === 5 && top7b2 === top7b, `${name}: 7c a 0.5 px touch contact after a color tap draws and does not scroll`, `count ${after7b}, scrollTop ${top7b} -> ${top7b2}`)
+    await drag(page, { pointerType: "touch", pointerId: 9, size: 50, from: [0.5, 0.6], to: [0.5, 0.45] })
+    const after7d = await strokeCount(page)
+    const top7d = await scrollTop()
+    expect(after7d === 5 && top7d > top7b2 + 50, `${name}: 7d a 50 px touch contact still scrolls and does not draw`, `count ${after7d}, scrollTop ${top7b2} -> ${top7d}`)
+    // WHY the wait: the finger scroll of 7d moves on with its inertia for about 1.5 s.
+    await page.waitForTimeout(2000)
+    await page.evaluate(() => (document.querySelector(".scroller").scrollTop = 0))
+    await page.waitForTimeout(100)
+    if (name === "chromium") {
+      const top7e = await scrollTop()
+      await drag(page, { pointerType: "touch", pointerId: 10, size: 50, stylusTouch: true, from: [0.2, 0.65], to: [0.8, 0.65] })
+      const after7e = await waitStrokes(page, 6)
+      const top7e2 = await scrollTop()
+      expect(after7e === 6 && top7e2 === top7e, `${name}: 7e a 50 px touch contact with a Touch of touchType stylus draws and does not scroll`, `count ${after7e}, scrollTop ${top7e} -> ${top7e2}`)
+      await page.keyboard.press("Meta+z")
+    } else {
+      report("SKIP", `${name}: 7e a touch contact with a Touch of touchType stylus`, "desktop WebKit cannot make Touch objects. The unit tests cover the rule")
+    }
+    await page.keyboard.press("Meta+z")
+    const after7f = await waitStrokes(page, 4)
+    expect(after7f === 4, `${name}: 7f Cmd+Z removes the test strokes of step 7`, `count ${after7f}`)
 
     // 8. Two-finger double tap is undo, triple tap is redo. Cmd+Z, Cmd+Shift+Z.
     await twoFingerTaps(page, 2)

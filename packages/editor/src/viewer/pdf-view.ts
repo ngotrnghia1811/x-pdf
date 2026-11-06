@@ -402,14 +402,14 @@ export class PdfView implements ViewInputHost {
     this.scheduleLivePaint()
   }
 
-  drawEnd(event: PointerEvent): void {
+  drawEnd(event: PointerEvent | null): void {
     if (this.eraserLast) {
       this.eraserLast = null
       this.options.ink.endStep()
       return
     }
     const info = this.live.info
-    if (info) {
+    if (info && event) {
       const point = this.pagePoint(event.clientX, event.clientY, info.page - 1)
       this.live.add([point.x, point.y])
     }

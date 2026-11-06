@@ -1,10 +1,12 @@
+import { TouchLog, sameContact, type ContactKind, type PointerContact } from "../input/contact-kind"
 import { TAP_MAX_MOVE_PX, TwoFingerTaps } from "../input/two-finger-taps"
 
 // Sorts the input of the PDF view (Q-A 5.3 lines 1 and 2):
-// - pointerType "pen" draws or erases. It never scrolls.
+// - The stylus draws or erases. It never scrolls. contact-kind.ts finds the
+//   stylus also when Safari reports it as pointerType "touch" (Q-A 6.2).
 // - pointerType "mouse" draws or erases with the left button.
-// - pointerType "touch" never draws. One finger scrolls. Two fingers pinch
-//   to zoom around their center. Two-finger taps are undo and redo.
+// - A finger never draws. One finger scrolls. Two fingers pinch to zoom
+//   around their center. Two-finger taps are undo and redo.
 // - While a pen or mouse stroke is down, touches do nothing. WHY: the palm
 //   rests on the glass while the stylus writes.
 // - A plain wheel scrolls (the browser does it). Ctrl+wheel (a trackpad pinch
@@ -21,7 +23,8 @@ export interface ViewInputHost {
   readonly scroller: HTMLElement
   drawStart(event: PointerEvent): boolean
   drawMove(points: PointerEvent[], predicted: PointerEvent[]): void
-  drawEnd(event: PointerEvent): void
+  // No event when the stroke ends with no last point (a lost capture).
+  drawEnd(event: PointerEvent | null): void
   drawCancel(): void
   zoom(): number
   zoomTo(zoom: number, clientX: number, clientY: number): void
@@ -40,8 +43,18 @@ interface TouchPoint {
 const INERTIA_FRICTION = 0.95 // per frame of 16 ms
 const INERTIA_MIN_SPEED = 0.02 // px per ms
 
+function contactOf(e: PointerEvent): PointerContact {
+  return { pointerType: e.pointerType, width: e.width, height: e.height, x: e.clientX, y: e.clientY, time: e.timeStamp }
+}
+
 export class ViewInput {
   private drawPointer: number | null = null
+  // The kind of each pointer that is down on the view.
+  private readonly kinds = new Map<number, ContactKind>()
+  private readonly touchLog = new TouchLog()
+  // The pointerdown of each finger contact. A Touch of the stylus that comes
+  // after its pointerdown turns the contact into the stylus.
+  private readonly fingerDowns = new Map<number, PointerEvent>()
   private readonly touches = new Map<number, TouchPoint>()
   private mode: "none" | "pending" | "scroll" | "pinch" = "none"
   private pinch: { distance: number; zoom: number; cx: number; cy: number } | null = null
@@ -60,9 +73,13 @@ export class ViewInput {
     this.on(el, "pointermove", (e) => this.onMove(e as PointerEvent))
     this.on(el, "pointerup", (e) => this.onUp(e as PointerEvent))
     this.on(el, "pointercancel", (e) => this.onCancel(e as PointerEvent))
+    // WHY: a pointer that loses its capture with no pointerup must not stay
+    // down. A stale pointer blocks the next stroke or turns a touch into a pinch.
+    this.on(el, "lostpointercapture", (e) => this.onLostCapture(e as PointerEvent))
     this.on(el, "wheel", (e) => this.onWheel(e as WheelEvent), { passive: false })
-    // WHY: iOS can still start a selection or the magnifier on a long press.
-    this.on(el, "touchstart", (e) => e.preventDefault(), { passive: false })
+    // WHY preventDefault: iOS can still start a selection or the magnifier on
+    // a long press.
+    this.on(el, "touchstart", (e) => this.onTouchStart(e as TouchEvent), { passive: false })
     this.on(el, "contextmenu", (e) => e.preventDefault())
     // Safari gesture events: a trackpad pinch on the Mac. On the iPad the
     // pointer events handle the pinch, so these only stop the page zoom.
@@ -87,8 +104,18 @@ export class ViewInput {
   // ---- Pen and mouse ----------------------------------------------------
 
   private onDown(e: PointerEvent): void {
-    if (e.pointerType === "touch") return this.touchDown(e)
-    if (e.pointerType === "mouse" && e.button !== 0) return
+    const kind = this.touchLog.classify(contactOf(e))
+    if (kind === "finger") {
+      this.kinds.set(e.pointerId, kind)
+      this.fingerDowns.set(e.pointerId, e)
+      return this.touchDown(e)
+    }
+    if (kind === "mouse" && e.button !== 0) return
+    this.kinds.set(e.pointerId, kind)
+    this.penDown(e)
+  }
+
+  private penDown(e: PointerEvent): void {
     if (this.drawPointer !== null) return
     this.stopInertia()
     if (!this.host.drawStart(e)) return
@@ -101,9 +128,34 @@ export class ViewInput {
     }
   }
 
+  private onTouchStart(e: TouchEvent): void {
+    e.preventDefault()
+    for (const touch of Array.from(e.changedTouches)) {
+      const stylus = (touch as Touch & { touchType?: string }).touchType === "stylus"
+      const contact = { stylus, x: touch.clientX, y: touch.clientY, time: e.timeStamp }
+      this.touchLog.add(contact)
+      if (!stylus) continue
+      for (const [id, down] of this.fingerDowns) {
+        if (sameContact(contactOf(down), contact)) this.fingerToStylus(id, down)
+      }
+    }
+  }
+
+  // The pointerdown came first and looked like a finger. The Touch says that
+  // it is the stylus: the contact leaves the touch rules and draws.
+  private fingerToStylus(id: number, down: PointerEvent): void {
+    this.fingerDowns.delete(id)
+    this.taps.pointerCancel(id)
+    this.touches.delete(id)
+    this.resetTouchMode()
+    this.kinds.set(id, "stylus")
+    this.penDown(down)
+  }
+
   private onMove(e: PointerEvent): void {
-    if (e.pointerType === "touch") return this.touchMove(e)
-    if (e.pointerId !== this.drawPointer) return
+    const kind = this.kinds.get(e.pointerId)
+    if (kind === "finger") return this.touchMove(e)
+    if (kind === undefined || e.pointerId !== this.drawPointer) return
     e.preventDefault()
     const coalesced = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : []
     const predicted = typeof e.getPredictedEvents === "function" ? e.getPredictedEvents() : []
@@ -112,25 +164,45 @@ export class ViewInput {
   }
 
   private onUp(e: PointerEvent): void {
-    if (e.pointerType === "touch") return this.touchUp(e)
+    const kind = this.kinds.get(e.pointerId)
+    this.kinds.delete(e.pointerId)
+    this.fingerDowns.delete(e.pointerId)
+    if (kind === "finger") return this.touchUp(e)
     if (e.pointerId !== this.drawPointer) return
     this.drawPointer = null
     this.host.drawEnd(e)
   }
 
   private onCancel(e: PointerEvent): void {
-    if (e.pointerType === "touch") {
-      this.taps.pointerCancel(e.pointerId)
-      this.touches.delete(e.pointerId)
-      this.resetTouchMode()
-      return
-    }
+    const kind = this.kinds.get(e.pointerId)
+    this.kinds.delete(e.pointerId)
+    this.fingerDowns.delete(e.pointerId)
+    if (kind === "finger") return this.touchCancel(e.pointerId)
     if (e.pointerId !== this.drawPointer) return
     this.drawPointer = null
     this.host.drawCancel()
   }
 
+  private onLostCapture(e: PointerEvent): void {
+    const kind = this.kinds.get(e.pointerId)
+    if (kind === undefined) return
+    this.kinds.delete(e.pointerId)
+    this.fingerDowns.delete(e.pointerId)
+    if (kind === "finger") return this.touchCancel(e.pointerId)
+    if (e.pointerId !== this.drawPointer) return
+    // WHY end and not cancel: the stroke so far is real ink. The event of a
+    // lost capture has no reliable position, so it adds no point.
+    this.drawPointer = null
+    this.host.drawEnd(null)
+  }
+
   // ---- Touch: scroll, pinch and taps ------------------------------------
+
+  private touchCancel(id: number): void {
+    this.taps.pointerCancel(id)
+    this.touches.delete(id)
+    this.resetTouchMode()
+  }
 
   private touchDown(e: PointerEvent): void {
     // The palm rule: no touch counts while the stylus draws.
@@ -159,6 +231,8 @@ export class ViewInput {
     touch.x = e.clientX
     touch.y = e.clientY
     this.taps.pointerMove(e.pointerId, e.clientX, e.clientY)
+    // The palm rule also holds for a touch that was down before the stroke.
+    if (this.drawPointer !== null) return
     const list = [...this.touches.values()]
     // WHY a slop: a tap moves a little. It must never scroll or zoom.
     if (this.mode === "pending") {

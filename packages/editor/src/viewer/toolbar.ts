@@ -89,6 +89,12 @@ export class Toolbar {
     zoom.append(fit, this.zoomLabel)
     bar.append(zoom)
 
+    // WHY: a toolbar button must not keep the focus after a tap. The next
+    // stylus contact on the page then starts from a clean state (Q-A 6.2).
+    bar.addEventListener("click", () => {
+      const focused = document.activeElement
+      if (focused instanceof HTMLElement && bar.contains(focused)) focused.blur()
+    })
     this.element = bar
     this.render()
   }

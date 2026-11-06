@@ -39,6 +39,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - New PDFs go to the selected group. On a Mac you can also drag a PDF onto the window.
 - PDF view:
   - The stylus draws on the iPads. One finger scrolls. Two fingers pinch to zoom. Touches do nothing while the pen is down.
+  - The page takes a contact as the stylus when Safari reports a pen, when the Touch has touchType `stylus`, or when the contact is 1 px or smaller. WHY: Safari can report the stylus as a finger, for example after a color tap.
   - On a Mac, a mouse or trackpad drag draws with the pen tool. Pinch or Ctrl+wheel zooms.
   - The eraser has two modes: whole stroke and part of a stroke.
   - Undo and redo act only on the strokes of this device. Use the buttons, Cmd+Z and Cmd+Shift+Z, a two-finger double tap (undo) or a two-finger triple tap (redo).
@@ -130,7 +131,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
 - `pnpm typecheck` checks the types.
 - `pnpm test` runs the unit tests of the pen test analysis and of the editor.
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
-  - The steps: groups, Add PDF, pen, highlighter, touch, mouse, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
+  - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
   - The screenshots go to `check-logs/`. Git ignores the folder.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
 
@@ -148,6 +149,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, Trash) and the name rules. Pure code.
 - `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
 - `packages/editor/src/input/two-finger-taps.ts`: the tap rules for undo and redo. Pure code.
+- `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
 - `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases and the input of the PDF view.
 - `packages/editor/src/list/`: the file list screen.
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256) and for the Yjs documents.
