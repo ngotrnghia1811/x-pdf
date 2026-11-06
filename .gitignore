@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+# Log files and screenshots of the pen test.
+pen-test-logs
+# TLS certificate, TLS key, and the public CA file. Never commit them.
+.tls
+
+# State of the OpenChamber tool (diagrams, plans). Not source code.
+.opencode-v2/

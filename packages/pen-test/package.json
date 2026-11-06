@@ -1,0 +1,25 @@
+{
+  "name": "@x-pdf/pen-test",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "make-sample-pdf": "node make-sample-pdf.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438",
+    "perfect-freehand": "1.2.3"
+  },
+  "devDependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
+    "vite": "^8.3.0",
+    "vitest": "^5.0.0"
+  }
+}

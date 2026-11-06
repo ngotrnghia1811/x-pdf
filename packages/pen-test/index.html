@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- No user scaling. The drawing area also sets touch-action: none. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <!-- Home Screen web app on the iPad. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Pen test" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>x-pdf pen test</title>
+  </head>
+  <body data-pdf="loading">
+    <header id="bar">
+      <label class="field">
+        <span>Device</span>
+        <input id="device-label" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      </label>
+      <div class="group">
+        <span>Input path</span>
+        <div class="seg" id="seg-path">
+          <button type="button" data-value="pointer">Pointer Events</button>
+          <button type="button" data-value="touch">Touch Events</button>
+        </div>
+      </div>
+      <div class="group">
+        <span>Draw with</span>
+        <div class="seg" id="seg-drawWith">
+          <button type="button" data-value="auto">Auto</button>
+          <button type="button" data-value="pen">Pen only</button>
+          <button type="button" data-value="both">Pen and finger</button>
+        </div>
+      </div>
+      <div class="group">
+        <span>Pressure</span>
+        <div class="seg" id="seg-pressure">
+          <button type="button" data-value="auto">Auto</button>
+          <button type="button" data-value="use">Use pressure</button>
+          <button type="button" data-value="simulate">Simulate</button>
+        </div>
+      </div>
+      <div class="group">
+        <span>I write with</span>
+        <div class="seg" id="seg-label">
+          <button type="button" data-value="stylus">Stylus</button>
+          <button type="button" data-value="finger">Finger</button>
+          <button type="button" data-value="palm">Palm</button>
+        </div>
+      </div>
+      <div class="group actions">
+        <button type="button" id="clear">Clear</button>
+        <button type="button" id="send">Send log now</button>
+      </div>
+    </header>
+    <div id="readout"></div>
+    <div id="send-status"></div>
+    <main id="stage">
+      <div id="sheet">
+        <canvas id="pdf"></canvas>
+        <canvas id="ink-done"></canvas>
+        <canvas id="ink-live"></canvas>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
