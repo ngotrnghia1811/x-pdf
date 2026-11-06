@@ -14,7 +14,8 @@
     "pen-test": "node --import tsx packages/hub/src/make-cert.ts --ensure && pnpm --filter @x-pdf/pen-test build && node --import tsx packages/pen-test/server/server.ts",
     "pen-test:report": "node --import tsx packages/pen-test/server/report.ts",
     "check:pen-test": "node scripts/check-pen-test.mjs",
-    "check:editor": "node scripts/check-editor.mjs"
+    "check:editor": "node scripts/check-editor.mjs",
+    "check:sync": "node scripts/check-sync.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.5.1",

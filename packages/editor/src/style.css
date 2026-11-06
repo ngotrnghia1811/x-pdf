@@ -359,3 +359,26 @@ button,
   height: 100%;
   pointer-events: none;
 }
+
+/* The sync status: Synced, Syncing or Offline. */
+.sync-status {
+  margin-left: auto;
+  font-size: 0.8rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.sync-status[data-state="synced"] {
+  color: #1d7a3a;
+}
+
+.sync-status[data-state="offline"] {
+  color: #9a5b00;
+}
+
+.row.downloading .row-detail {
+  font-style: italic;
+}

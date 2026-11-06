@@ -1,19 +1,23 @@
-// The editor server. Start it with `pnpm editor`.
+// The editor server and the sync hub. Start it with `pnpm editor`.
 //
-// - HTTPS on port 17028: the editor page (the build in packages/editor/dist).
+// - HTTPS on port 17028: the editor page (the build in packages/editor/dist),
+//   the sync socket /sync/<room>, and the PDF bytes /files/<sha256>.
 // - HTTP on port 17027: the setup page with the CA file for an iPad.
 //
-// WHY so small: unit 1.1 keeps every PDF and stroke on the device. Unit 1.2
-// turns this server into the hub, with the live sync over a WebSocket.
+// WHY the hub in sync-hub.ts: unit 1.3 starts the same hub from the Electron
+// app. This file only adds the ports, the certificate and the page.
 
 import { existsSync } from "node:fs"
 import http from "node:http"
 import https from "node:https"
 import path from "node:path"
 import { EDITOR_DIST_DIR, serverPorts } from "./config"
+import { hubDataDir } from "./data-dir"
+import { isAllowedOrigin } from "./origin-policy"
 import { HUB_HOST, certNames, lanIpv4 } from "./paths"
 import { CA_CONTENT_TYPE, CA_DER_PATH, CA_PEM_PATH, setupPageHtml } from "./setup-page"
 import { sendText, serveStatic } from "./static-files"
+import { createHub } from "./sync-hub"
 import { caDer, caSummary, certProblems, readTls } from "./tls"
 
 function listen(server: http.Server | https.Server, port: number): Promise<void> {
@@ -39,7 +43,14 @@ async function main(): Promise<void> {
   const setupUrls = [`http://${HUB_HOST}:${ports.http}/`, ...(ip ? [`http://${ip}:${ports.http}/`] : [])]
   const setupHtml = setupPageHtml({ pageName: "x-pdf", title: "x-pdf", httpsUrls, caCommonName: ca.commonName, caFingerprint: ca.fingerprint })
 
-  const httpsServer = https.createServer({ cert: tls.cert, key: tls.key }, (req, res) => serveStatic(EDITOR_DIST_DIR, req, res))
+  const dataDir = hubDataDir()
+  // WHY a function: the Wi-Fi address of the Mac can change while it runs.
+  const hosts = (): string[] => certNames().map((name) => name.toLowerCase())
+  const hub = await createHub({ dataDir, allowOrigin: (origin) => isAllowedOrigin(origin, { hosts, port: ports.https }) })
+  const httpsServer = https.createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
+    if (!hub.handleRequest(req, res)) serveStatic(EDITOR_DIST_DIR, req, res)
+  })
+  hub.attach(httpsServer)
   const httpServer = http.createServer((req, res) => {
     const pathname = new URL(req.url ?? "/", "http://x").pathname
     if (req.method !== "GET" && req.method !== "HEAD") return sendText(res, 405, "Method not allowed")
@@ -60,7 +71,21 @@ async function main(): Promise<void> {
   for (const url of httpsUrls) console.log(`  ${url}`)
   console.log("Setup page with the certificate (HTTP):")
   for (const url of setupUrls) console.log(`  ${url}`)
+  console.log(`Hub data folder: ${dataDir}`)
   console.log("Stop the server with Ctrl+C.")
+
+  // WHY: the hub writes each room 1 s after a change. A stop writes the
+  // rooms that changed since then.
+  let stopping = false
+  const stop = (): void => {
+    if (stopping) return
+    stopping = true
+    httpsServer.close()
+    httpServer.close()
+    void hub.close().finally(() => process.exit(0))
+  }
+  process.on("SIGINT", stop)
+  process.on("SIGTERM", stop)
 }
 
 main().catch((error: unknown) => {

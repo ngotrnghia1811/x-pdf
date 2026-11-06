@@ -3,7 +3,8 @@ import type { EraserSweep } from "../ink/eraser"
 import type { InkDoc } from "../ink/ink-doc"
 import { LiveStroke } from "../ink/live-stroke"
 import type { FlatPoints } from "../ink/point-codec"
-import { makeStroke } from "../ink/stroke-model"
+import { makeStroke, randomId } from "../ink/stroke-model"
+import type { RemoteLiveStroke } from "../sync/live-message"
 import { paintLive, paintStrokes } from "./ink-paint"
 import { canvasScale, clampZoom, fitWidthScale, layoutPages, pageAt, pagesToRender, type Layout } from "./layout"
 import type { OpenPdf } from "./pdf-document"
@@ -42,6 +43,8 @@ export interface PdfViewOptions {
   ink: InkDoc
   device: string
   tools: ToolPrefs
+  // The sync status, shown in the toolbar.
+  statusElement?: HTMLElement
   onBack(): void
   onError(message: string): void
 }
@@ -64,6 +67,7 @@ export class PdfView implements ViewInputHost {
   private saveTimer = 0
   private eraserLast: { page: number; x: number; y: number } | null = null
   private renderErrorShown = false
+  private remoteLive: { strokes(): RemoteLiveStroke[] } | null = null
 
   constructor(private readonly options: PdfViewOptions) {
     const view = document.createElement("section")
@@ -86,6 +90,7 @@ export class PdfView implements ViewInputHost {
     this.liveCanvas = document.createElement("canvas")
     this.liveCanvas.className = "live-ink"
     stage.append(this.scroller, this.liveCanvas)
+    if (options.statusElement) this.toolbar.element.append(options.statusElement)
     view.append(this.toolbar.element, stage)
     this.element = view
 
@@ -123,6 +128,8 @@ export class PdfView implements ViewInputHost {
     const onScroll = (): void => {
       this.scheduleUpdate()
       this.scheduleSave()
+      // WHY: the live canvas does not scroll. A remote live stroke must move.
+      if (this.remoteLive && this.remoteLive.strokes().length > 0) this.scheduleLivePaint()
     }
     this.scroller.addEventListener("scroll", onScroll, { passive: true })
     this.cleanups.push(() => this.scroller.removeEventListener("scroll", onScroll))
@@ -367,7 +374,7 @@ export class PdfView implements ViewInputHost {
       return true
     }
     const pick = prefs[prefs.tool]
-    this.live.start({ page: point.index + 1, tool: prefs.tool, color: pick.color, width: pick.width })
+    this.live.start({ id: randomId(), page: point.index + 1, tool: prefs.tool, color: pick.color, width: pick.width })
     this.live.add([point.x, point.y])
     this.scheduleLivePaint()
     return true
@@ -417,7 +424,7 @@ export class PdfView implements ViewInputHost {
     this.scheduleLivePaint()
     if (!result || result.points.length === 0) return
     const { info: start, points } = result
-    this.options.ink.addStroke(start.page, makeStroke({ tool: start.tool, color: start.color, width: start.width, points, device: this.options.device, time: Date.now() }))
+    this.options.ink.addStroke(start.page, makeStroke({ id: start.id, tool: start.tool, color: start.color, width: start.width, points, device: this.options.device, time: Date.now() }))
     this.options.ink.endStep()
   }
 
@@ -432,6 +439,23 @@ export class PdfView implements ViewInputHost {
     const sweep: EraserSweep = { ax, ay, bx, by, radius: ERASER_RADIUS_PX / this.layout.scale }
     if (this.toolbar.current.eraserMode === "whole") this.options.ink.eraseWhole(index + 1, sweep)
     else this.options.ink.erasePart(index + 1, sweep)
+  }
+
+  // ---- Live strokes ---------------------------------------------------------
+
+  // The stroke in progress of this view, for sync/live-share.ts.
+  get liveStroke(): LiveStroke {
+    return this.live
+  }
+
+  // The live strokes of the other devices. The view draws them over the pages.
+  setRemoteLive(source: { strokes(): RemoteLiveStroke[] }): void {
+    this.remoteLive = source
+    this.scheduleLivePaint()
+  }
+
+  repaintLive(): void {
+    this.scheduleLivePaint()
   }
 
   private sizeLiveCanvas(): void {
@@ -454,14 +478,20 @@ export class PdfView implements ViewInputHost {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height)
-    const info = this.live.info
-    if (!info) return
-    const rect = this.layout.pages[info.page - 1]
-    if (!rect) return
     const dpr = window.devicePixelRatio || 1
     const s = this.layout.scale * dpr
-    ctx.setTransform(s, 0, 0, s, (rect.x - this.scroller.scrollLeft) * dpr, (rect.y - this.scroller.scrollTop) * dpr)
-    paintLive(ctx, [...this.live.points, ...this.live.predicted], info.width, info.color, info.tool === "highlighter")
+    const paint = (page: number, points: FlatPoints, width: number, color: string, highlighter: boolean): void => {
+      const rect = this.layout.pages[page - 1]
+      if (!rect || points.length === 0) return
+      ctx.setTransform(s, 0, 0, s, (rect.x - this.scroller.scrollLeft) * dpr, (rect.y - this.scroller.scrollTop) * dpr)
+      paintLive(ctx, points, width, color, highlighter)
+    }
+    const remote = this.remoteLive?.strokes() ?? []
+    // WHY the data field: the browser check reads it to find a remote stroke.
+    this.liveCanvas.dataset["remote"] = String(remote.length)
+    for (const stroke of remote) paint(stroke.page, stroke.points, stroke.width, stroke.color, stroke.tool === "highlighter")
+    const info = this.live.info
+    if (info) paint(info.page, [...this.live.points, ...this.live.predicted], info.width, info.color, info.tool === "highlighter")
   }
 
   // ---- Undo -------------------------------------------------------------------

@@ -9,12 +9,17 @@
 // It prints one PASS, FAIL or SKIP line per step and browser. It prints PASS
 // at the end only when no step failed. A SKIP is not a pass of that step.
 // Screenshots go to check-logs/ (git ignores it).
+//
+// The hub keeps its rooms and files in a new temp folder for each browser
+// (X_PDF_DATA_DIR), so each browser starts with an empty library, and the
+// data of the user stays untouched.
 
 import { execFileSync, spawn } from "node:child_process"
 import { createHash, X509Certificate } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import https from "node:https"
 import net from "node:net"
+import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
@@ -71,8 +76,16 @@ function httpsGet(pathname) {
   })
 }
 
+const dataDirs = []
+let dataDir = ""
+
+function newDataDir() {
+  dataDir = mkdtempSync(path.join(os.tmpdir(), "x-pdf-check-editor-"))
+  dataDirs.push(dataDir)
+}
+
 async function startServer() {
-  const env = { ...process.env, X_PDF_HTTPS_PORT: String(HTTPS_PORT), X_PDF_HTTP_PORT: String(HTTP_PORT) }
+  const env = { ...process.env, X_PDF_HTTPS_PORT: String(HTTPS_PORT), X_PDF_HTTP_PORT: String(HTTP_PORT), X_PDF_DATA_DIR: dataDir }
   const child = spawn("node", ["--import", "tsx", "packages/hub/src/server.ts"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] })
   let output = ""
   child.stdout.on("data", (d) => (output += d))
@@ -215,6 +228,9 @@ const pdfDark = (page, n) =>
     return dark
   }, n)
 
+const isExpectedNetworkLog = (text, url) =>
+  (/^Failed to load resource: the server responded with a status of 404/.test(text) && /\/files\/[0-9a-f]{64}$/.test(url)) || /^WebSocket connection to 'wss:\/\/[^']+\/sync\/[^']+' failed/.test(text)
+
 const waitRendered = (page) => page.waitForSelector('.page[data-page="1"][data-rendered="1"]', { timeout: 20_000 })
 
 async function rowMenu(page, rowSelector, label) {
@@ -245,6 +261,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     let offlineAttempt = false
     page.on("console", (message) => {
       if (offlineAttempt && message.text().includes("WebKit encountered an internal error")) return
+      // WHY: the browser itself logs these network results. The page does not.
+      // - A 404 of /files/<sha256> is the answer "the hub does not have it".
+      // - A failed socket of /sync/ comes from step 12, which stops the hub.
+      if (isExpectedNetworkLog(message.text(), message.location().url)) return
       if (message.type() === "error" || message.type() === "warning") problems.push(`console ${message.type()}: ${message.text()} (${message.location().url})`)
     })
     // The answers for prompt() in order. confirm() is always accepted.
@@ -501,6 +521,7 @@ try {
   for (const port of [HTTPS_PORT, HTTP_PORT]) {
     if (!expect(await portIsFree(port), `port ${port} is free`)) throw new Error(`Port ${port} is in use. Stop the other server first.`)
   }
+  newDataDir()
   server = await startServer()
   report("PASS", `hub server started on ${HTTPS_PORT} and ${HTTP_PORT}`)
 
@@ -522,11 +543,16 @@ try {
   expect(traversal.status === 403 || traversal.status === 404, "a path with .. is refused", `status ${traversal.status}`)
 
   await checkBrowser("webkit", webkit, {})
+  // WHY a new hub: Chromium must start with an empty library too.
+  await stopServer()
+  newDataDir()
+  server = await startServer()
   await checkBrowser("chromium", chromium, { args: [`--ignore-certificate-errors-spki-list=${certSpkiHash()}`] })
 } catch (error) {
   report("FAIL", "the check could not finish", error instanceof Error ? error.message : String(error))
 } finally {
   await stopServer()
+  for (const dir of dataDirs) rmSync(dir, { recursive: true, force: true })
 }
 
 console.log("")

@@ -29,3 +29,12 @@ export async function openStoredDoc(name: string): Promise<StoredDoc> {
 export async function deleteInkDoc(fileId: string): Promise<void> {
   await clearDocument(inkDbName(fileId))
 }
+
+// The file ids of the ink stores on this device.
+// WHY a guard: an old browser has no indexedDB.databases(). Then the local
+// cleanup keeps every ink store, which loses nothing.
+export async function listInkIds(): Promise<string[]> {
+  if (typeof indexedDB.databases !== "function") return []
+  const prefix = inkDbName("")
+  return (await indexedDB.databases()).map((info) => info.name ?? "").filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length))
+}

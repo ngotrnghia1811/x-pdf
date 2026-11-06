@@ -3,12 +3,12 @@ import type { InkTool } from "./stroke-model"
 
 // The stroke in progress (the live stroke).
 //
-// WHY a module of its own: in unit 1.2 the hub sends the live stroke to the
-// other screen while the user draws (Q-A 1.5). That code listens here, with
-// the same four events: start, points, end and cancel. Nothing here goes to
-// the network in unit 1.1.
+// WHY a module of its own: the hub sends the live stroke to the other screen
+// while the user draws (Q-A 1.5). That code (sync/live-share.ts) listens
+// here, with the four events: start, points, end and cancel.
 
 export interface LiveStrokeStart {
+  id: string // the id of the saved stroke, so another device can match it
   page: number // page number, from 1
   tool: InkTool
   color: string

@@ -2,7 +2,7 @@
 
 x-pdf is a PDF ink editor for the Macs and iPads of one user. This repository holds two parts:
 
-- The editor (step 1, unit 1.1): a web page that lists PDFs in groups and lets you draw on them. It keeps the PDFs and the ink on the device and works offline.
+- The editor (step 1, units 1.1 and 1.2): a web page that lists PDFs in groups and lets you draw on them. It keeps the PDFs and the ink on the device, works offline, and syncs through the hub on the Mac.
 - The pen test (step 0): a diagnostic page for the stylus.
 
 ## The editor
@@ -18,6 +18,8 @@ The command makes the certificate if it is missing, builds the page, and starts 
 - The setup page: `http://my-mac.local:17027/` and the same page by IP address.
 
 Press Ctrl+C to stop the server. The environment variables `X_PDF_HTTPS_PORT` and `X_PDF_HTTP_PORT` change the ports.
+
+The same server is the hub for sync. It keeps its data in `~/Library/Application Support/x-pdf/hub`. The environment variable `X_PDF_DATA_DIR` changes the folder. The server prints the folder at start.
 
 ### Open the editor on an iPad
 
@@ -50,7 +52,28 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 - A service worker keeps the files of the page. The page opens with no server after one visit.
 - IndexedDB keeps the PDFs, the file list and the ink. You can open and edit every PDF with no server.
 - The page asks Safari to keep the data for good. The line at the bottom of the file list shows the result and the used and free storage.
-- Sync between the devices comes in unit 1.2.
+
+### How sync works
+
+- Each device connects to the hub over a WebSocket on the page address (`wss://my-mac.local:17028/sync/<room>`).
+  - The room `library` holds the file list. The room `ink-<file id>` holds the ink of one PDF.
+  - The hub keeps each room in `rooms/` of its data folder. A restart of the hub keeps every room.
+- The live stroke:
+  - While you draw, the other devices with the same PDF open show the stroke at once.
+  - The live stroke is not saved. The stroke enters the ink of the PDF when the pen lifts.
+  - A live stroke goes away when the saved stroke arrives, when the sender cancels, or after 2 s with no new points.
+- Each device keeps a full copy:
+  - After the file list syncs, the device syncs the ink of every PDF, not only the open one.
+  - The device downloads the PDF bytes that it lacks and uploads the bytes that the hub lacks.
+  - The PDF bytes go over HTTPS at `/files/<sha256>`, outside the Yjs documents. The hub keeps them in `files/` of its data folder.
+  - A PDF from another device shows in the list at once. Its row says Downloading until the bytes arrive.
+- Offline work:
+  - You can draw, add, rename, move and delete with no hub. The device sends the changes when it reaches the hub again.
+  - Strokes of two devices on the same page merge. An erase on one device never removes a new stroke of the other device.
+  - After a merge, two PDFs in one group can have the same name. Unit 1.3 resolves this.
+  - The device tries again after a short delay. The delay doubles each time, up to 30 s. It tries at once when the page shows again or the network comes back.
+- Empty Trash on one device deletes the PDF and its ink on every device and on the hub. A PDF in Trash keeps its bytes and its ink.
+- The status in the file list and in the PDF view shows `Synced`, `Syncing` or `Offline`.
 
 ## The pen test
 
@@ -129,10 +152,16 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
 ## Checks
 
 - `pnpm typecheck` checks the types.
-- `pnpm test` runs the unit tests of the pen test analysis and of the editor.
+- `pnpm test` runs the unit tests of the pen test analysis, the editor and the hub.
+  - The sync tests start the real hub in the test process and connect two Yjs clients over WebSocket.
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
   - The screenshots go to `check-logs/`. Git ignores the folder.
+  - The hub data goes to a temp folder. The check deletes it at the end.
+- `pnpm check:sync` builds the editor, starts the real hub on test ports 17058 and 17057, and opens two devices A and B in WebKit and Chromium. It prints `PASS` at the end when no step failed.
+  - The steps: a new PDF from A on B, the live stroke on B before pen up (with its delay), the saved stroke, a stroke from B on A, offline strokes on both sides, undo per device, a hub restart, and Empty Trash.
+  - The check cuts only the WebSocket of B for the offline step.
+  - The screenshots go to `check-logs/sync-*.png`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
 
 Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for those steps. Playwright WebKit cannot go offline with a service worker. The editor check stops the server instead for that step.
@@ -153,10 +182,20 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases and the input of the PDF view.
 - `packages/editor/src/list/`: the file list screen.
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256) and for the Yjs documents.
+- `packages/editor/src/sync/`: the link to the hub.
+  - `room-link.ts`: one Yjs document over one WebSocket room, with reconnect.
+  - `hub-sync.ts`: the library link, the full copy of every PDF and its ink, and the local cleanup.
+  - `live-message.ts`: the format of the live stroke and the remote live strokes. Pure code.
+  - `live-share.ts`: sends and receives the live stroke through Yjs awareness.
+  - `sync-status.ts`: the Synced, Syncing and Offline status.
 - `packages/editor/build/service-worker-source.ts`: the offline service worker.
-- `packages/hub/src/server.ts`: the HTTPS server of the editor and the HTTP setup server.
+- `packages/hub/src/server.ts`: the HTTPS server of the editor and the hub, and the HTTP setup server.
+- `packages/hub/src/sync-hub.ts`: the hub. It serves the Yjs rooms over WebSocket and the PDF bytes over HTTPS. It has no Electron code.
+- `packages/hub/src/room-store.ts`, `file-store.ts`: the rooms and the PDF bytes on disk.
+- `packages/hub/src/room-name.ts`, `origin-policy.ts`, `data-dir.ts`, `cleanup.ts`: the room names, the allowed origins, the data folder and the cleanup rules. Pure code.
 - `packages/hub/src/make-cert.ts`, `tls.ts`, `setup-page.ts`: the certificate and the setup page. The pen test uses them too.
 - `scripts/check-editor.mjs`: the browser check of the editor.
+- `scripts/check-sync.mjs`: the browser check of sync between two devices.
 
 ## License
 

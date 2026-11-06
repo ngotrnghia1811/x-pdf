@@ -30,8 +30,9 @@ export function randomId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
 }
 
-export function makeStroke(input: { tool: InkTool; color: string; width: number; points: FlatPoints; device: string; time: number }): StrokeItem {
-  return { v: STROKE_FORMAT, id: randomId(), tool: input.tool, color: input.color, width: input.width, pts: encodePoints(input.points), dev: input.device, t: input.time }
+// `id` is the id of the live stroke, when the view made one.
+export function makeStroke(input: { id?: string; tool: InkTool; color: string; width: number; points: FlatPoints; device: string; time: number }): StrokeItem {
+  return { v: STROKE_FORMAT, id: input.id ?? randomId(), tool: input.tool, color: input.color, width: input.width, pts: encodePoints(input.points), dev: input.device, t: input.time }
 }
 
 // A piece of a stroke after a part erase. It keeps the look and the device of

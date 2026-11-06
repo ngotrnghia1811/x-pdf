@@ -64,3 +64,9 @@ export async function getPdfBytes(sha256: string): Promise<Uint8Array | null> {
 export async function deletePdfBytes(sha256: string): Promise<void> {
   await withStore("readwrite", (store) => store.delete(sha256))
 }
+
+// The SHA-256 of every PDF on this device.
+export async function listPdfKeys(): Promise<string[]> {
+  const keys = await withStore("readonly", (store) => store.getAllKeys())
+  return keys.filter((key): key is string => typeof key === "string")
+}

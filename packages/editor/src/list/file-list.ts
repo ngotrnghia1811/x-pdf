@@ -12,6 +12,8 @@ export interface FileListActions {
   addFiles(files: File[], groupId: string | null): void
   emptyTrash(): Promise<void>
   message(text: string): void
+  // False while the bytes of a PDF from another device are not here yet.
+  hasBytes(sha256: string): boolean
 }
 
 const DRAG_TYPE = "application/x-pdf-file-id"
@@ -34,6 +36,7 @@ function menuButton(label: string): HTMLButtonElement {
 export class FileList {
   readonly element: HTMLElement
   private readonly tree: HTMLElement
+  private readonly header: HTMLElement
   private readonly targetLine: HTMLElement
   readonly storageLine: HTMLElement
   private readonly openGroups = loadOpenGroups()
@@ -64,6 +67,7 @@ export class FileList {
     newGroup.dataset["action"] = "new-group"
     newGroup.addEventListener("click", () => this.askNewGroup(null))
     header.append(add, newGroup)
+    this.header = header
     this.targetLine = el("p", "target-line")
     this.tree = el("div", "tree")
     this.storageLine = el("p", "storage-line")
@@ -71,6 +75,11 @@ export class FileList {
     this.element = root
     library.doc.on("update", () => this.render())
     this.render()
+  }
+
+  // Shows the sync status at the end of the top bar.
+  showStatus(element: HTMLElement): void {
+    this.header.append(element)
   }
 
   // The selected group, or null for the top level.
@@ -157,7 +166,9 @@ export class FileList {
     row.addEventListener("dragstart", (event) => event.dataTransfer?.setData(DRAG_TYPE, file.id))
     const main = el("button", "row-main")
     main.type = "button"
-    main.append(el("span", "row-name", file.name), el("span", "row-detail", file.pageCount === 1 ? "1 page" : `${file.pageCount} pages`))
+    const here = this.actions.hasBytes(file.sha256)
+    if (!here) row.classList.add("downloading")
+    main.append(el("span", "row-name", file.name), el("span", "row-detail", !here ? "Downloading" : file.pageCount === 1 ? "1 page" : `${file.pageCount} pages`))
     main.addEventListener("click", () => this.actions.open(file.id))
     const menu = menuButton("PDF menu")
     menu.addEventListener("click", () =>
