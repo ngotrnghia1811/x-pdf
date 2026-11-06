@@ -1,0 +1,37 @@
+# x-pdf
+
+## Never
+
+- Do not write into `/Users/you/git_repo/x-editor`. Read it only, as a reference for code and patterns.
+- Do not import code from x-editor. Copy and adapt it.
+- Do not read, print or commit the files in `.tls/`.
+- Do not commit `pen-test-logs/` or `.opencode-v2/`.
+- Do not add MuPDF.js (AGPL) or tldraw (license key, watermark).
+- Do not change the bytes of the original PDF. Keep ink in the annotation layer until Export.
+- Do not depend on Apple Pencil features such as pressure, hover or squeeze.
+- Do not ask the user for a manual test that a script can do. Only a stylus test needs the user's hand.
+- Do not commit or push unless the user says so.
+
+## Stack
+
+- Use TypeScript, pnpm, Vite, and Electron on the Macs.
+- Use pdf.js 6.5.438, perfect-freehand 1.2.3, @cantoo/pdf-lib 2.11.1, and Yjs over the hub.
+- Keep PDF files outside the Yjs document, under a SHA-256 fingerprint.
+
+## Checks
+
+- Run `pnpm typecheck` and `pnpm test` after each code change.
+- Check each build in a real Playwright browser, like `pnpm check:pen-test`.
+- Finish one build step per round, with a check at the end of the step.
+
+## Writing
+
+- Write docs, commit messages and reports in STE plain English.
+- Write sentences of at most 20 words. Use the imperative for steps.
+- Do not use semicolons, em-dashes or emphasis words such as IMPORTANT.
+- Use bullets 3 to 4 levels deep for detail.
+- Search 2026 sources first in a survey.
+
+## Guidelines
+
+- `README.md`: pen test, certificate, iPad steps, report lines, checks, files. Code: `packages/pen-test`, `scripts/check-pen-test.mjs`.
