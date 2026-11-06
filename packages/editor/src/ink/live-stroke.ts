@@ -1,0 +1,85 @@
+import type { FlatPoints } from "./point-codec"
+import type { InkTool } from "./stroke-model"
+
+// The stroke in progress (the live stroke).
+//
+// WHY a module of its own: in unit 1.2 the hub sends the live stroke to the
+// other screen while the user draws (Q-A 1.5). That code listens here, with
+// the same four events: start, points, end and cancel. Nothing here goes to
+// the network in unit 1.1.
+
+export interface LiveStrokeStart {
+  page: number // page number, from 1
+  tool: InkTool
+  color: string
+  width: number
+}
+
+export interface LiveStrokeListener {
+  start(info: LiveStrokeStart): void
+  points(added: FlatPoints): void
+  end(): void
+  cancel(): void
+}
+
+export class LiveStroke {
+  info: LiveStrokeStart | null = null
+  readonly points: FlatPoints = []
+  // Points that the browser predicts. The view draws them, and the next real
+  // point replaces them. They are never saved.
+  predicted: FlatPoints = []
+  private readonly listeners = new Set<LiveStrokeListener>()
+
+  listen(listener: LiveStrokeListener): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  get active(): boolean {
+    return this.info !== null
+  }
+
+  start(info: LiveStrokeStart): void {
+    this.info = info
+    this.points.length = 0
+    this.predicted = []
+    for (const l of this.listeners) l.start(info)
+  }
+
+  add(added: FlatPoints): void {
+    if (!this.info || added.length === 0) return
+    // WHY: a pen that rests gives the same point again. It adds nothing.
+    const fresh: FlatPoints = []
+    for (let i = 0; i + 1 < added.length; i += 2) {
+      const x = added[i] as number
+      const y = added[i + 1] as number
+      const lastX = fresh.length > 0 ? fresh[fresh.length - 2] : this.points[this.points.length - 2]
+      const lastY = fresh.length > 0 ? fresh[fresh.length - 1] : this.points[this.points.length - 1]
+      if (x === lastX && y === lastY) continue
+      fresh.push(x, y)
+    }
+    if (fresh.length === 0) return
+    this.points.push(...fresh)
+    for (const l of this.listeners) l.points(fresh)
+  }
+
+  // Ends the stroke and returns it, or null when no stroke was in progress.
+  end(): { info: LiveStrokeStart; points: FlatPoints } | null {
+    const info = this.info
+    if (!info) return null
+    const points = this.points.slice()
+    this.info = null
+    this.points.length = 0
+    this.predicted = []
+    for (const l of this.listeners) l.end()
+    return { info, points }
+  }
+
+  cancel(): void {
+    if (!this.info) return
+    this.info = null
+    this.points.length = 0
+    this.predicted = []
+    for (const l of this.listeners) l.cancel()
+  }
+}

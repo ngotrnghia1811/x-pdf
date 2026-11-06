@@ -6,13 +6,15 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "build": "pnpm --filter @x-pdf/pen-test build",
+    "build": "pnpm --filter @x-pdf/pen-test build && pnpm --filter @x-pdf/editor build",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
-    "cert": "node --import tsx packages/pen-test/server/make-cert.ts",
-    "pen-test": "node --import tsx packages/pen-test/server/make-cert.ts --ensure && pnpm --filter @x-pdf/pen-test build && node --import tsx packages/pen-test/server/server.ts",
+    "cert": "node --import tsx packages/hub/src/make-cert.ts",
+    "editor": "node --import tsx packages/hub/src/make-cert.ts --ensure && pnpm --filter @x-pdf/editor build && node --import tsx packages/hub/src/server.ts",
+    "pen-test": "node --import tsx packages/hub/src/make-cert.ts --ensure && pnpm --filter @x-pdf/pen-test build && node --import tsx packages/pen-test/server/server.ts",
     "pen-test:report": "node --import tsx packages/pen-test/server/report.ts",
-    "check:pen-test": "node scripts/check-pen-test.mjs"
+    "check:pen-test": "node scripts/check-pen-test.mjs",
+    "check:editor": "node scripts/check-editor.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.5.1",

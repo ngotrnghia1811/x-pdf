@@ -1,0 +1,376 @@
+import * as Y from "yjs"
+import { MAX_NAME_LENGTH, checkName, compareNames, freeName, sameName } from "./names"
+
+// The library: the PDFs and the groups, in one Yjs document.
+//
+// - Map "files": file id to a Y.Map with name, sha256, groupId, size,
+//   pageCount, addedAt and trashedAt.
+// - Map "groups": group id to a Y.Map with name and parentId.
+//
+// WHY random ids and one Y.Map per entry: one device makes each entry, so two
+// devices never make the same nested map at the same time. Two devices can
+// change different fields of one entry, and Yjs keeps both changes.
+//
+// WHY "effective" parents: in unit 1.2 another device can delete a group, or
+// two devices can move two groups into each other at the same time. A group or
+// a PDF whose group does not exist shows at the top level. In a parent cycle,
+// the group with the smallest id shows at the top level, on every device.
+
+export type Result<T = undefined> = { ok: true; value: T } | { ok: false; reason: string }
+
+export interface FileInfo {
+  id: string
+  name: string
+  sha256: string
+  groupId: string | null // the effective group: null for the top level
+  size: number
+  pageCount: number
+  addedAt: number
+  trashedAt: number | null
+}
+
+export interface GroupInfo {
+  id: string
+  name: string
+  parentId: string | null // the effective parent: null for the top level
+}
+
+export interface GroupNode extends GroupInfo {
+  groups: GroupNode[]
+  files: FileInfo[]
+}
+
+export interface LibraryTree {
+  groups: GroupNode[]
+  files: FileInfo[]
+}
+
+export interface NewFile {
+  name: string
+  sha256: string
+  size: number
+  pageCount: number
+  groupId: string | null
+}
+
+type Entry = Y.Map<unknown>
+
+function ok<T>(value: T): Result<T> {
+  return { ok: true, value }
+}
+
+function fail<T>(reason: string): Result<T> {
+  return { ok: false, reason }
+}
+
+function text(entry: Entry, key: string): string {
+  const value = entry.get(key)
+  return typeof value === "string" ? value : ""
+}
+
+function idOrNull(entry: Entry, key: string): string | null {
+  const value = entry.get(key)
+  return typeof value === "string" ? value : null
+}
+
+function num(entry: Entry, key: string): number {
+  const value = entry.get(key)
+  return typeof value === "number" ? value : 0
+}
+
+export function randomEntryId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(10))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+// A name from the Files app or Finder can break the name rules. The PDF still
+// comes in, with the bad characters changed.
+export function cleanImportName(raw: string): string {
+  const name = raw.replace(/[/:]/g, "-").trim().replace(/^\.+/, "").trim().slice(0, MAX_NAME_LENGTH).trim()
+  return name === "" ? "Untitled" : name
+}
+
+export class Library {
+  readonly files: Y.Map<Entry>
+  readonly groups: Y.Map<Entry>
+
+  constructor(readonly doc: Y.Doc) {
+    this.files = doc.getMap("files")
+    this.groups = doc.getMap("groups")
+  }
+
+  // ---- Reading ----------------------------------------------------------
+
+  // The effective parent of each group. See the WHY note at the top.
+  private parents(): Map<string, string | null> {
+    const raw = new Map<string, string | null>()
+    this.groups.forEach((entry, id) => {
+      const parent = idOrNull(entry, "parentId")
+      raw.set(id, parent !== null && this.groups.has(parent) ? parent : null)
+    })
+    const result = new Map<string, string | null>()
+    for (const [id, parent] of raw) {
+      // Walk up. If the walk comes back to this group, the group is in a cycle.
+      const cycle = [id]
+      let at = parent
+      let inCycle = false
+      for (let steps = 0; at !== null && steps <= raw.size; steps++) {
+        if (at === id) {
+          inCycle = true
+          break
+        }
+        cycle.push(at)
+        at = raw.get(at) ?? null
+      }
+      const cutHere = inCycle && cycle.every((member) => id <= member)
+      result.set(id, cutHere ? null : parent)
+    }
+    return result
+  }
+
+  private fileInfo(id: string, entry: Entry): FileInfo {
+    const groupId = idOrNull(entry, "groupId")
+    const trashedAt = entry.get("trashedAt")
+    return {
+      id,
+      name: text(entry, "name"),
+      sha256: text(entry, "sha256"),
+      groupId: groupId !== null && this.groups.has(groupId) ? groupId : null,
+      size: num(entry, "size"),
+      pageCount: num(entry, "pageCount"),
+      addedAt: num(entry, "addedAt"),
+      trashedAt: typeof trashedAt === "number" ? trashedAt : null,
+    }
+  }
+
+  file(id: string): FileInfo | null {
+    const entry = this.files.get(id)
+    return entry ? this.fileInfo(id, entry) : null
+  }
+
+  group(id: string): GroupInfo | null {
+    const entry = this.groups.get(id)
+    if (!entry) return null
+    return { id, name: text(entry, "name"), parentId: this.parents().get(id) ?? null }
+  }
+
+  allFiles(): FileInfo[] {
+    const list: FileInfo[] = []
+    this.files.forEach((entry, id) => list.push(this.fileInfo(id, entry)))
+    return list
+  }
+
+  tree(): LibraryTree {
+    const parents = this.parents()
+    const nodes = new Map<string, GroupNode>()
+    this.groups.forEach((entry, id) => nodes.set(id, { id, name: text(entry, "name"), parentId: parents.get(id) ?? null, groups: [], files: [] }))
+    const top: LibraryTree = { groups: [], files: [] }
+    for (const node of nodes.values()) (node.parentId === null ? top : (nodes.get(node.parentId) as GroupNode)).groups.push(node)
+    for (const file of this.allFiles()) {
+      if (file.trashedAt !== null) continue
+      ;(file.groupId === null ? top : (nodes.get(file.groupId) as GroupNode)).files.push(file)
+    }
+    const sort = (level: LibraryTree): void => {
+      level.groups.sort((a, b) => compareNames(a.name, b.name))
+      level.files.sort((a, b) => compareNames(a.name, b.name))
+      level.groups.forEach(sort)
+    }
+    sort(top)
+    return top
+  }
+
+  trash(): FileInfo[] {
+    return this.allFiles()
+      .filter((file) => file.trashedAt !== null)
+      .sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0))
+  }
+
+  // "Work/2026" for the group 2026 inside Work.
+  groupPath(id: string): string {
+    const parents = this.parents()
+    const names: string[] = []
+    let at: string | null = id
+    while (at !== null && names.length <= parents.size) {
+      const entry = this.groups.get(at)
+      if (!entry) break
+      names.unshift(text(entry, "name"))
+      at = parents.get(at) ?? null
+    }
+    return names.join("/")
+  }
+
+  // Every group with its path, sorted by path.
+  groupPaths(): { id: string; path: string }[] {
+    const list: { id: string; path: string }[] = []
+    this.groups.forEach((_entry, id) => list.push({ id, path: this.groupPath(id) }))
+    return list.sort((a, b) => compareNames(a.path, b.path))
+  }
+
+  // True when `id` is `ancestor` or sits inside it.
+  isInside(id: string, ancestor: string): boolean {
+    const parents = this.parents()
+    let at: string | null = id
+    for (let steps = 0; at !== null && steps <= parents.size; steps++) {
+      if (at === ancestor) return true
+      at = parents.get(at) ?? null
+    }
+    return false
+  }
+
+  private groupNameTaken(parentId: string | null, name: string, except?: string): boolean {
+    const parents = this.parents()
+    for (const [id, parent] of parents) {
+      if (id !== except && parent === parentId && sameName(text(this.groups.get(id) as Entry, "name"), name)) return true
+    }
+    return false
+  }
+
+  private fileNameTaken(groupId: string | null, name: string, except?: string): boolean {
+    return this.allFiles().some((file) => file.id !== except && file.trashedAt === null && file.groupId === groupId && sameName(file.name, name))
+  }
+
+  // ---- Groups -----------------------------------------------------------
+
+  createGroup(rawName: string, parentId: string | null): Result<string> {
+    const check = checkName(rawName)
+    if (!check.ok) return fail(check.reason)
+    if (parentId !== null && !this.groups.has(parentId)) return fail("The parent group does not exist.")
+    if (this.groupNameTaken(parentId, check.name)) return fail(`A group named "${check.name}" exists in this place.`)
+    const id = randomEntryId()
+    this.doc.transact(() => {
+      const entry = new Y.Map<unknown>()
+      entry.set("name", check.name)
+      entry.set("parentId", parentId)
+      this.groups.set(id, entry)
+    })
+    return ok(id)
+  }
+
+  renameGroup(id: string, rawName: string): Result {
+    const entry = this.groups.get(id)
+    if (!entry) return fail("The group does not exist.")
+    const check = checkName(rawName)
+    if (!check.ok) return fail(check.reason)
+    const parent = this.parents().get(id) ?? null
+    if (this.groupNameTaken(parent, check.name, id)) return fail(`A group named "${check.name}" exists in this place.`)
+    entry.set("name", check.name)
+    return ok(undefined)
+  }
+
+  moveGroup(id: string, parentId: string | null): Result {
+    const entry = this.groups.get(id)
+    if (!entry) return fail("The group does not exist.")
+    if (parentId !== null) {
+      if (!this.groups.has(parentId)) return fail("The target group does not exist.")
+      if (this.isInside(parentId, id)) return fail("A group cannot move into itself or into one of its subgroups.")
+    }
+    if (this.groupNameTaken(parentId, text(entry, "name"), id)) return fail(`A group named "${text(entry, "name")}" exists in the target group.`)
+    entry.set("parentId", parentId)
+    return ok(undefined)
+  }
+
+  // Deletes the group. Its PDFs and subgroups move to its parent. A name that
+  // exists in the parent already gets a number ("Notes 2").
+  deleteGroup(id: string): Result {
+    if (!this.groups.has(id)) return fail("The group does not exist.")
+    const parent = this.parents().get(id) ?? null
+    const childGroups: string[] = []
+    this.groups.forEach((entry, childId) => {
+      if (idOrNull(entry, "parentId") === id) childGroups.push(childId)
+    })
+    const childFiles: string[] = []
+    this.files.forEach((entry, fileId) => {
+      if (idOrNull(entry, "groupId") === id) childFiles.push(fileId)
+    })
+    this.doc.transact(() => {
+      this.groups.delete(id)
+      for (const childId of childGroups) {
+        const entry = this.groups.get(childId) as Entry
+        const name = freeName(text(entry, "name"), (candidate) => this.groupNameTaken(parent, candidate, childId))
+        entry.set("parentId", parent)
+        if (name !== text(entry, "name")) entry.set("name", name)
+      }
+      for (const fileId of childFiles) {
+        const entry = this.files.get(fileId) as Entry
+        entry.set("groupId", parent)
+        if (entry.get("trashedAt") !== null && entry.get("trashedAt") !== undefined) continue
+        const name = freeName(text(entry, "name"), (candidate) => this.fileNameTaken(parent, candidate, fileId))
+        if (name !== text(entry, "name")) entry.set("name", name)
+      }
+    })
+    return ok(undefined)
+  }
+
+  // ---- Files ------------------------------------------------------------
+
+  addFile(input: NewFile, now = Date.now()): string {
+    const groupId = input.groupId !== null && this.groups.has(input.groupId) ? input.groupId : null
+    const name = freeName(cleanImportName(input.name), (candidate) => this.fileNameTaken(groupId, candidate))
+    const id = randomEntryId()
+    this.doc.transact(() => {
+      const entry = new Y.Map<unknown>()
+      entry.set("name", name)
+      entry.set("sha256", input.sha256)
+      entry.set("groupId", groupId)
+      entry.set("size", input.size)
+      entry.set("pageCount", input.pageCount)
+      entry.set("addedAt", now)
+      entry.set("trashedAt", null)
+      this.files.set(id, entry)
+    })
+    return id
+  }
+
+  renameFile(id: string, rawName: string): Result {
+    const file = this.file(id)
+    if (!file) return fail("The PDF does not exist.")
+    const check = checkName(rawName)
+    if (!check.ok) return fail(check.reason)
+    if (this.fileNameTaken(file.groupId, check.name, id)) return fail(`A PDF named "${check.name}" exists in this group.`)
+    ;(this.files.get(id) as Entry).set("name", check.name)
+    return ok(undefined)
+  }
+
+  moveFile(id: string, groupId: string | null): Result {
+    const file = this.file(id)
+    if (!file) return fail("The PDF does not exist.")
+    if (groupId !== null && !this.groups.has(groupId)) return fail("The target group does not exist.")
+    if (this.fileNameTaken(groupId, file.name, id)) return fail(`A PDF named "${file.name}" exists in the target group.`)
+    ;(this.files.get(id) as Entry).set("groupId", groupId)
+    return ok(undefined)
+  }
+
+  trashFile(id: string, now = Date.now()): Result {
+    const entry = this.files.get(id)
+    if (!entry) return fail("The PDF does not exist.")
+    entry.set("trashedAt", now)
+    return ok(undefined)
+  }
+
+  // Puts the PDF back in its group (or at the top level when the group is
+  // gone). A name that exists there already gets a number.
+  restoreFile(id: string): Result {
+    const file = this.file(id)
+    const entry = this.files.get(id)
+    if (!file || !entry) return fail("The PDF does not exist.")
+    const name = freeName(file.name, (candidate) => this.fileNameTaken(file.groupId, candidate, id))
+    this.doc.transact(() => {
+      entry.set("trashedAt", null)
+      if (name !== file.name) entry.set("name", name)
+    })
+    return ok(undefined)
+  }
+
+  // Removes every PDF in the Trash. It returns the ids of the removed files
+  // (their ink goes too) and the fingerprints whose bytes no other file uses.
+  emptyTrash(): { fileIds: string[]; unusedSha256: string[] } {
+    const trashed = this.trash()
+    const fileIds = trashed.map((file) => file.id)
+    this.doc.transact(() => {
+      for (const id of fileIds) this.files.delete(id)
+    })
+    const stillUsed = new Set(this.allFiles().map((file) => file.sha256))
+    const unusedSha256 = [...new Set(trashed.map((file) => file.sha256))].filter((sha) => !stillUsed.has(sha))
+    return { fileIds, unusedSha256 }
+  }
+}

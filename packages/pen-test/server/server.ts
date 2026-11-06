@@ -1,8 +1,8 @@
 // The pen test server. Start it with `pnpm pen-test`.
 //
-// - HTTPS on port 17028: the pen test page (the build output in dist) and
+// - HTTPS on port 17026: the pen test page (the build output in dist) and
 //   POST /api/log, which saves the log of a device in pen-test-logs.
-// - HTTP on port 17027: the setup page with the CA file for an iPad.
+// - HTTP on port 17025: the setup page with the CA file for an iPad.
 //
 // No framework: the server has two routes and a static folder.
 
@@ -13,9 +13,9 @@ import http from "node:http"
 import https from "node:https"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import path from "node:path"
+import { CA_CONTENT_TYPE, CA_DER_PATH, CA_PEM_PATH, setupPageHtml } from "../../hub/src/setup-page"
+import { caDer, caSummary, certProblems, readTls } from "../../hub/src/tls"
 import { DIST_DIR, HTTPS_PORT, HTTP_PORT, HUB_HOST, LOG_DIR, MAX_LOG_BYTES, certNames, lanIpv4 } from "./config"
-import { CA_CONTENT_TYPE, CA_DER_PATH, CA_PEM_PATH, setupPageHtml } from "./setup-page"
-import { caDer, caSummary, certProblems, readTls } from "./tls"
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
   const httpServer = http.createServer((req, res) => {
     const pathname = new URL(req.url ?? "/", "http://x").pathname
     if (req.method !== "GET" && req.method !== "HEAD") return sendText(res, 405, "Method not allowed")
-    if (pathname === "/") return sendText(res, 200, setupPageHtml({ httpsUrls, caCommonName: ca.commonName, caFingerprint: ca.fingerprint }), "text/html; charset=utf-8")
+    if (pathname === "/") return sendText(res, 200, setupPageHtml({ pageName: "the pen test page", title: "x-pdf pen test", httpsUrls, caCommonName: ca.commonName, caFingerprint: ca.fingerprint }), "text/html; charset=utf-8")
     if (pathname === CA_PEM_PATH) return sendText(res, 200, tls.ca, CA_CONTENT_TYPE)
     if (pathname === CA_DER_PATH) {
       res.writeHead(200, { "content-type": CA_CONTENT_TYPE, "cache-control": "no-store" })

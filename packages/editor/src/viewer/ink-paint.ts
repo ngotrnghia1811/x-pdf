@@ -1,0 +1,67 @@
+import { HIGHLIGHTER_ALPHA } from "../app/presets"
+import type { FlatPoints } from "../ink/point-codec"
+import { strokeOutline } from "../ink/stroke-outline"
+import { strokePoints, type StrokeItem } from "../ink/stroke-model"
+
+// Draws strokes on a canvas.
+
+// The curve code is the one in the README of perfect-freehand.
+export function outlinePath(outline: number[][]): Path2D {
+  const path = new Path2D()
+  const first = outline[0]
+  if (!first) return path
+  path.moveTo(first[0] as number, first[1] as number)
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i] as number[]
+    const b = outline[(i + 1) % outline.length] as number[]
+    path.quadraticCurveTo(a[0] as number, a[1] as number, ((a[0] as number) + (b[0] as number)) / 2, ((a[1] as number) + (b[1] as number)) / 2)
+  }
+  path.closePath()
+  return path
+}
+
+// WHY a cache: a page draws all its strokes again after each change. The
+// outline of a saved stroke never changes, so each one is made once.
+const pathCache = new WeakMap<StrokeItem, Path2D>()
+
+function strokePath(stroke: StrokeItem): Path2D {
+  let path = pathCache.get(stroke)
+  if (!path) {
+    path = outlinePath(strokeOutline(strokePoints(stroke), stroke.width, true))
+    pathCache.set(stroke, path)
+  }
+  return path
+}
+
+// Draws all the strokes of a page. The canvas has `pixelsPerUnit` device
+// pixels for each page unit. Highlighter strokes go below pen strokes, so
+// they never cover the pen.
+export function paintStrokes(canvas: HTMLCanvasElement, strokes: StrokeItem[], pixelsPerUnit: number): void {
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ctx.setTransform(pixelsPerUnit, 0, 0, pixelsPerUnit, 0, 0)
+  ctx.globalAlpha = HIGHLIGHTER_ALPHA
+  for (const stroke of strokes) {
+    if (stroke.tool !== "highlighter") continue
+    ctx.fillStyle = stroke.color
+    ctx.fill(strokePath(stroke))
+  }
+  ctx.globalAlpha = 1
+  for (const stroke of strokes) {
+    if (stroke.tool !== "pen") continue
+    ctx.fillStyle = stroke.color
+    ctx.fill(strokePath(stroke))
+  }
+}
+
+// Draws the stroke in progress. The transform maps page units to the pixels
+// of the live canvas.
+export function paintLive(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean): void {
+  if (points.length < 2) return
+  ctx.globalAlpha = highlighter ? HIGHLIGHTER_ALPHA : 1
+  ctx.fillStyle = color
+  ctx.fill(outlinePath(strokeOutline(points, width, false)))
+  ctx.globalAlpha = 1
+}

@@ -1,7 +1,7 @@
 import { X509Certificate, createPrivateKey } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { TLS_DIR } from "./config"
+import { TLS_DIR } from "./paths"
 
 // Reads and checks the TLS files in .tls. The rules come from
 // x-editor/scripts/lib/ipad-cert-core.mjs (read only reference).

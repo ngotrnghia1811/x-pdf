@@ -1,4 +1,4 @@
-// Makes the TLS certificate for the pen test server with mkcert.
+// Makes the TLS certificate for the editor server and the pen test server with mkcert.
 //
 //   pnpm cert            makes a new certificate
 //   pnpm cert --ensure   makes one only if the files are missing or do not fit
@@ -18,7 +18,7 @@ import { X509Certificate } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { REPO_ROOT, TLS_DIR, certNames } from "./config"
+import { REPO_ROOT, TLS_DIR, certNames } from "./paths"
 import { caSummary, certProblems, readTls, tlsPath } from "./tls"
 
 const MKCERT = existsSync("/opt/homebrew/bin/mkcert") ? "/opt/homebrew/bin/mkcert" : "mkcert"

@@ -1,0 +1,26 @@
+{
+  "name": "@x-pdf/editor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "make-sample-pdf": "node make-sample-pdf.mjs"
+  },
+  "dependencies": {
+    "lib0": "^0.2.119",
+    "pdfjs-dist": "6.5.438",
+    "perfect-freehand": "1.2.3",
+    "y-indexeddb": "^9.0.12",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
+    "fake-indexeddb": "^6.2.7",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
+  }
+}

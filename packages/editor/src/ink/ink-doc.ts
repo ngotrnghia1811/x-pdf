@@ -1,0 +1,108 @@
+import * as Y from "yjs"
+import type { EraserSweep } from "./eraser"
+import { pointBounds, splitStroke, sweepHitsStroke } from "./eraser"
+import { isStrokeItem, strokePiece, strokePoints, type StrokeItem } from "./stroke-model"
+
+// The ink of one PDF: one Yjs document per file.
+//
+// WHY one top-level Y.Array per page ("page-1", "page-2", ...): top-level
+// types merge by name when two devices sync. A nested array under a map key
+// that two devices make at the same time loses the strokes of one device.
+//
+// WHY the local origin: the UndoManager tracks only the changes of this
+// device. A stroke that comes from another device (unit 1.2) has another
+// origin, so undo never removes it (Q-A 5.3 line 5).
+
+export const LOCAL_ORIGIN = Symbol("x-pdf local ink change")
+
+export function pageKey(pageNumber: number): string {
+  return `page-${pageNumber}`
+}
+
+export class InkDoc {
+  readonly undoManager: Y.UndoManager
+  private readonly pages = new Map<number, Y.Array<StrokeItem>>()
+
+  constructor(
+    readonly doc: Y.Doc,
+    pageCount: number,
+  ) {
+    // WHY a long captureTimeout and stopCapturing(): one eraser drag can touch
+    // many strokes in many transactions, and it must be one undo step. The
+    // caller ends each step with endStep(). A timeout of 0 would make each
+    // touched stroke a step of its own.
+    this.undoManager = new Y.UndoManager([], { doc, trackedOrigins: new Set([LOCAL_ORIGIN]), captureTimeout: 24 * 60 * 60 * 1000 })
+    for (let n = 1; n <= pageCount; n++) this.page(n)
+  }
+
+  // The array of a page. It also joins the undo scope.
+  page(pageNumber: number): Y.Array<StrokeItem> {
+    let array = this.pages.get(pageNumber)
+    if (!array) {
+      array = this.doc.getArray<StrokeItem>(pageKey(pageNumber))
+      this.pages.set(pageNumber, array)
+      this.undoManager.addToScope(array)
+    }
+    return array
+  }
+
+  strokes(pageNumber: number): StrokeItem[] {
+    return this.page(pageNumber).toArray().filter(isStrokeItem)
+  }
+
+  // Call this at the start and at the end of each user action (a stroke or
+  // an eraser drag). Each action is then one undo step.
+  endStep(): void {
+    this.undoManager.stopCapturing()
+  }
+
+  addStroke(pageNumber: number, stroke: StrokeItem): void {
+    this.doc.transact(() => this.page(pageNumber).push([stroke]), LOCAL_ORIGIN)
+  }
+
+  // Removes the strokes that the sweep touches. Returns the count.
+  eraseWhole(pageNumber: number, sweep: EraserSweep): number {
+    const array = this.page(pageNumber)
+    const hits: number[] = []
+    array.toArray().forEach((item, index) => {
+      if (isStrokeItem(item) && nearSweep(item, sweep) && sweepHitsStroke(strokePoints(item), item.width, sweep)) hits.push(index)
+    })
+    if (hits.length === 0) return 0
+    this.doc.transact(() => {
+      for (let i = hits.length - 1; i >= 0; i--) array.delete(hits[i] as number, 1)
+    }, LOCAL_ORIGIN)
+    return hits.length
+  }
+
+  // Cuts the strokes that the sweep touches. Each cut stroke goes, and its
+  // pieces take its place in the same transaction. Returns the count of cut
+  // strokes.
+  erasePart(pageNumber: number, sweep: EraserSweep): number {
+    const array = this.page(pageNumber)
+    const cuts: { index: number; pieces: StrokeItem[] }[] = []
+    array.toArray().forEach((item, index) => {
+      if (!isStrokeItem(item) || !nearSweep(item, sweep)) return
+      const pieces = splitStroke(strokePoints(item), item.width, sweep)
+      if (pieces) cuts.push({ index, pieces: pieces.map((points) => strokePiece(item, points)) })
+    })
+    if (cuts.length === 0) return 0
+    this.doc.transact(() => {
+      for (let i = cuts.length - 1; i >= 0; i--) {
+        const cut = cuts[i] as { index: number; pieces: StrokeItem[] }
+        array.delete(cut.index, 1)
+        if (cut.pieces.length > 0) array.insert(cut.index, cut.pieces)
+      }
+    }, LOCAL_ORIGIN)
+    return cuts.length
+  }
+
+  destroy(): void {
+    this.undoManager.destroy()
+  }
+}
+
+// A quick test on the bounds before the exact test.
+function nearSweep(stroke: StrokeItem, sweep: EraserSweep): boolean {
+  const b = pointBounds(strokePoints(stroke), stroke.width / 2 + sweep.radius)
+  return Math.max(sweep.ax, sweep.bx) >= b.minX && Math.min(sweep.ax, sweep.bx) <= b.maxX && Math.max(sweep.ay, sweep.by) >= b.minY && Math.min(sweep.ay, sweep.by) <= b.maxY
+}

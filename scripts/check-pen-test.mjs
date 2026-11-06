@@ -2,7 +2,7 @@
 // The browser check of the pen test (card check "browser").
 //
 // It makes sure that the certificate exists, builds the page, starts the real
-// server on 17028 and 17027 in a child process, and opens the page in WebKit
+// server on 17026 and 17025 in a child process, and opens the page in WebKit
 // (the engine of Safari) and in Chromium. It sends synthetic pen and touch
 // events, and makes sure that:
 // - the PDF page is not blank,
@@ -27,8 +27,8 @@ import { chromium, webkit } from "playwright"
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "pen-test-logs")
 const CA_FILE = path.join(ROOT, ".tls", "ca.pem")
-const HTTPS_PORT = 17028
-const HTTP_PORT = 17027
+const HTTPS_PORT = 17026
+const HTTP_PORT = 17025
 
 const failures = []
 const skips = []
@@ -304,7 +304,7 @@ try {
   mkdirSync(LOG_DIR, { recursive: true })
 
   console.log("--- setup ---")
-  run("node", ["--import", "tsx", "packages/pen-test/server/make-cert.ts", "--ensure"])
+  run("node", ["--import", "tsx", "packages/hub/src/make-cert.ts", "--ensure"])
   report("PASS", "certificate exists and fits this Mac")
   run("pnpm", ["--filter", "@x-pdf/pen-test", "build"])
   report("PASS", "page build")
