@@ -2,7 +2,7 @@
 
 x-pdf is a PDF ink editor for the Macs and iPads of one user. This repository holds two parts:
 
-- The editor (step 1, units 1.1 and 1.2): a web page that lists PDFs in groups and lets you draw on them. It keeps the PDFs and the ink on the device, works offline, and syncs through the hub on the Mac.
+- The editor (step 1, units 1.1 to 1.5): a web page that lists PDFs in groups and lets you draw on them. It has a side panel with page tools, and a search panel. It keeps the PDFs and the ink on the device, works offline, and syncs through the hub on the Mac.
 - The pen test (step 0): a diagnostic page for the stylus.
 
 ## The editor
@@ -65,6 +65,34 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Lock holds for all PDFs on this device and stays after a restart. It does not sync. Strokes from other devices still show.
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
     - The pen still draws with the last tool while the toolbar is hidden.
+  - The toolbar has two rows at 768 px width and UI scale 100%. The first row holds the side panel button, Back, the tools, Undo, Redo, zoom, the page number, the bookmark and the search button. The second row holds the colors, the size slider, Lock and Settings.
+  - The side panel button is at the left end of the toolbar. It opens and closes the side panel.
+    - Below 900 px width (the iPad mini 5) the panel lies over the page, and a pick of a page closes it. On a wider screen it sits beside the page and stays open.
+    - Open or closed stays after a restart. It is per device and does not sync. Both panels start closed.
+    - Pages: a picture of each page with its number. The page that you see has a frame. Tap a picture to go to the page.
+      - Each device makes its own pictures, one at a time, visible ones first. A picture redraws about 1 s after its ink changes.
+      - The button "..." on a picture (a long press on an iPad, a right click on a Mac) opens the page menu: Add blank page after, Add lined page after, Add grid page after, Add pages from another PDF, Rotate left, Rotate right, Bookmark or Remove bookmark, and Delete page.
+      - The button "+" at the end of the list adds a blank page at the end.
+      - Drag a picture to move the page. On an iPad, press and hold, then drag. On a Mac, drag with the mouse. A normal swipe scrolls the list.
+      - Delete page asks first. Undo brings the page back with its ink. The last page of a PDF cannot go.
+    - Contents: the table of contents that the PDF holds. Tap an entry to go to its page. A button folds the nested entries. An entry of a deleted page is grey and does nothing. A PDF with none shows "This PDF has no table of contents."
+    - Bookmarks: the pages that you marked, with their pictures. Tap one to go to it.
+  - The page number "12 / 240" in the toolbar shows the place of the page in the page list. Tap it, type a number and press Enter to go to that page.
+  - The ribbon button in the toolbar marks or unmarks the page that you see.
+  - A blank, lined or grid page has the size of the page before it. Lined pages have a line about every 8 mm. Grid pages have a square about every 5 mm.
+  - Add pages from another PDF opens a list of the PDFs of the library with a name search. The pages of the PDF you pick go after the page that you chose.
+    - A joined page starts with no ink. The ink of the other PDF stays with that PDF.
+    - A joined page says "Downloading" until this device has the bytes of the other PDF.
+  - Rotate turns the page and its ink together. The ink keeps its place in the page.
+  - Page tools change the page list only. The PDF file and the PDF file in the Mac folder keep their bytes. A later Export writes the added, moved, rotated and deleted pages into a new PDF.
+  - Lock hides the page tools that change the page list: the "+" button, the page menu items, the drag, and the join. Pages, Contents, Bookmarks, the bookmark button, the page number and Search still work.
+  - The search button in the toolbar opens the tool panel on the right side. Cmd+F opens it on a Mac and puts the cursor in the field. Esc closes it.
+    - Below 900 px width the tool panel lies over the page. On a wider screen it sits beside the page. Only one panel lies over the page at a time.
+    - Search is the first tool in the panel. A later tool gets its own titled section.
+    - Type a word. The panel shows "3 of 12", and the page shows every match in yellow. The current match is orange. Enter or the arrows go to the next or the previous match.
+    - Search ignores case and accents. It reads the text of the PDF pages and of joined pages. It skips deleted pages and blank, lined and grid pages. It does not read the ink.
+    - A PDF with no text shows "This PDF has no searchable text." x-pdf has no OCR.
+    - The page reads the text a few pages at a time in the background and updates the count. It keeps the text in memory for the open PDF only.
 
 ### What works offline
 
@@ -91,7 +119,21 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - Strokes of two devices on the same page merge. An erase on one device never removes a new stroke of the other device.
   - After a merge, two PDFs in one group can have the same name. The Mac app renames the newer one with " 2", " 3", and the new name syncs to every device. Two groups with the same name get the same rule.
   - The device tries again after a short delay. The delay doubles each time, up to 30 s. It tries at once when the page shows again or the network comes back.
-- Empty Trash on one device deletes the PDF and its ink on every device and on the hub. A PDF in Trash keeps its bytes and its ink.
+- The page list of a PDF lives in its ink document (room `ink-<file id>`):
+  - Each page has an id. A page of the PDF has the id `p<N>` (N is the PDF page number). Its ink array stays `page-<N>`, so old ink keeps its place with no change.
+  - An added or joined page has a random id of 12 letters. Its ink array is `page-<id>`.
+  - Five top-level maps hold the list, all keyed by page id: `pages-info` (the added pages), `pages-order` (an order key), `pages-rotation`, `pages-deleted` and `pages-bookmarks`.
+  - A page with no entry has the default: it exists, in the PDF order, not turned. A PDF that nobody changed has no entry.
+  - Two devices that change different pages or different fields both win. Two devices that change the same field of one page keep one change.
+  - A delete keeps the ink. Undo on the device that deleted brings the page and all its ink back.
+  - Each page action is one undo step of this device. A change from another device never enters the undo stack.
+  - The live stroke names the page by its ink array name, so a device draws it on the right page even when the order differs for a moment.
+  - The current page and the open panels are view state. They never enter Yjs.
+- Joined pages need the bytes of the other PDF on every device:
+  - The entry of the PDF in the library holds a plain list `sources` of SHA-256 values.
+  - Each device downloads and keeps the bytes in `sources`. The cleanup after Empty Trash and the hub cleanup keep them.
+  - The Mac folder link ignores `sources`.
+- Empty Trash on one device deletes the PDF and its ink on every device and on the hub. A PDF in Trash keeps its bytes and its ink. Bytes that another PDF names in `sources` stay.
 - The status in the file list and in the PDF view shows `Synced`, `Syncing` or `Offline`.
 
 ## The Mac app
@@ -242,20 +284,36 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
 - `pnpm test` runs the unit tests of the pen test analysis, the editor, the hub and the Mac app.
   - The folder link tests run two Macs on in-memory folders: Finder changes, changes while closed, a first run, a missing folder and name clashes.
   - The sync tests start the real hub in the test process and connect two Yjs clients over WebSocket.
+  - The page list tests (`packages/editor/tests/pages.test.ts`) cover order keys, defaults, old ink documents, the merge of two devices offline, delete with Undo, rotation and the Contents map.
+  - The search tests (`packages/editor/tests/search.test.ts`) cover case and accents, matches across text items, mark boxes, and the skip of deleted and template pages.
+  - The hub tests cover the cleanup that keeps the bytes named in `sources`, also for a trashed PDF.
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
   - Unit 1.4 steps: the size slider, a touch after a slider tap, Lock, hide the toolbar, Settings search and UI scale, the file list (icons, picture, date, color tags, search, 3 levels) and drag to move.
     - WebKit runs the file list at 768 px width with a long press drag. Chromium runs it at 1180 px with the mouse.
+  - Unit 1.5 steps 21 to 33:
+    - 21 and 22: the side panel (over the page at 768 px, beside it at 1180 px, kept after a reload), the Pages tab, the frame, the page number and a typed jump.
+    - 23 and 24: a blank, a lined and a grid page with ink after a reload. A reorder by drag (a long press drag in WebKit, a mouse drag in Chromium) and a swipe that moves nothing.
+    - 25 and 26: Rotate (the ink turns with the page, a stroke on the turned page lands under the pointer) and Delete with Undo.
+    - 27: join the pages of a second PDF. 28: Contents with fold, go and a deleted page. 29: Bookmarks.
+    - 30: Search (count, next, previous, case, accents, joined pages, deleted pages, template pages, Cmd+F, Esc, a PDF with no text).
+    - 31: Lock. 32: the toolbar has at most 2 rows at 768 px and every button has 44 px. 33: the PDF bytes in IndexedDB keep their SHA-256.
+    - The steps make test PDFs with text and an outline with `packages/editor/make-test-pdf.mjs`.
   - The screenshots go to `check-logs/`. Git ignores the folder.
+    - Unit 1.5: `editor-<browser>-11-pages-tab-768.png` to `21-toolbar-768.png` (Pages, page menu, lined and grid page with ink, rotated page with ink, Contents, Bookmarks, search at 768 and 1180 px, toolbar).
   - The hub data goes to a temp folder. The check deletes it at the end.
 - `pnpm check:sync` builds the editor, starts the real hub on test ports 17058 and 17057, and opens two devices A and B in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: a new PDF from A on B, the live stroke on B before pen up (with its delay), the saved stroke, a stroke from B on A, offline strokes on both sides, undo per device, a hub restart, Empty Trash, color tags from A on B, and a stroke from A on B while B has Lock on.
+  - Unit 1.5 steps 11 to 16: a lined page that A adds shows on B. The live stroke on an added page and on a rotated page shows on B at the right place. A rotation and a bookmark from A show on B.
+    - An offline merge: A adds a page while B moves a page. Both survive and both devices show the same order.
+    - Joined pages: A joins the pages of a second PDF and empties the Trash of it. The joined pages still show on A and on B, and the hub keeps their bytes.
   - The check cuts only the WebSocket of B for the offline step.
   - The screenshots go to `check-logs/sync-*.png`.
 - `pnpm check:desktop` builds the editor and the Mac app, and starts two apps with Playwright Electron. It prints `PASS` at the end when no step failed.
   - App A runs the hub on test ports 17078 and 17077. App B is a second Mac with the hub off.
   - Each app has its own temp app data, PDF folder and test Trash (`X_PDF_TEST_TRASH_DIR`). The check never touches your folders or your Trash.
   - The steps: Settings, Finder add, Add PDF, groups as folders, rename and move both ways, delete and Restore, Trash, the second Mac, the iPad path, changes while closed, a name clash, a missing folder, other files, Show in Finder, drag to move on disk, the Settings sections, and `install-macs --host this --dest <temp>`.
+  - Step 19 (unit 1.5): page actions in the app (add, rotate, bookmark, join, delete). The PDF file in the folders of A and B keeps its SHA-256, and no new file shows.
   - The install step builds the last commit. Commit first.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
@@ -279,7 +337,20 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
 - `packages/editor/src/input/two-finger-taps.ts`: the tap rules for undo and redo. Pure code.
 - `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
+- `packages/editor/src/pages/`: the page list of a PDF in its ink document (unit 1.5). Pure code except `page-list.ts`, which reads and writes Yjs.
+  - `page-id.ts`: the page ids and the ink array names. `order-key.ts`: the order keys between two pages.
+  - `page-model.ts`: builds the ordered visible pages from the maps. `page-list.ts`: the maps and the page actions.
+  - `rotation.ts`: the turn of a point and of a canvas. `outline-map.ts`: maps the Contents of the PDF to the page list.
+- `packages/editor/src/search/`: the text search inside a PDF (unit 1.5). Pure code except for the reading of the pages.
+  - `page-text.ts`: folds the text and finds matches across text items. `mark-rects.ts`: the boxes of the yellow marks.
+  - `search-engine.ts`: reads the pages a few at a time, counts the matches and keeps the current match.
 - `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases, the toolbar, the size slider and the input of the PDF view.
+  - `pdf-view.ts`: joins the toolbar, the panels, the page column and the live stroke. `page-column.ts`: the page layout, the scroll and the pointer mapping.
+  - `page-surface.ts`: the canvases of one page. `render-page.ts`, `template-art.ts`, `pdf-pool.ts`: draw a PDF, joined or template page.
+  - `side-panel.ts`, `pages-tab.ts`, `contents-tab.ts`, `bookmarks-tab.ts`, `page-thumbs.ts`: the side panel and its tabs.
+  - `page-actions.ts`, `page-drag.ts`, `join-picker.ts`: the page menu, the drag to move and the list of PDFs to join.
+  - `tool-panel.ts`, `search-section.ts`, `search-controller.ts`: the tool panel on the right and the search in it.
+- `packages/editor/make-test-pdf.mjs`: makes small test PDFs with text and an outline for the checks.
 - `packages/editor/src/list/`: the file list screen.
   - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts.
   - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
@@ -287,7 +358,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
 - `packages/editor/src/sync/`: the link to the hub.
   - `room-link.ts`: one Yjs document over one WebSocket room, with reconnect.
-  - `hub-sync.ts`: the library link, the full copy of every PDF and its ink, and the local cleanup.
+  - `hub-sync.ts`: the library link, the full copy of every PDF and its ink (also the bytes in `sources`), and the local cleanup.
   - `live-message.ts`: the format of the live stroke and the remote live strokes. Pure code.
   - `live-share.ts`: sends and receives the live stroke through Yjs awareness.
   - `sync-status.ts`: the Synced, Syncing and Offline status.
