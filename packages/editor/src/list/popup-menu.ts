@@ -4,6 +4,12 @@ export interface MenuItem {
   label: string
   run(): void
   danger?: boolean
+  // A color dot before the label, for the color tags.
+  color?: string
+  // A check mark after the label.
+  checked?: boolean
+  // A name for the browser check (data-item).
+  item?: string
 }
 
 let openMenu: { el: HTMLElement; close(): void } | null = null
@@ -12,7 +18,9 @@ export function closeMenu(): void {
   openMenu?.close()
 }
 
-export function showMenu(anchor: HTMLElement, items: MenuItem[]): void {
+// WHY a box as the anchor too: the tag menu opens again at the same place
+// after a tap, and the list draws its rows (and the button) again by then.
+export function showMenu(anchor: HTMLElement | DOMRect, items: MenuItem[]): void {
   closeMenu()
   const menu = document.createElement("div")
   menu.className = "menu"
@@ -21,8 +29,23 @@ export function showMenu(anchor: HTMLElement, items: MenuItem[]): void {
     const el = document.createElement("button")
     el.type = "button"
     el.className = item.danger ? "menu-item danger" : "menu-item"
-    el.setAttribute("role", "menuitem")
-    el.textContent = item.label
+    el.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemcheckbox")
+    if (item.checked !== undefined) el.setAttribute("aria-checked", String(item.checked))
+    if (item.item !== undefined) el.dataset["item"] = item.item
+    if (item.color !== undefined) {
+      const dot = document.createElement("span")
+      dot.className = "menu-dot"
+      dot.style.setProperty("--tag", item.color)
+      el.append(dot)
+    }
+    // WHY a text node and not a span: the button itself holds the label text.
+    el.append(document.createTextNode(item.label))
+    if (item.checked) {
+      const mark = document.createElement("span")
+      mark.className = "menu-check"
+      mark.textContent = "✓"
+      el.append(mark)
+    }
     el.addEventListener("click", (event) => {
       event.stopPropagation()
       closeMenu()
@@ -31,7 +54,7 @@ export function showMenu(anchor: HTMLElement, items: MenuItem[]): void {
     menu.append(el)
   }
   document.body.append(menu)
-  const box = anchor.getBoundingClientRect()
+  const box = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor
   const width = menu.offsetWidth
   const height = menu.offsetHeight
   menu.style.left = `${Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8))}px`

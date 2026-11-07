@@ -1,4 +1,8 @@
-/* Plain and lean. Touch targets are at least 44 px for the iPads. */
+/* Plain and lean. Touch targets are at least 44 px for the iPads.
+
+   WHY rem: the UI scale of Settings, Display sets the root font size
+   (app/ui-scale.ts). Every size in rem then follows it. 1rem is 16 px at
+   100%. Lines of 1px stay 1px. */
 
 :root {
   --bar: #f7f7f9;
@@ -45,11 +49,11 @@ button,
 }
 
 .bar-button {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 12px;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 0.5rem;
   background: #fff;
   display: inline-flex;
   align-items: center;
@@ -60,7 +64,7 @@ button,
 
 .bar-button[aria-pressed="true"] {
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 0.125rem var(--accent);
 }
 
 .bar-button:disabled {
@@ -91,14 +95,14 @@ button,
 .list-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--line);
   background: var(--bar);
 }
 
 .list-title {
-  font-size: 20px;
+  font-size: 1.25rem;
   margin: 0 auto 0 0;
 }
 
@@ -106,32 +110,45 @@ button,
   display: none;
 }
 
-.target-line,
-.storage-line {
+.target-line {
   margin: 0;
-  padding: 6px 16px;
+  padding: 0.375rem 1rem;
   color: var(--muted);
-  font-size: 14px;
-}
-
-.storage-line {
-  border-top: 1px solid var(--line);
-  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  font-size: 0.875rem;
 }
 
 .tree {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .row {
   display: flex;
-  align-items: center;
-  min-height: 48px;
+  align-items: stretch;
+  min-height: 3.5rem;
   border-bottom: 1px solid #f0f0f2;
-  padding-left: calc(8px + var(--depth, 0) * 24px);
-  padding-right: 8px;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.row > .row-menu {
+  align-self: center;
+}
+
+/* One step and one thin guide line per level of nested groups (Q-A 8.4
+   line 5). Each step is 1.375rem (22 px at 100%), with the line in its middle. */
+.indent {
+  flex: none;
+  width: calc(var(--depth, 0) * 1.375rem);
+  background-image: linear-gradient(to right, transparent calc(0.6875rem - 0.5px), var(--line) calc(0.6875rem - 0.5px), var(--line) calc(0.6875rem + 0.5px), transparent calc(0.6875rem + 0.5px));
+  background-size: 1.375rem 100%;
+  background-repeat: repeat-x;
+}
+
+.row.dragging {
+  opacity: 0.4;
 }
 
 .row.selected {
@@ -146,13 +163,13 @@ button,
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 48px;
+  gap: 0.625rem;
+  min-height: 3.5rem;
   border: 0;
   background: none;
   text-align: left;
   cursor: pointer;
-  padding: 0 8px;
+  padding: 0 0.5rem;
   min-width: 0;
 }
 
@@ -162,38 +179,211 @@ button,
   white-space: nowrap;
 }
 
+.row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.row-sub {
+  display: flex;
+  gap: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.row-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-icon {
+  flex: none;
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: #3d7be0;
+}
+
+.row.file .row-icon {
+  color: var(--muted);
+}
+
+/* The first-page picture, or the file icon until it is ready. */
+.thumb {
+  flex: none;
+  width: 2.25rem;
+  height: 3rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+  border-radius: 2px;
+}
+
+.row-tags {
+  flex: none;
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.tag-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--tag);
+}
+
+/* ---- Search and color filter of the list ---- */
+
+.find-bar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.search-box {
+  flex: 1 1 14rem;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--bar);
+  color: var(--muted);
+}
+
+.search-box .icon {
+  display: inline-flex;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.list-search {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.tag-filter {
+  display: flex;
+}
+
+/* A 44 px target around a small color dot. */
+.tag-filter-dot {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tag-filter-dot::before {
+  content: "";
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: var(--tag);
+}
+
+.tag-filter-dot[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--tag);
+}
+
+/* ---- Drag to move (list/list-drag.ts) ---- */
+
+/* WHY over the find bar: the rows of the tree do not move when a drag
+   starts, and the target covers no row. */
+.top-target {
+  position: absolute;
+  inset: 0.25rem 0.5rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 0.625rem;
+  background: #f4f7ff;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.top-target.drop {
+  background: #dbe6ff;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 20%);
+}
+
 .row.group .row-name {
   font-weight: 600;
 }
 
-.row-detail {
+.trash-row .row-detail {
   margin-left: auto;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .twisty {
-  width: 16px;
+  width: 1rem;
   color: var(--muted);
 }
 
 .row-menu {
-  width: 44px;
-  height: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
   border: 0;
   background: none;
-  font-size: 20px;
+  font-size: 1.25rem;
   cursor: pointer;
 }
 
 .trash {
-  margin-top: 16px;
+  margin-top: 1rem;
   border-top: 1px solid var(--line);
 }
 
 .trash .row.trashed {
-  gap: 8px;
-  padding-left: 40px;
+  gap: 0.5rem;
+  padding-left: 2.5rem;
 }
 
 .trash .row.trashed .row-name {
@@ -201,37 +391,39 @@ button,
 }
 
 .trash > .bar-button {
-  margin: 8px 16px;
+  margin: 0.5rem 1rem;
 }
 
 .empty {
   color: var(--muted);
-  padding: 8px 16px;
+  padding: 0.5rem 1rem;
   margin: 0;
 }
 
 .menu {
   position: fixed;
   z-index: 20;
-  min-width: 200px;
+  min-width: 12.5rem;
   max-height: 60vh;
   overflow-y: auto;
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-  padding: 4px;
+  border-radius: 0.625rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.15);
+  padding: 0.25rem;
 }
 
 .menu-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
   width: 100%;
-  min-height: 44px;
+  min-height: 2.75rem;
   border: 0;
   background: none;
   text-align: left;
-  padding: 0 12px;
-  border-radius: 6px;
+  padding: 0 0.75rem;
+  border-radius: 0.375rem;
   cursor: pointer;
 }
 
@@ -243,17 +435,30 @@ button,
   color: var(--danger);
 }
 
+.menu-dot {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: var(--tag);
+}
+
+.menu-check {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 700;
+}
+
 #message {
   position: fixed;
   z-index: 30;
   left: 50%;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  max-width: min(90vw, 560px);
+  max-width: min(90vw, 35rem);
   background: #1d1d1f;
   color: #fff;
-  padding: 10px 16px;
-  border-radius: 10px;
+  padding: 0.625rem 1rem;
+  border-radius: 0.625rem;
 }
 
 #message[hidden] {
@@ -271,28 +476,28 @@ button,
 .view-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 8px;
-  padding-top: calc(6px + env(safe-area-inset-top));
+  gap: 0.75rem;
+  padding: 0.375rem 0.5rem;
+  padding-top: calc(0.375rem + env(safe-area-inset-top));
   background: var(--bar);
   border-bottom: 1px solid var(--line);
   /* WHY wrap: on the iPad mini 5 (768 px wide) one row cuts off Undo, Redo
      and the zoom. A second row keeps every button in reach. */
   flex-wrap: wrap;
-  row-gap: 6px;
+  row-gap: 0.375rem;
   flex: none;
 }
 
 .bar-group {
   display: flex;
-  gap: 4px;
+  gap: 0.25rem;
   flex: none;
 }
 
 .swatch::before {
   content: "";
-  width: 22px;
-  height: 22px;
+  width: 1.375rem;
+  height: 1.375rem;
   border-radius: 50%;
   background: var(--swatch);
 }
@@ -301,20 +506,122 @@ button,
   padding: 0;
 }
 
-.width {
+/* ---- Size slider (viewer/size-slider.ts) ---- */
+
+.size-control {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+}
+
+/* WHY touch-action none: a drag on the slider never scrolls the page. */
+.size-slider {
+  width: 8.75rem;
+  height: 2.75rem;
+  display: flex;
+  align-items: center;
+  padding: 0 0.625rem;
+  touch-action: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.size-track {
+  position: relative;
+  flex: 1;
+  height: 0.25rem;
+  border-radius: 0.125rem;
+  background: var(--line);
+}
+
+.size-knob {
+  position: absolute;
+  top: 50%;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: -0.6875rem 0 0 -0.6875rem;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid #b8b8c0;
+  box-shadow: 0 1px 0.1875rem rgb(0 0 0 / 25%);
+}
+
+/* The preview: a dot at the size of the line on the screen. WHY px in the
+   script: it shows the real line size, which the UI scale does not change. */
+.size-preview {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 4.25rem;
+}
+
+.size-dot {
+  flex: none;
+  border-radius: 50%;
+  background: var(--dot-color);
+}
+
+.size-dot.ring {
+  background: none;
+  border: 1.5px solid var(--dot-color);
+}
+
+.size-value {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.75rem;
+}
+
+/* ---- Lock and the hidden toolbar ---- */
+
+.bar-button.lock {
+  gap: 0.375rem;
+}
+
+.bar-button.cog .icon,
+.bar-button.lock .icon,
+.hide-bar .icon,
+.show-bar .icon {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.bar-button.lock[aria-pressed="true"] {
+  background: #fff4d6;
+  border-color: #c98a00;
+  box-shadow: inset 0 0 0 2px #c98a00;
+  color: #7a5200;
+}
+
+.hide-bar {
   padding: 0;
 }
 
-.width-dot {
-  width: var(--dot);
-  height: var(--dot);
+/* WHY a round button of 44 px: it is the only way back to the toolbar, and
+   it covers no more than its own size of the page corner. */
+.show-bar {
+  position: absolute;
+  z-index: 5;
+  top: calc(0.5rem + env(safe-area-inset-top));
+  right: 0.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: 50%;
-  background: var(--text);
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / 85%);
+  color: var(--text);
+  box-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 15%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .zoom-label {
   align-self: center;
-  min-width: 48px;
+  min-width: 3rem;
   text-align: right;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -342,7 +649,7 @@ button,
 .page {
   position: absolute;
   background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 0.25rem rgba(0, 0, 0, 0.2);
 }
 
 .page canvas {
@@ -364,8 +671,8 @@ button,
 .sync-status {
   margin-left: auto;
   font-size: 0.8rem;
-  padding: 2px 8px;
-  border-radius: 10px;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.625rem;
   white-space: nowrap;
   color: var(--muted);
   border: 1px solid var(--line);
@@ -388,11 +695,11 @@ button,
 .ask-dialog,
 .settings-dialog {
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: 0.75rem;
+  padding: 1rem;
   color: var(--text);
   background: #fff;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 20%);
+  box-shadow: 0 0.75rem 2.5rem rgb(0 0 0 / 20%);
 }
 
 .ask-dialog::backdrop,
@@ -401,36 +708,36 @@ button,
 }
 
 .ask-dialog {
-  width: min(360px, calc(100vw - 32px));
+  width: min(22.5rem, calc(100vw - 2rem));
 }
 
 .ask-text {
-  margin: 0 0 12px;
+  margin: 0 0 0.75rem;
 }
 
 .ask-input {
   box-sizing: border-box;
   width: 100%;
-  min-height: 40px;
-  padding: 6px 10px;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.625rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 0.5rem;
   font: inherit;
 }
 
 .ask-buttons,
 .settings-actions {
   display: flex;
-  gap: 8px;
+  gap: 0.5rem;
   justify-content: flex-end;
-  margin-top: 12px;
+  margin-top: 0.75rem;
 }
 
 /* ---- Settings (settings/settings-dialog.ts) ---- */
 
 .settings-dialog {
-  width: min(720px, calc(100vw - 32px));
-  height: min(480px, calc(100vh - 32px));
+  width: min(45rem, calc(100vw - 2rem));
+  height: min(30rem, calc(100vh - 2rem));
   padding: 0;
 }
 
@@ -443,14 +750,14 @@ button,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  padding: 0.625rem 1rem;
   border-bottom: 1px solid var(--line);
   background: var(--bar);
 }
 
 .settings-title {
   margin: 0;
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 
 .settings-frame {
@@ -462,18 +769,18 @@ button,
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  width: 160px;
-  padding: 8px;
+  gap: 0.125rem;
+  width: 10rem;
+  padding: 0.5rem;
   border-right: 1px solid var(--line);
   background: var(--bar);
 }
 
 .settings-tab {
-  min-height: 40px;
-  padding: 0 12px;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   background: none;
   font: inherit;
   text-align: left;
@@ -488,19 +795,23 @@ button,
 .settings-pane {
   flex: 1;
   overflow: auto;
-  padding: 0 20px 20px;
+  padding: 0 1.25rem 1.25rem;
 }
 
 .settings-heading {
-  margin: 16px 0 12px;
-  font-size: 15px;
+  margin: 1rem 0 0.75rem;
+  font-size: 0.9375rem;
 }
 
+/* WHY wrap: at a large UI scale on a narrow iPad the value goes below its
+   label instead of out of the window. */
 .settings-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  min-height: 40px;
+  gap: 0.25rem 0.75rem;
+  padding: 0.25rem 0;
+  min-height: 2.5rem;
   border-bottom: 1px solid #ececf0;
 }
 
@@ -509,7 +820,7 @@ button,
 }
 
 .settings-label {
-  flex: 0 0 160px;
+  flex: 0 0 10rem;
   color: var(--muted);
 }
 
@@ -523,19 +834,19 @@ button,
 }
 
 .settings-switch {
-  width: 20px;
-  height: 20px;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .settings-note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .bar-end {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .bar-end .sync-status {
@@ -544,4 +855,35 @@ button,
 
 .view-bar .bar-end {
   margin-left: auto;
+}
+
+/* ---- Settings: search and Display ---- */
+
+.settings-head {
+  gap: 0.75rem;
+}
+
+.settings-search {
+  flex: 1;
+  max-width: 20rem;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.settings-empty {
+  color: var(--muted);
+  margin: 1rem 0;
+}
+
+.scale-control {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.scale-value {
+  min-width: 3.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }

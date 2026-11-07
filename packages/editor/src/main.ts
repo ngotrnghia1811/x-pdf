@@ -1,15 +1,18 @@
 import "./style.css"
-import { deviceId, forgetViewPrefs, loadToolPrefs } from "./app/prefs"
+import { deviceId, forgetViewPrefs, loadToolPrefs, loadUiScale, loadViewState, saveUiScale, saveViewState } from "./app/prefs"
+import { applyUiScale } from "./app/ui-scale"
 import { FolderLink, type StoredBytes } from "./folder/folder-link"
 import { host, type HostState } from "./host/host-api"
 import { InkDoc } from "./ink/ink-doc"
+import { ChangeStamp } from "./library/change-stamp"
 import { Library } from "./library/library-model"
 import { pdfBaseName } from "./library/names"
 import { FileList, settingsButton } from "./list/file-list"
 import { SettingsDialog } from "./settings/settings-dialog"
 import { settingsSections } from "./settings/settings-sections"
 import { deletePdfBytes, getPdfBytes, hasPdfBytes, putPdfBytes, sha256Hex } from "./storage/pdf-bytes"
-import { askPersist, storageLine } from "./storage/storage-line"
+import { askPersist, storageFacts } from "./storage/storage-facts"
+import { deleteThumb } from "./storage/thumb-store"
 import { deleteInkDoc, inkDbName, LIBRARY_DB, openStoredDoc, type StoredDoc } from "./storage/yjs-stores"
 import { HubSync } from "./sync/hub-sync"
 import { LiveShare } from "./sync/live-share"
@@ -48,6 +51,16 @@ interface OpenView {
   pdf: OpenPdf
   share: LiveShare
   stopStatus: () => void
+}
+
+// WHY before the first screen: the list must not jump to another size.
+applyUiScale(loadUiScale())
+
+// The fingerprints of the app files in the caches of the service worker.
+async function serviceWorkerBuilds(): Promise<string[]> {
+  if (typeof caches === "undefined") return []
+  const prefix = "x-pdf-shell-"
+  return (await caches.keys()).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length))
 }
 
 async function boot(): Promise<void> {
@@ -103,9 +116,14 @@ async function boot(): Promise<void> {
   })
   window.addEventListener("online", () => hub.reconnectNow())
 
-  const refreshStorage = (): void => {
-    void storageLine().then((line) => (list.storageLine.textContent = line))
-  }
+  // The date of the last change of each PDF (Q-A 7.5).
+  const stamps = new ChangeStamp((fileId, time) => library.markChanged(fileId, time), {
+    now: () => Date.now(),
+    later: (ms, run) => {
+      const timer = window.setTimeout(run, ms)
+      return () => clearTimeout(timer)
+    },
+  })
 
   // Checks a PDF and keeps its bytes on this device.
   async function storeBytes(bytes: Uint8Array): Promise<StoredBytes> {
@@ -143,7 +161,6 @@ async function boot(): Promise<void> {
         message(`"${file.name}" was not added: ${errorText(error)}`)
       }
     }
-    refreshStorage()
   }
 
   async function emptyTrash(): Promise<void> {
@@ -155,8 +172,8 @@ async function boot(): Promise<void> {
     for (const sha of unusedSha256) {
       hub.forgetBytes(sha)
       await deletePdfBytes(sha)
+      await deleteThumb(sha).catch(() => undefined)
     }
-    refreshStorage()
   }
 
   // The PDF folder of the Mac (P17). None on the iPads.
@@ -174,6 +191,15 @@ async function boot(): Promise<void> {
   const settings = new SettingsDialog(() =>
     settingsSections({
       status: hub.status,
+      uiScale: {
+        get: loadUiScale,
+        set: (scale) => {
+          saveUiScale(scale)
+          applyUiScale(scale)
+        },
+      },
+      storage: storageFacts,
+      buildIds: () => (mac ? Promise.resolve(null) : serviceWorkerBuilds()),
       mac:
         mac && config && folder
           ? {
@@ -200,6 +226,7 @@ async function boot(): Promise<void> {
     emptyTrash,
     message,
     hasBytes: (sha256) => hub.hasBytes(sha256),
+    readBytes: getPdfBytes,
     openSettings: () => settings.open(),
     ...(mac && folder
       ? {
@@ -271,9 +298,12 @@ async function boot(): Promise<void> {
       ink,
       device,
       tools: loadToolPrefs(),
+      viewState: loadViewState(),
       statusElement: barEnd,
       onBack: () => (location.hash = "#/"),
       onError: message,
+      onViewState: saveViewState,
+      onInkChange: () => stamps.record(fileId),
     })
     list.element.hidden = true
     app.append(view.element)
@@ -298,7 +328,6 @@ async function boot(): Promise<void> {
     list.element.hidden = false
     document.title = "x-pdf"
     list.render()
-    refreshStorage()
   }
 
   app.append(list.element)

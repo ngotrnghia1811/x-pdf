@@ -1,11 +1,17 @@
 import * as Y from "yjs"
 import { MAX_NAME_LENGTH, checkName, compareNames, freeName, sameName } from "./names"
+import { cleanTags, type TagColor } from "./tags"
 
 // The library: the PDFs and the groups, in one Yjs document.
 //
 // - Map "files": file id to a Y.Map with name, sha256, groupId, size,
-//   pageCount, addedAt and trashedAt.
-// - Map "groups": group id to a Y.Map with name and parentId.
+//   pageCount, addedAt, trashedAt, and from unit 1.4 changedAt and tags.
+// - Map "groups": group id to a Y.Map with name, parentId and tags.
+//
+// WHY tags as a plain array value: a nested Y.Array under the key "tags"
+// that two devices make at the same time loses the tags of one device. A
+// plain value is one write. Two devices that change the tags of the same item
+// at the same time keep one side, which is accepted (Q-A 8.4).
 //
 // WHY random ids and one Y.Map per entry: one device makes each entry, so two
 // devices never make the same nested map at the same time. Two devices can
@@ -27,13 +33,19 @@ export interface FileInfo {
   pageCount: number
   addedAt: number
   trashedAt: number | null
+  // The time of the last ink change, null when the PDF has no ink change.
+  changedAt: number | null
+  tags: TagColor[]
 }
 
 export interface GroupInfo {
   id: string
   name: string
   parentId: string | null // the effective parent: null for the top level
+  tags: TagColor[]
 }
+
+export type ItemKind = "file" | "group"
 
 export interface GroupNode extends GroupInfo {
   groups: GroupNode[]
@@ -131,6 +143,7 @@ export class Library {
   private fileInfo(id: string, entry: Entry): FileInfo {
     const groupId = idOrNull(entry, "groupId")
     const trashedAt = entry.get("trashedAt")
+    const changedAt = entry.get("changedAt")
     return {
       id,
       name: text(entry, "name"),
@@ -140,6 +153,8 @@ export class Library {
       pageCount: num(entry, "pageCount"),
       addedAt: num(entry, "addedAt"),
       trashedAt: typeof trashedAt === "number" ? trashedAt : null,
+      changedAt: typeof changedAt === "number" ? changedAt : null,
+      tags: cleanTags(entry.get("tags")),
     }
   }
 
@@ -151,7 +166,7 @@ export class Library {
   group(id: string): GroupInfo | null {
     const entry = this.groups.get(id)
     if (!entry) return null
-    return { id, name: text(entry, "name"), parentId: this.parents().get(id) ?? null }
+    return { id, name: text(entry, "name"), parentId: this.parents().get(id) ?? null, tags: cleanTags(entry.get("tags")) }
   }
 
   allFiles(): FileInfo[] {
@@ -163,7 +178,7 @@ export class Library {
   tree(): LibraryTree {
     const parents = this.parents()
     const nodes = new Map<string, GroupNode>()
-    this.groups.forEach((entry, id) => nodes.set(id, { id, name: text(entry, "name"), parentId: parents.get(id) ?? null, groups: [], files: [] }))
+    this.groups.forEach((entry, id) => nodes.set(id, { id, name: text(entry, "name"), parentId: parents.get(id) ?? null, tags: cleanTags(entry.get("tags")), groups: [], files: [] }))
     const top: LibraryTree = { groups: [], files: [] }
     for (const node of nodes.values()) (node.parentId === null ? top : (nodes.get(node.parentId) as GroupNode)).groups.push(node)
     for (const file of this.allFiles()) {
@@ -359,6 +374,47 @@ export class Library {
       if (name !== file.name) entry.set("name", name)
     })
     return ok(undefined)
+  }
+
+  // ---- Unit 1.4: color tags and the time of the last ink change ----------
+
+  setTags(kind: ItemKind, id: string, tags: readonly TagColor[]): Result {
+    const entry = (kind === "file" ? this.files : this.groups).get(id)
+    if (!entry) return fail(kind === "file" ? "The PDF does not exist." : "The group does not exist.")
+    const clean = cleanTags(tags)
+    if (clean.length === 0) entry.delete("tags")
+    else entry.set("tags", clean)
+    return ok(undefined)
+  }
+
+  // True when a drop of the item on the target makes a move: the target is
+  // not the place of the item now, and a group never goes into itself or
+  // into one of its subgroups. The list marks only such targets.
+  canMove(kind: ItemKind, id: string, groupId: string | null): boolean {
+    if (groupId !== null && !this.groups.has(groupId)) return false
+    if (kind === "file") {
+      const file = this.file(id)
+      return file !== null && file.trashedAt === null && file.groupId !== groupId
+    }
+    const group = this.group(id)
+    if (!group || group.parentId === groupId) return false
+    return groupId === null || !this.isInside(groupId, id)
+  }
+
+  // Moves a PDF or a group, for a drag to move in the list. The folder link
+  // of the Mac app then moves the file or the folder on the disk.
+  moveItem(kind: ItemKind, id: string, groupId: string | null): Result {
+    return kind === "file" ? this.moveFile(id, groupId) : this.moveGroup(id, groupId)
+  }
+
+  // WHY no write when the time is not newer: a late write from a device with
+  // a slow clock must not move the date back.
+  markChanged(id: string, time: number): void {
+    const entry = this.files.get(id)
+    if (!entry) return
+    const old = entry.get("changedAt")
+    if (typeof old === "number" && old >= time) return
+    entry.set("changedAt", time)
   }
 
   // ---- Changes from the PDF folder of a Mac (unit 1.3) -------------------

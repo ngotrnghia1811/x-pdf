@@ -1,12 +1,23 @@
+import { icon } from "../app/icons"
 import { loadOpenGroups, saveOpenGroups } from "../app/prefs"
-import type { FileInfo, GroupNode, Library, Result } from "../library/library-model"
+import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
+import { TAG_COLORS, toggleTag, type TagColor } from "../library/tags"
 import { askName, askYes } from "./ask-dialog"
+import { changeText, rowTime } from "./date-text"
+import { findItems, isFinding, type FoundItem } from "./find"
+import { DragMove, type DragItem } from "./list-drag"
 import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
+import { el, indent, menuButton, tagDots } from "./row-parts"
+import { ThumbQueue } from "./thumbs"
 
 // The file list: the group tree, the PDFs of each group, and the Trash.
 //
 // A tap on a group opens or closes it and makes it the selected group. "Add
 // PDF" and a PDF dropped on the window go into the selected group.
+//
+// Unit 1.4 (Q-A 7.5, Q-A 8.4): icons and first-page pictures, the date of
+// the last change, color tags, the name search and the color filter (both
+// show a flat list with the group path), and drag to move (list-drag.ts).
 
 export interface FileListActions {
   open(fileId: string): void
@@ -15,23 +26,17 @@ export interface FileListActions {
   message(text: string): void
   // False while the bytes of a PDF from another device are not here yet.
   hasBytes(sha256: string): boolean
+  // The bytes of a PDF on this device, for its first-page picture.
+  readBytes(sha256: string): Promise<Uint8Array | null>
   openSettings(): void
   // Only in the Mac app, which has a PDF folder.
   showInFinder?: { file(fileId: string): void; group(groupId: string): void }
 }
 
-const DRAG_TYPE = "application/x-pdf-file-id"
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
-}
-
 // The cog button that opens Settings (Q-A 6.3).
 export function settingsButton(open: () => void): HTMLButtonElement {
-  const button = el("button", "bar-button cog", "⚙")
+  const button = el("button", "bar-button cog")
+  button.append(icon("cog"))
   button.type = "button"
   button.title = "Settings"
   button.setAttribute("aria-label", "Settings")
@@ -40,23 +45,25 @@ export function settingsButton(open: () => void): HTMLButtonElement {
   return button
 }
 
-function menuButton(label: string): HTMLButtonElement {
-  const button = el("button", "row-menu", "⋯")
-  button.type = "button"
-  button.title = label
-  button.setAttribute("aria-label", label)
-  return button
+function pagesText(count: number): string {
+  return count === 1 ? "1 page" : `${count} pages`
 }
 
 export class FileList {
   readonly element: HTMLElement
   private readonly tree: HTMLElement
+  private readonly rows: HTMLElement
   private readonly header: HTMLElement
   private readonly targetLine: HTMLElement
-  readonly storageLine: HTMLElement
+  private readonly search: HTMLInputElement
+  private readonly filterDots = new Map<TagColor, HTMLButtonElement>()
+  private readonly topTarget: HTMLElement
+  private readonly thumbs: ThumbQueue
   private readonly openGroups = loadOpenGroups()
   private selected: string | null = null
   private trashOpen = false
+  private query = ""
+  private color: TagColor | null = null
 
   constructor(
     private readonly library: Library,
@@ -83,11 +90,56 @@ export class FileList {
     newGroup.addEventListener("click", () => void this.askNewGroup(null))
     header.append(add, newGroup, settingsButton(() => actions.openSettings()))
     this.header = header
+
+    const find = el("div", "find-bar")
+    const searchBox = el("label", "search-box")
+    this.search = el("input", "list-search")
+    this.search.type = "search"
+    this.search.placeholder = "Search PDF names"
+    this.search.setAttribute("aria-label", "Search PDF names")
+    this.search.autocomplete = "off"
+    this.search.spellcheck = false
+    this.search.addEventListener("input", () => {
+      this.query = this.search.value
+      this.render()
+    })
+    searchBox.append(icon("search"), this.search)
+    const filter = el("div", "tag-filter")
+    filter.setAttribute("role", "group")
+    filter.setAttribute("aria-label", "Show only one color")
+    for (const tag of TAG_COLORS) {
+      const dot = el("button", "tag-filter-dot")
+      dot.type = "button"
+      dot.dataset["tag"] = tag.tag
+      dot.title = `Show only ${tag.name}`
+      dot.setAttribute("aria-label", dot.title)
+      dot.style.setProperty("--tag", tag.color)
+      dot.addEventListener("click", () => {
+        this.color = this.color === tag.tag ? null : tag.tag
+        this.render()
+      })
+      this.filterDots.set(tag.tag, dot)
+      filter.append(dot)
+    }
+    // The "Top level" drop target shows over the find bar during a drag.
+    this.topTarget = el("div", "top-target", "Top level")
+    this.topTarget.dataset["drop"] = ""
+    this.topTarget.hidden = true
+    find.append(searchBox, filter, this.topTarget)
+
     this.targetLine = el("p", "target-line")
     this.tree = el("div", "tree")
-    this.storageLine = el("p", "storage-line")
-    root.append(header, this.targetLine, this.tree, this.storageLine)
+    this.rows = el("div", "rows")
+    this.tree.append(this.rows)
+    root.append(header, find, this.targetLine, this.tree)
     this.element = root
+    this.thumbs = new ThumbQueue({ readBytes: actions.readBytes }, this.tree)
+    new DragMove({
+      root: this.tree,
+      canMove: (item, target) => library.canMove(item.kind, item.id, target),
+      move: (item, target) => this.moveItem(item, target),
+      dragging: (on) => (this.topTarget.hidden = !on),
+    })
     library.doc.on("update", () => this.render())
     this.render()
   }
@@ -104,14 +156,25 @@ export class FileList {
 
   render(): void {
     closeMenu()
-    const tree = this.library.tree()
+    this.thumbs.forgetHolders()
+    for (const [tag, dot] of this.filterDots) dot.setAttribute("aria-pressed", String(tag === this.color))
     const target = this.selectedGroup()
-    this.targetLine.textContent = `New PDFs go to: ${target === null ? "the top level" : this.library.groupPath(target)}`
+    this.targetLine.textContent = `New PDFs go to: ${target === null ? "the top level" : this.library.groupPath(target).split("/").join(" / ")}`
+    const finding = isFinding(this.query, this.color)
+    this.element.dataset["finding"] = String(finding)
+    if (finding) {
+      const found = findItems(this.library, this.query, this.color)
+      const nodes = found.map((item) => this.foundRow(item))
+      if (nodes.length === 0) nodes.push(el("p", "empty", "Nothing matches."))
+      this.rows.replaceChildren(...nodes)
+      return
+    }
+    const tree = this.library.tree()
     const nodes: HTMLElement[] = []
     this.appendLevel(nodes, tree.groups, tree.files, 0)
     if (tree.groups.length === 0 && tree.files.length === 0) nodes.push(el("p", "empty", "No PDFs yet. Tap Add PDF."))
     nodes.push(this.trashSection())
-    this.tree.replaceChildren(...nodes)
+    this.rows.replaceChildren(...nodes)
   }
 
   private appendLevel(out: HTMLElement[], groups: GroupNode[], files: FileInfo[], depth: number): void {
@@ -119,18 +182,31 @@ export class FileList {
       out.push(this.groupRow(group, depth))
       if (this.openGroups.has(group.id)) this.appendLevel(out, group.groups, group.files, depth + 1)
     }
-    for (const file of files) out.push(this.fileRow(file, depth))
+    for (const file of files) out.push(this.fileRow(file, depth, null))
+  }
+
+  // ---- Rows ---------------------------------------------------------------
+
+  private baseRow(kind: ItemKind, id: string, name: string, depth: number, extra = ""): HTMLElement {
+    const row = el("div", `row ${kind}${extra}`)
+    row.dataset[kind === "file" ? "fileId" : "groupId"] = id
+    row.dataset["name"] = name
+    row.dataset["drag"] = kind
+    row.dataset["id"] = id
+    if (kind === "group") row.dataset["drop"] = id
+    row.style.setProperty("--depth", String(depth))
+    row.append(indent(depth))
+    return row
   }
 
   private groupRow(group: GroupNode, depth: number): HTMLElement {
     const open = this.openGroups.has(group.id)
-    const row = el("div", `row group${group.id === this.selected ? " selected" : ""}`)
-    row.dataset["groupId"] = group.id
-    row.dataset["name"] = group.name
-    row.style.setProperty("--depth", String(depth))
+    const row = this.baseRow("group", group.id, group.name, depth, group.id === this.selected ? " selected" : "")
     const main = el("button", "row-main")
     main.type = "button"
-    main.append(el("span", "twisty", open ? "▾" : "▸"), el("span", "row-name", group.name))
+    const text = el("span", "row-text")
+    text.append(el("span", "row-name", group.name))
+    main.append(el("span", "twisty", open ? "▾" : "▸"), icon("group", "row-icon"), text, tagDots(group.tags))
     main.setAttribute("aria-expanded", String(open))
     main.addEventListener("click", () => {
       // The first tap selects and opens. A tap on the selected group closes it.
@@ -146,47 +222,26 @@ export class FileList {
       saveOpenGroups(this.openGroups)
       this.render()
     })
-    const menu = menuButton("Group menu")
-    const finder = this.actions.showInFinder
-    menu.addEventListener("click", () =>
-      showMenu(menu, [
-        { label: "New subgroup", run: () => void this.askNewGroup(group.id) },
-        { label: "Rename", run: () => void this.askRename(group.name, (name) => this.library.renameGroup(group.id, name)) },
-        ...(finder ? [{ label: "Show in Finder", run: () => finder.group(group.id) }] : []),
-        { label: "Delete", danger: true, run: () => void this.deleteGroup(group.id, group.name) },
-      ]),
-    )
-    if (finder) this.finderMenu(row, () => finder.group(group.id))
-    row.addEventListener("dragover", (event) => {
-      if (!event.dataTransfer?.types.includes(DRAG_TYPE)) return
-      event.preventDefault()
-      row.classList.add("drop")
-    })
-    row.addEventListener("dragleave", () => row.classList.remove("drop"))
-    row.addEventListener("drop", (event) => {
-      const fileId = event.dataTransfer?.getData(DRAG_TYPE)
-      if (!fileId) return
-      event.preventDefault()
-      event.stopPropagation()
-      row.classList.remove("drop")
-      this.report(this.library.moveFile(fileId, group.id))
-    })
-    row.append(main, menu)
+    row.append(main, this.groupMenu(row, group.id, group.name))
     return row
   }
 
-  private fileRow(file: FileInfo, depth: number): HTMLElement {
-    const row = el("div", "row file")
-    row.dataset["fileId"] = file.id
-    row.dataset["name"] = file.name
-    row.style.setProperty("--depth", String(depth))
-    row.draggable = true
-    row.addEventListener("dragstart", (event) => event.dataTransfer?.setData(DRAG_TYPE, file.id))
+  // A PDF row. `path` is the group path in a found list, else null.
+  private fileRow(file: FileInfo, depth: number, path: string | null): HTMLElement {
+    const row = this.baseRow("file", file.id, file.name, depth, path === null ? "" : " found")
     const main = el("button", "row-main")
     main.type = "button"
     const here = this.actions.hasBytes(file.sha256)
     if (!here) row.classList.add("downloading")
-    main.append(el("span", "row-name", file.name), el("span", "row-detail", !here ? "Downloading" : file.pageCount === 1 ? "1 page" : `${file.pageCount} pages`))
+    const thumb = el("span", "thumb")
+    thumb.append(icon("file", "row-icon"))
+    if (here) this.thumbs.attach(thumb, file.sha256)
+    const text = el("span", "row-text")
+    const sub = el("span", "row-sub")
+    sub.append(el("span", "row-detail", here ? pagesText(file.pageCount) : "Downloading"), el("span", "row-date", changeText(rowTime(file), Date.now())))
+    if (path !== null) sub.append(el("span", "row-path", path))
+    text.append(el("span", "row-name", file.name), sub)
+    main.append(thumb, text, tagDots(file.tags))
     main.addEventListener("click", () => this.actions.open(file.id))
     const menu = menuButton("PDF menu")
     const finder = this.actions.showInFinder
@@ -194,6 +249,7 @@ export class FileList {
       showMenu(menu, [
         { label: "Rename", run: () => void this.askRename(file.name, (name) => this.library.renameFile(file.id, name)) },
         { label: "Move to group", run: () => this.moveMenu(menu, file) },
+        { label: "Color tags", run: () => this.tagMenu(menu.getBoundingClientRect(), "file", file.id) },
         ...(finder ? [{ label: "Show in Finder", run: () => finder.file(file.id) }] : []),
         { label: "Delete", danger: true, run: () => this.report(this.library.trashFile(file.id)) },
       ]),
@@ -203,12 +259,93 @@ export class FileList {
     return row
   }
 
+  private foundRow(item: FoundItem): HTMLElement {
+    if (item.file) return this.fileRow(item.file, 0, item.path)
+    const group = item.group as NonNullable<FoundItem["group"]>
+    const row = this.baseRow("group", group.id, group.name, 0, " found")
+    const main = el("button", "row-main")
+    main.type = "button"
+    const text = el("span", "row-text")
+    const sub = el("span", "row-sub")
+    sub.append(el("span", "row-path", item.path))
+    text.append(el("span", "row-name", group.name), sub)
+    main.append(icon("group", "row-icon"), text, tagDots(group.tags))
+    main.addEventListener("click", () => this.reveal(group.id))
+    row.append(main, this.groupMenu(row, group.id, group.name))
+    return row
+  }
+
+  private groupMenu(row: HTMLElement, id: string, name: string): HTMLButtonElement {
+    const menu = menuButton("Group menu")
+    const finder = this.actions.showInFinder
+    menu.addEventListener("click", () =>
+      showMenu(menu, [
+        { label: "New subgroup", run: () => void this.askNewGroup(id) },
+        { label: "Rename", run: () => void this.askRename(name, (next) => this.library.renameGroup(id, next)) },
+        { label: "Color tags", run: () => this.tagMenu(menu.getBoundingClientRect(), "group", id) },
+        ...(finder ? [{ label: "Show in Finder", run: () => finder.group(id) }] : []),
+        { label: "Delete", danger: true, run: () => void this.deleteGroup(id, name) },
+      ]),
+    )
+    if (finder) this.finderMenu(row, () => finder.group(id))
+    return menu
+  }
+
   // A right-click on a row in the Mac app (P17).
   private finderMenu(row: HTMLElement, show: () => void): void {
     row.addEventListener("contextmenu", (event) => {
       event.preventDefault()
       showMenu(row, [{ label: "Show in Finder", run: show }])
     })
+  }
+
+  // ---- Actions ------------------------------------------------------------
+
+  // A tap on a group in a found list: back to the tree, with the group open.
+  private reveal(groupId: string): void {
+    this.query = ""
+    this.search.value = ""
+    this.color = null
+    this.selected = groupId
+    let at: string | null = groupId
+    for (let steps = 0; at !== null && steps < 1000; steps++) {
+      this.openGroups.add(at)
+      at = this.library.group(at)?.parentId ?? null
+    }
+    saveOpenGroups(this.openGroups)
+    this.render()
+    this.rows.querySelector(`[data-group-id="${groupId}"]`)?.scrollIntoView({ block: "nearest" })
+  }
+
+  // The tags of one item: a tap adds or removes a color. The menu stays open,
+  // so you can set more than one color.
+  private tagMenu(box: DOMRect, kind: ItemKind, id: string): void {
+    const tags = (kind === "file" ? this.library.file(id)?.tags : this.library.group(id)?.tags) ?? []
+    showMenu(
+      box,
+      TAG_COLORS.map((tag) => ({
+        label: tag.name,
+        color: tag.color,
+        checked: tags.includes(tag.tag),
+        item: `tag-${tag.tag}`,
+        run: () => {
+          this.report(this.library.setTags(kind, id, toggleTag(tags, tag.tag)))
+          this.tagMenu(box, kind, id)
+        },
+      })),
+    )
+  }
+
+  // A drop of a drag to move. The same library methods as "Move to group",
+  // so the folder link of the Mac app moves the file or folder on the disk.
+  private moveItem(item: DragItem, target: string | null): void {
+    const result = this.library.moveItem(item.kind, item.id, target)
+    if (!result.ok) return this.actions.message(result.reason)
+    if (target !== null) {
+      this.openGroups.add(target)
+      saveOpenGroups(this.openGroups)
+      this.render()
+    }
   }
 
   private moveMenu(anchor: HTMLElement, file: FileInfo): void {
