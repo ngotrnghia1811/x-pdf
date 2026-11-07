@@ -9,7 +9,7 @@
 // It prints one PASS, FAIL or SKIP line per step. It prints PASS at the end
 // only when no step failed. Screenshots and logs go to check-logs/.
 
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { createHash, X509Certificate } from "node:crypto"
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -17,6 +17,7 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { promisify } from "node:util"
 import { _electron, chromium } from "playwright"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -71,6 +72,51 @@ async function until(test, timeout = WAIT_MS) {
 }
 
 const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex")
+
+// ---- Focus watch -----------------------------------------------------------------
+
+// The check must not take the focus from the user's work (Q-A 12.1). This
+// watcher reads the front app with lsappinfo, which needs no permission
+// (osascript and System Events can show a permission prompt).
+const execFileAsync = promisify(execFile)
+
+async function frontApp() {
+  try {
+    const asn = (await execFileAsync("lsappinfo", ["front"])).stdout.trim()
+    if (!asn) return null
+    const info = (await execFileAsync("lsappinfo", ["info", "-only", "name", "-only", "pid", asn])).stdout
+    const name = /"LSDisplayName"="([^"]*)"/.exec(info)?.[1] ?? ""
+    const pid = Number(/"pid"=(\d+)/.exec(info)?.[1] ?? 0)
+    return name || pid ? { name, pid } : null
+  } catch {
+    return null
+  }
+}
+
+// WHY the pids: the real x-pdf app of the user has the same name as the
+// installed test app, so a name alone is not proof. "Electron" is the name of
+// the test app that runs from the repo.
+const focus = { samples: 0, names: new Map(), hits: [], pids: new Set(), timer: null, running: false }
+
+function startFocusWatch() {
+  focus.running = true
+  const tick = async () => {
+    if (!focus.running) return
+    const app = await frontApp()
+    if (app) {
+      focus.samples += 1
+      focus.names.set(app.name, (focus.names.get(app.name) ?? 0) + 1)
+      if (focus.pids.has(app.pid) || app.name === "Electron") focus.hits.push(`${app.name} (pid ${app.pid})`)
+    }
+    if (focus.running) focus.timer = setTimeout(tick, 150)
+  }
+  void tick()
+}
+
+function stopFocusWatch() {
+  focus.running = false
+  if (focus.timer) clearTimeout(focus.timer)
+}
 
 // ---- Sample PDFs -----------------------------------------------------------------
 
@@ -159,10 +205,14 @@ async function startMac(mac, executable, args = [DESKTOP_DIR]) {
     X_PDF_TLS_DIR: TLS_DIR,
     X_PDF_TEST_TRASH_DIR: mac.trash,
     X_PDF_TEST: "1",
+    // WHY: the check must not take the focus from the user's work (Q-A 12.1).
+    X_PDF_BACKGROUND: "1",
     X_PDF_HTTPS_PORT: String(HTTPS_PORT),
     X_PDF_HTTP_PORT: String(HTTP_PORT),
   }
   mac.app = await _electron.launch({ executablePath: executable, args, env, cwd: ROOT, timeout: 60_000 })
+  const pid = mac.app.process().pid
+  if (pid) focus.pids.add(pid)
   mac.app.process().stdout.on("data", (d) => appendFileSync(mac.log, d))
   mac.app.process().stderr.on("data", (d) => appendFileSync(mac.log, d))
   mac.page = await mac.app.firstWindow()
@@ -342,6 +392,10 @@ async function main() {
   for (const port of [HTTPS_PORT, HTTP_PORT]) {
     if (!expect(await portIsFree(port), `port ${port} is free`)) throw new Error(`Port ${port} is in use. Stop the other program first.`)
   }
+
+  // The front app before the apps start. The watcher runs to the end.
+  const frontBefore = await frontApp()
+  startFocusWatch()
 
   A = makeMac("A", base, { runHub: true, hubAddress: "my-mac.local" })
   B = makeMac("B", base, { runHub: false, hubAddress: HUB })
@@ -654,6 +708,15 @@ async function main() {
       await stopMac(C)
     }
   }
+
+  // 20. Unit 2.1 part A: no app of this check became the front app (Q-A 12.1).
+  stopFocusWatch()
+  const seen20 = [...focus.names].map(([name, count]) => `${name} x${count}`).join(", ")
+  expect(
+    focus.samples >= 20 && focus.hits.length === 0,
+    "20 the apps of this check never became the front app",
+    `front before: ${frontBefore ? `${frontBefore.name} (pid ${frontBefore.pid})` : "unknown"}, ${focus.samples} samples: ${seen20}, taken focus ${focus.hits.length}${focus.hits.length ? ` (${[...new Set(focus.hits)].join(", ")})` : ""}`,
+  )
 }
 
 try {
@@ -662,6 +725,7 @@ try {
   report("FAIL", "the check could not finish", error instanceof Error ? error.message.split("\n")[0] : String(error))
   writeFileSync(path.join(LOG_DIR, "desktop-error.log"), error instanceof Error ? (error.stack ?? error.message) : String(error))
 } finally {
+  stopFocusWatch()
   if (browser) await browser.close().catch(() => undefined)
   await stopMac(B).catch(() => undefined)
   await stopMac(A).catch(() => undefined)

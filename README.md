@@ -149,7 +149,7 @@ The Mac app (`packages/desktop`) is the editor in an Electron window. It runs on
 - Options:
   - `--host this` or `--host my-mini`: install on one Mac only.
   - `--dest <folder>`: install into `<folder>` and not into `/Applications`. Use it for a test install.
-  - `--restart`: quit the running app first, and start it again after the install.
+  - `--restart`: quit the running app first, and start it again after the install. The start uses `open -g`, so the app opens in the background and never takes the focus.
 - The script keeps one backup of the replaced app, `x-pdf.app.previous`, next to the new app.
 - The app has no code signing and no auto-update. The first start can need a right-click on the app and Open.
 - On the MacBook, the script copies the TLS files of `.tls/` into `~/Library/Application Support/x-pdf/tls`. The hub inside the app needs them for the iPads.
@@ -315,6 +315,10 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The steps: Settings, Finder add, Add PDF, groups as folders, rename and move both ways, delete and Restore, Trash, the second Mac, the iPad path, changes while closed, a name clash, a missing folder, other files, Show in Finder, drag to move on disk, the Settings sections, and `install-macs --host this --dest <temp>`.
   - Step 19 (unit 1.5): page actions in the app (add, rotate, bookmark, join, delete). The PDF file in the folders of A and B keeps its SHA-256, and no new file shows.
   - The install step builds the last commit. Commit first.
+  - The check never takes the focus (unit 2.1, Q-A 12.1). It sets `X_PDF_BACKGROUND=1` for each app, also for the installed app.
+    - In this mode the app uses the activation policy "accessory" (no Dock icon, never the front app), shows its window with `showInactive()`, never calls `focus()`, and does not throttle the page.
+    - Only the checks set the variable. The normal app opens in front, as before.
+  - Step 20: a watcher reads the front app every 150 ms with `lsappinfo` (no permission prompt) from before the first app starts to the end. The step fails if an app of the check, or any app named "Electron", is the front app. It prints the front app names that it saw.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
 
@@ -384,6 +388,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `hub-controller.ts`, `hub-address.ts`: the hub inside the app, and the hub address of the page.
   - `desktop-settings.ts`: the settings file. The reader never throws.
   - `app-protocol.ts`, `create-window.ts`, `app-menu.ts`, `app-paths.ts`: the page address `x-pdf://app/`, the window, the menus and the folders.
+  - `background-mode.ts`: the mode of the checks that never takes the focus (`X_PDF_BACKGROUND=1`).
 - `packages/desktop/src/preload/preload.ts`: the narrow API `window.xPdfHost`.
 - `scripts/check-desktop.mjs`: the check of the Mac app.
 - `scripts/install-macs.mjs`: builds and installs the Mac app on this Mac and the my-mini.

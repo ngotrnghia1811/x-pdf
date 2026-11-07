@@ -13,6 +13,7 @@ import { hubDataDir } from "../../../hub/src/data-dir"
 // - X_PDF_TLS_DIR: the TLS files of the hub (default <app data>/tls).
 // - X_PDF_TEST_TRASH_DIR: a folder that takes the place of the macOS Trash.
 // - X_PDF_TEST=1: Show in Finder records the path and opens nothing.
+// - X_PDF_BACKGROUND=1: the app never takes the focus (see background-mode.ts).
 
 export interface AppPaths {
   userData: string
@@ -24,6 +25,7 @@ export interface AppPaths {
   preload: string
   testTrash: string | null
   test: boolean
+  background: boolean
 }
 
 // Call before the app is ready.
@@ -51,6 +53,7 @@ export function appPaths(): AppPaths {
     preload: path.join(here, "..", "preload", "preload.cjs"),
     testTrash: process.env["X_PDF_TEST_TRASH_DIR"] || null,
     test: process.env["X_PDF_TEST"] === "1",
+    background: process.env["X_PDF_BACKGROUND"] === "1",
   }
 }
 

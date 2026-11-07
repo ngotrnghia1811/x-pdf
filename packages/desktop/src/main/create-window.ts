@@ -9,7 +9,7 @@ export function isAppPage(url: string): boolean {
   return url.startsWith(APP_URL)
 }
 
-export function createWindow(preload: string): BrowserWindow {
+export function createWindow(preload: string, background: boolean): BrowserWindow {
   const window = new BrowserWindow({
     width: 1200,
     height: 860,
@@ -23,9 +23,13 @@ export function createWindow(preload: string): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // WHY: a check window sits behind the user's work. It must keep its timers.
+      backgroundThrottling: !background,
     },
   })
-  window.once("ready-to-show", () => window.show())
+  // WHY showInactive in the background mode: show() makes the window key and
+  // takes the focus from the user's work (Q-A 12.1).
+  window.once("ready-to-show", () => (background ? window.showInactive() : window.show()))
   // WHY: a drop of a file onto the page or a bad link must not leave the app.
   window.webContents.on("will-navigate", (event, url) => {
     if (!isAppPage(url)) event.preventDefault()

@@ -6,6 +6,7 @@ import { CHANNELS } from "../shared/channels"
 import { setAppMenu } from "./app-menu"
 import { appPaths, homeDir, localHostName, setUpUserData } from "./app-paths"
 import { registerAppScheme, serveAppFiles } from "./app-protocol"
+import { enterBackgroundMode } from "./background-mode"
 import { createWindow, isAppPage } from "./create-window"
 import { defaultSettings, isHubAddress, loadSettings, saveSettings } from "./desktop-settings"
 import { FolderAgent } from "./folder-agent"
@@ -22,6 +23,7 @@ registerAppScheme()
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 const paths = appPaths()
+if (paths.background) enterBackgroundMode()
 const defaults = defaultSettings(localHostName(), homeDir())
 let settings: DesktopSettings = loadSettings(paths.settingsFile, defaults)
 const hub = new HubController({ dataDir: paths.hubData, tlsDir: paths.tlsDir, editorDir: paths.editorDir })
@@ -145,7 +147,7 @@ function registerIpc(): void {
 }
 
 function openWindow(): void {
-  mainWindow = createWindow(paths.preload)
+  mainWindow = createWindow(paths.preload, paths.background)
   mainWindow.on("closed", () => {
     mainWindow = null
   })
@@ -154,7 +156,7 @@ function openWindow(): void {
 app.on("second-instance", () => {
   if (!mainWindow) return openWindow()
   if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.focus()
+  if (!paths.background) mainWindow.focus()
 })
 
 app.on("activate", () => {
