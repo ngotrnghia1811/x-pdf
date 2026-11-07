@@ -135,6 +135,18 @@ async function makePdf(file, text, pages = 2) {
   return file
 }
 
+// The pages of an ink copy: the turn of each page and its count of curve
+// operators. The ink of a copy is path data, and each stroke has curves.
+async function readCopy(file) {
+  const doc = await pdfLib.PDFDocument.load(readFileSync(file))
+  return doc.getPages().map((page) => {
+    const contents = page.node.Contents()
+    const streams = contents instanceof pdfLib.PDFArray ? contents.asArray().map((_, index) => contents.lookup(index)) : contents ? [contents] : []
+    const text = streams.map((stream) => Buffer.from(pdfLib.decodePDFRawStream(stream).decode()).toString("latin1")).join("\n")
+    return { rotation: page.getRotation().angle, curves: (text.match(/ c\n/g) ?? []).length }
+  })
+}
+
 // ---- Folders ---------------------------------------------------------------------
 
 // The tree of a folder: "dir/" for a folder, "path.pdf:<sha 8>" for a PDF,
@@ -674,6 +686,121 @@ async function main() {
     `file ${sha256(file19).slice(0, 8)} (was ${sha19.slice(0, 8)}), pages ${shown19.pages}, rotation ${shown19.rotation}, bookmark ${shown19.bookmarked}, folders unchanged ${same19}`,
   )
   await library(a2)
+
+  // 21. Unit 2.1: Export in the Mac app writes "name (ink).pdf" next to the
+  // original, replaces an older copy, and calls Show in Finder. The original
+  // file keeps its SHA-256. The copy never comes back as a new PDF.
+  const original21 = file19
+  const copy21 = path.join(A.folder, "2026", "New while closed (ink).pdf")
+  const listBefore21 = await library(a2)
+  await openPdf(a2, "New while closed")
+  await stroke(a2, 0.3, 9)
+  await waitStrokes(a2, 1)
+  const pages21 = await a2.evaluate(() => ({ count: document.querySelectorAll(".content .page").length, turn: document.querySelector('.page[data-page-id="p1"]')?.dataset.rotation }))
+  await a2.click('[data-action="tool-panel"]')
+  await a2.click('[data-action="export"]')
+  const note21 = await until(async () => {
+    const text = (await a2.textContent(".export-note")) ?? ""
+    return text.startsWith("Saved ") ? text : false
+  }, 20_000)
+  const made21 = await until(() => existsSync(copy21), 5000)
+  const read21 = made21 ? await readCopy(copy21) : []
+  await shot(a2, "A-export")
+  await a2.click('[data-action="tool-panel"]')
+  unlinkSync(copy21)
+  await library(a2)
+  await rowMenu(a2, '.row.file[data-name="New while closed"]', "Export")
+  const again21 = await until(() => existsSync(copy21), 20_000)
+  const shown21 = await A.app.evaluate(() => globalThis.xPdfShown ?? [])
+  expect(
+    Boolean(note21) && made21 && again21 && shown21.at(-1) === copy21 && shown21.filter((item) => item === copy21).length === 2,
+    "21a Export in the tool panel and in the row menu writes \"name (ink).pdf\" next to the original and shows it in Finder",
+    `note "${note21}", copy ${path.relative(A.folder, copy21)}, Show in Finder calls ${JSON.stringify(shown21.map((item) => path.relative(A.folder, item)))}`,
+  )
+  expect(
+    read21.length === pages21.count && read21[0]?.rotation === Number(pages21.turn) && read21.reduce((sum, page) => sum + page.curves, 0) > 0,
+    "21b the copy has the page count and the turn of the page list, and the ink as path data",
+    `pages ${pages21.count}, first page turn ${pages21.turn}, copy ${JSON.stringify(read21)}`,
+  )
+  const names21 = await library(a2)
+  await sleep(3000)
+  const tree21 = tree(A.folder).filter((line) => line.includes("(ink)"))
+  expect(
+    sha256(original21) === sha19 && !names21.some((name) => name.includes("(ink)")) && tree21.length === 1 && !existsSync(path.join(B.folder, "2026", "New while closed (ink).pdf")) && JSON.stringify(names21) === JSON.stringify(listBefore21),
+    "21c the original keeps its SHA-256, and the copy is no new PDF in A, and it does not reach B",
+    `original ${sha256(original21).slice(0, 8)} (was ${sha19.slice(0, 8)}), copies ${JSON.stringify(tree21)}, library ${JSON.stringify(names21.filter((name) => name.includes("(ink)")))}`,
+  )
+
+  // 22. The same after a restart of A: the folder link skips the copy, moves
+  // nothing, and the copy keeps its bytes.
+  const copySha22 = sha256(copy21)
+  await stopMac(A)
+  await startMac(A, electron)
+  const a3 = A.page
+  await sleep(4000)
+  const names22 = await library(a3)
+  const trash22 = await trashNames(a3)
+  await closeTrash(a3)
+  expect(
+    existsSync(copy21) && sha256(copy21) === copySha22 && !names22.some((name) => name.includes("(ink)")) && !trash22.some((name) => name.includes("(ink)")) && names22.includes("2026/New while closed"),
+    "22 after a restart of A the folder link skips the copy: no new PDF, nothing in the Trash, same bytes",
+    `copy ${existsSync(copy21) ? sha256(copy21).slice(0, 8) : "missing"} (was ${copySha22.slice(0, 8)}), library ${JSON.stringify(names22.filter((name) => name.includes("(ink)")))}, trash ${JSON.stringify(trash22)}`,
+  )
+
+  // 23. Keep ink copies (Settings, Folder): off by default. On: the copies of
+  // the PDFs with changes are written at once, a stroke from B and a stroke
+  // while the PDF is open make A rewrite its copy within a few seconds. Off:
+  // no rewrite.
+  const settingsFile = path.join(A.userData, "settings.json")
+  const keepSetting = () => JSON.parse(readFileSync(settingsFile, "utf8")).keepInkCopies
+  const checkbox = '.settings-body[data-section="folder"] [data-setting="keepInkCopies"]'
+  await openSettings(a3)
+  await a3.click('.settings-tab[data-section="folder"]')
+  const off23 = (await a3.isChecked(checkbox)) === false && keepSetting() !== true
+  unlinkSync(copy21)
+  await a3.check(checkbox)
+  const swept23 = await until(() => existsSync(copy21), 25_000)
+  const on23 = await until(() => keepSetting() === true, 5000)
+  await shot(a3, "A-keep-ink-copies")
+  await closeSettings(a3)
+  await sleep(3000)
+  const extra23 = tree(A.folder).filter((line) => line.includes("(ink)"))
+  expect(off23 && Boolean(swept23) && Boolean(on23) && extra23.length === 1, "23a Keep ink copies is off by default, and turning it on writes the copy of the PDF with changes and no other copy", `off first ${off23}, copy written ${Boolean(swept23)}, setting saved ${Boolean(on23)}, copies ${JSON.stringify(extra23)}`)
+  const curves = async () => (existsSync(copy21) ? (await readCopy(copy21)).reduce((sum, page) => sum + page.curves, 0) : -1)
+  const base23 = await curves()
+  await library(b)
+  await openPdf(b, "New while closed")
+  const t23 = Date.now()
+  await stroke(b, 0.6, 11)
+  const strokes23 = await waitStrokes(b, 2)
+  const grew23 = await until(async () => (await curves()) > base23, 30_000)
+  const seconds23 = Math.round((Date.now() - t23) / 100) / 10
+  expect(strokes23 === 2 && Boolean(grew23), "23b a stroke from B makes A rewrite the copy of the PDF that is not open on A", `curves ${base23} -> ${await curves()}, ${seconds23} s after the stroke`)
+  const base23b = await curves()
+  await openPdf(a3, "New while closed")
+  const t23b = Date.now()
+  await stroke(b, 0.7, 12)
+  await waitStrokes(b, 3)
+  const grew23b = await until(async () => (await curves()) > base23b, 30_000)
+  const seconds23b = Math.round((Date.now() - t23b) / 100) / 10
+  expect(Boolean(grew23b), "23c a stroke from B makes A rewrite the copy of the PDF that is open on A", `curves ${base23b} -> ${await curves()}, ${seconds23b} s after the stroke`)
+  await library(a3)
+  await openSettings(a3)
+  await a3.click('.settings-tab[data-section="folder"]')
+  await a3.uncheck(checkbox)
+  const off23b = await until(() => keepSetting() === false, 5000)
+  await closeSettings(a3)
+  unlinkSync(copy21)
+  await stroke(b, 0.8, 13)
+  await waitStrokes(b, 4)
+  await sleep(12_000)
+  expect(Boolean(off23b) && !existsSync(copy21), "23d with Keep ink copies off a stroke of B writes no copy", `setting off ${Boolean(off23b)}, copy ${existsSync(copy21) ? "written" : "absent"}`)
+  expect(
+    sha256(original21) === sha19 && sha256(path.join(B.folder, "2026", "New while closed.pdf")) === sha19,
+    "23e the original PDF keeps its SHA-256 in the folders of A and B",
+    `A ${sha256(original21).slice(0, 8)}, B ${sha256(path.join(B.folder, "2026", "New while closed.pdf")).slice(0, 8)}, was ${sha19.slice(0, 8)}`,
+  )
+  await library(b)
 
   // 16. The folder tree of A, and the problems of the pages.
   const listing = tree(A.folder, true)

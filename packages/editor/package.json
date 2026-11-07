@@ -11,6 +11,7 @@
     "make-sample-pdf": "node make-sample-pdf.mjs"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
     "lib0": "^0.2.119",
     "pdfjs-dist": "6.5.438",
     "perfect-freehand": "1.2.3",
@@ -20,7 +21,6 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "@cantoo/pdf-lib": "2.11.1",
     "@types/ws": "^8.18.2",
     "fake-indexeddb": "^6.2.7",
     "vite": "^8.3.6",

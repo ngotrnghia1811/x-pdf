@@ -1,4 +1,5 @@
 import * as Y from "yjs"
+import { isInkCopyFile } from "../src/export/ink-copy-name"
 import { FolderLink } from "../src/folder/folder-link"
 import { applyToManifest, emptyManifest, type DiskResult } from "../src/folder/folder-manifest"
 import { baseOf, parentOf, pathKey } from "../src/folder/folder-plan"
@@ -36,12 +37,13 @@ export class FakeFolder {
     this.nodes.set(pathKey(path), { path, ino: this.nextIno++, kind: "dir", sha256: "", mtimeMs: OLD })
   }
 
-  // Makes a file and its folders. A name that does not end in .pdf is an other file.
+  // Makes a file and its folders. A name that does not end in .pdf is an other
+  // file. So is an ink copy, because the disk agent does not report it.
   write(path: string, sha256: string, mtimeMs = OLD): void {
     const dir = parentOf(path)
     if (dir !== "" && !this.nodes.has(pathKey(dir))) this.mkdirs(dir)
     const old = this.nodes.get(pathKey(path))
-    this.nodes.set(pathKey(path), { path, ino: old?.ino ?? this.nextIno++, kind: /\.pdf$/i.test(path) ? "pdf" : "other", sha256, mtimeMs })
+    this.nodes.set(pathKey(path), { path, ino: old?.ino ?? this.nextIno++, kind: /\.pdf$/i.test(path) && !isInkCopyFile(baseOf(path)) ? "pdf" : "other", sha256, mtimeMs })
   }
 
   mkdirs(path: string): void {
@@ -188,6 +190,7 @@ export class FakeFolder {
         }
         return { errors }
       },
+      writeInkCopy: notUsed,
       readFolderFile: async (path) => {
         const node = this.nodes.get(pathKey(path))
         if (!node || node.kind !== "pdf") throw new Error(`no file ${path}`)

@@ -11,7 +11,8 @@ import type { PdfPool } from "./pdf-pool"
 // The tab "Pages" of the side panel (Q-A 10.3 line 2): a picture of each page
 // with its number. A tap goes to the page. The current page has a frame.
 // Each picture has a "..." button with the page menu. A "+" button at the end
-// adds a blank page. A hold and a drag moves a page.
+// adds a page of the kind of the PDF (blank, or the kind of a notebook). A
+// hold and a drag moves a page.
 
 export interface PagesTabHost {
   pageList: PageList
@@ -49,10 +50,11 @@ export class PagesTab {
     this.addButton.type = "button"
     this.addButton.className = "thumb-add"
     this.addButton.dataset["action"] = "add-page"
-    this.addButton.title = "Add a blank page at the end"
-    this.addButton.setAttribute("aria-label", "Add a blank page at the end")
+    const addText = `Add a ${host.actions.endKind} page at the end`
+    this.addButton.title = addText
+    this.addButton.setAttribute("aria-label", addText)
     this.addButton.append(icon("plus"))
-    this.addButton.addEventListener("click", () => host.actions.addTemplate(null, "blank"))
+    this.addButton.addEventListener("click", () => host.actions.addAtEnd())
     this.element.append(this.list)
     this.thumbs = new ThumbSet(host.pool, host.ink, this.element)
     this.stopDrag = attachPageDrag({

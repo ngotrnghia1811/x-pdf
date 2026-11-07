@@ -141,6 +141,7 @@ function folderSection(mac: NonNullable<SectionContext["mac"]>): SettingsSection
         const link = mac.folder.state
         state.textContent = link.error ?? "Linked"
         state.classList.toggle("error", link.error !== null)
+        keep.checked = mac.state().settings.keepInkCopies
       }
       const change = button("Change...", "change-folder", () => {
         void mac.host
@@ -153,11 +154,27 @@ function folderSection(mac: NonNullable<SectionContext["mac"]>): SettingsSection
       })
       const actions = el("div", "settings-actions")
       actions.append(change, show)
+      // Keep ink copies (Q-A 12.5 line 5): off by default, for this Mac only.
+      const keep = el("input", "settings-switch")
+      keep.type = "checkbox"
+      keep.dataset["setting"] = "keepInkCopies"
+      const keepLine = el("label", "settings-line")
+      keepLine.dataset["line"] = "keep-ink-copies"
+      keepLine.dataset["words"] = "export pdf copy ink"
+      keepLine.append(el("span", "settings-label", "Keep ink copies"), keep)
+      keep.addEventListener("change", () => {
+        mac.host.setSettings({ keepInkCopies: keep.checked }).catch((error: unknown) => {
+          keep.checked = !keep.checked
+          state.textContent = `The setting did not change: ${errorText(error)}`
+        })
+      })
       body.append(
         settingsLine("PDF folder", path, "folder-path"),
         settingsLine("State", state, "folder-state"),
         actions,
         el("p", "settings-note", "Each group is a folder. Each PDF is a file with its name. A change in Finder shows in x-pdf on every device."),
+        keepLine,
+        el("p", "settings-note", 'When this is on, x-pdf keeps a file "name (ink).pdf" next to each PDF that has ink or page changes. It writes the file about 5 seconds after the last change. When you turn it off, the files stay.'),
       )
       fill()
       const stopState = mac.onState(fill)

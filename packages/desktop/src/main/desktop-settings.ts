@@ -15,6 +15,7 @@ export function defaultSettings(localHostName: string | null, home: string): Des
     runHub: localHostName === HUB_MAC,
     hubAddress: DEFAULT_HUB_ADDRESS,
     folderPath: path.join(home, "Documents", "x-pdf"),
+    keepInkCopies: false,
   }
 }
 
@@ -41,6 +42,7 @@ export function parseSettings(text: string | null, defaults: DesktopSettings): D
     runHub: typeof value["runHub"] === "boolean" ? value["runHub"] : defaults.runHub,
     hubAddress: typeof value["hubAddress"] === "string" && isHubAddress(value["hubAddress"]) ? value["hubAddress"] : defaults.hubAddress,
     folderPath: typeof value["folderPath"] === "string" && path.isAbsolute(value["folderPath"]) ? value["folderPath"] : defaults.folderPath,
+    keepInkCopies: typeof value["keepInkCopies"] === "boolean" ? value["keepInkCopies"] : defaults.keepInkCopies,
   }
 }
 

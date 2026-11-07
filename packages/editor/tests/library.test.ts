@@ -163,4 +163,24 @@ describe("library", () => {
     // The app can still make moves after the cycle.
     must(libA.moveGroup(x, null))
   })
+
+  it("keeps the page kind of a notebook and syncs it", () => {
+    const docA = new Y.Doc()
+    const docB = new Y.Doc()
+    const libA = new Library(docA)
+    const libB = new Library(docB)
+    const book = libA.addFile({ name: "Maths", groupId: null, ...sample, pageCount: 1, notebook: "grid" })
+    const plain = libA.addFile({ name: "Paper", groupId: null, ...sample })
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA))
+    expect(libB.file(book)?.notebook).toBe("grid")
+    expect(libB.file(plain)?.notebook).toBeNull()
+  })
+
+  it("drops a notebook value that is not a page kind", () => {
+    const doc = new Y.Doc()
+    const lib = new Library(doc)
+    const id = lib.addFile({ name: "Paper", groupId: null, ...sample })
+    ;(lib.files.get(id) as Y.Map<unknown>).set("notebook", "dotted")
+    expect(lib.file(id)?.notebook).toBeNull()
+  })
 })

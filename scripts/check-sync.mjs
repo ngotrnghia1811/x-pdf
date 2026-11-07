@@ -643,6 +643,38 @@ async function checkBrowser(name, launcher, launchOptions) {
     const shownA = await a.waitForSelector(`.page[data-page-id="${joinedIds[2]}"][data-rendered="1"]`, { timeout: 20_000 }).then(() => true).catch(() => false)
     expect(joinedIds.length === 3 && joinedKinds.every((k) => k === "joined") && shownBefore && hubBefore && hubAfter && shownAfter && missingB === null && shownA, `${name}: 16 after Empty Trash of the source PDF the joined pages still show on A and on B, and the hub keeps their bytes`, `joined ${joinedKinds.join(",")}, hub bytes before ${hubBefore}, after ${hubAfter}, B after a reload ${shownAfter}, A ${shownA}`)
 
+    // 17. Unit 2.1: A makes a grid notebook. B shows it with its page kind, draws
+    // on it, and A shows the stroke. The "+" on B adds a page of the same kind.
+    await a.click('[data-action="back"]')
+    await b.click('[data-action="back"]')
+    await a.waitForSelector(".list-bar", { state: "visible" })
+    await a.click('[data-action="new-notebook"]')
+    await a.waitForSelector(".notebook-dialog[open]")
+    await a.fill(".notebook-dialog .ask-input", "Sync notebook")
+    await a.check('.notebook-dialog input[data-kind="grid"]')
+    await a.click('.notebook-dialog [data-action="ok"]')
+    const rowBook = '.row.file[data-name="Sync notebook"]'
+    await a.waitForSelector(rowBook, { timeout: 15_000 })
+    await b.waitForSelector(rowBook, { timeout: 10_000 })
+    await b.waitForFunction((s) => document.querySelector(`${s} .row-detail`)?.textContent === "1 page", rowBook, { timeout: 20_000 })
+    await b.click(`${rowBook} .row-main`)
+    await waitRendered(b)
+    await openPages(b)
+    const bookTitle = await b.getAttribute('[data-action="add-page"]', "title")
+    await stroke(b, 0.5, 71)
+    await a.click(`${rowBook} .row-main`)
+    await waitRendered(a)
+    const bookSeen = await waitStrokes(a, 1)
+    await b.click('[data-action="add-page"]')
+    await b.waitForFunction(() => document.querySelectorAll(".content .page").length === 2, null, { timeout: 5000 })
+    await a.waitForFunction(() => document.querySelectorAll(".content .page").length === 2, null, { timeout: 10_000 })
+    const bookIds = await pageIds(a)
+    const bookKind = await pageData(a, bookIds[1], "kind")
+    expect(bookTitle === "Add a grid page at the end" && bookSeen === 1 && bookKind === "grid", `${name}: 17 a notebook of A shows on B with its page kind, B draws on it, A shows the stroke, and a "+" page on B is a grid page on A`, `title on B "${bookTitle}", strokes on A ${bookSeen}, new page on A ${bookKind}`)
+    await shot(a, "17-notebook")
+    await a.click('[data-action="back"]')
+    await b.click('[data-action="back"]')
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     report("FAIL", `${name}: the steps could not finish`, error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error))

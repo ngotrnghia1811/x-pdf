@@ -2,7 +2,7 @@ import { icon } from "../app/icons"
 import { loadOpenGroups, saveOpenGroups } from "../app/prefs"
 import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
 import { TAG_COLORS, toggleTag, type TagColor } from "../library/tags"
-import { askName, askYes } from "./ask-dialog"
+import { askName, askNotebook, askYes, type NewNotebook } from "./ask-dialog"
 import { changeText, rowTime } from "./date-text"
 import { findItems, isFinding, type FoundItem } from "./find"
 import { DragMove, type DragItem } from "./list-drag"
@@ -29,6 +29,10 @@ export interface FileListActions {
   // The bytes of a PDF on this device, for its first-page picture.
   readBytes(sha256: string): Promise<Uint8Array | null>
   openSettings(): void
+  // Makes a notebook (a 1-page A4 PDF) in a group. Unit 2.1.
+  addNotebook(notebook: NewNotebook, groupId: string | null): void
+  // Writes a new PDF with the ink and the page changes of a file (Export).
+  exportFile(fileId: string): void
   // Only in the Mac app, which has a PDF folder.
   showInFinder?: { file(fileId: string): void; group(groupId: string): void }
 }
@@ -84,11 +88,15 @@ export class FileList {
       if (files.length > 0) actions.addFiles(files, this.selectedGroup())
     })
     add.append(input)
+    const notebook = el("button", "bar-button", "New notebook")
+    notebook.type = "button"
+    notebook.dataset["action"] = "new-notebook"
+    notebook.addEventListener("click", () => void this.askNewNotebook())
     const newGroup = el("button", "bar-button", "New group")
     newGroup.type = "button"
     newGroup.dataset["action"] = "new-group"
     newGroup.addEventListener("click", () => void this.askNewGroup(null))
-    header.append(add, newGroup, settingsButton(() => actions.openSettings()))
+    header.append(add, notebook, newGroup, settingsButton(() => actions.openSettings()))
     this.header = header
 
     const find = el("div", "find-bar")
@@ -250,6 +258,7 @@ export class FileList {
         { label: "Rename", run: () => void this.askRename(file.name, (name) => this.library.renameFile(file.id, name)) },
         { label: "Move to group", run: () => this.moveMenu(menu, file) },
         { label: "Color tags", run: () => this.tagMenu(menu.getBoundingClientRect(), "file", file.id) },
+        { label: "Export", item: "export", run: () => this.actions.exportFile(file.id) },
         ...(finder ? [{ label: "Show in Finder", run: () => finder.file(file.id) }] : []),
         { label: "Delete", danger: true, run: () => this.report(this.library.trashFile(file.id)) },
       ]),
@@ -417,6 +426,11 @@ export class FileList {
       saveOpenGroups(this.openGroups)
       this.render()
     }
+  }
+
+  private async askNewNotebook(): Promise<void> {
+    const notebook = await askNotebook()
+    if (notebook !== null) this.actions.addNotebook(notebook, this.selectedGroup())
   }
 
   private async askRename(current: string, apply: (name: string) => Result): Promise<void> {

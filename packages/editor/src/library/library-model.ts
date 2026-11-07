@@ -1,4 +1,5 @@
 import * as Y from "yjs"
+import type { TemplateKind } from "../pages/page-model"
 import { MAX_NAME_LENGTH, checkName, compareNames, freeName, sameName } from "./names"
 import { cleanTags, type TagColor } from "./tags"
 
@@ -6,7 +7,7 @@ import { cleanTags, type TagColor } from "./tags"
 //
 // - Map "files": file id to a Y.Map with name, sha256, groupId, size,
 //   pageCount, addedAt, trashedAt, and from unit 1.4 changedAt and tags, and
-//   from unit 1.5 sources.
+//   from unit 1.5 sources, and from unit 2.1 notebook.
 // - Map "groups": group id to a Y.Map with name, parentId and tags.
 //
 // WHY tags as a plain array value: a nested Y.Array under the key "tags"
@@ -20,6 +21,10 @@ import { cleanTags, type TagColor } from "./tags"
 // after the PDF that owned them goes to the Trash and the Trash is emptied.
 // The array is written whole, for the same reason as the tags. The page list
 // holds the truth, and the page view writes any missing source again.
+//
+// WHY "notebook": the page kind (blank, lined or grid) of a PDF that a
+// notebook made. The "+" at the end of the Pages tab adds a page of this
+// kind. The entry never changes it, so there is one write at the start.
 //
 // WHY random ids and one Y.Map per entry: one device makes each entry, so two
 // devices never make the same nested map at the same time. Two devices can
@@ -46,6 +51,8 @@ export interface FileInfo {
   tags: TagColor[]
   // The SHA-256 of the other PDFs whose pages this PDF uses.
   sources: string[]
+  // The page kind of a notebook, null for a PDF that came from outside.
+  notebook: TemplateKind | null
 }
 
 export interface GroupInfo {
@@ -73,6 +80,7 @@ export interface NewFile {
   size: number
   pageCount: number
   groupId: string | null
+  notebook?: TemplateKind
 }
 
 type Entry = Y.Map<unknown>
@@ -103,6 +111,10 @@ function num(entry: Entry, key: string): number {
 // The sources of an entry. Anything else than a list of SHA-256 strings is dropped.
 function cleanSources(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) : []
+}
+
+function notebookKind(value: unknown): TemplateKind | null {
+  return value === "blank" || value === "lined" || value === "grid" ? value : null
 }
 
 export function randomEntryId(): string {
@@ -171,6 +183,7 @@ export class Library {
       changedAt: typeof changedAt === "number" ? changedAt : null,
       tags: cleanTags(entry.get("tags")),
       sources: cleanSources(entry.get("sources")),
+      notebook: notebookKind(entry.get("notebook")),
     }
   }
 
@@ -347,6 +360,7 @@ export class Library {
       entry.set("pageCount", input.pageCount)
       entry.set("addedAt", now)
       entry.set("trashedAt", null)
+      if (input.notebook) entry.set("notebook", input.notebook)
       this.files.set(id, entry)
     })
     return id

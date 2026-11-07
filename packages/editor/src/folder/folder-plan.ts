@@ -1,5 +1,6 @@
 import { cleanImportName } from "../library/library-model"
 import { freeName, pdfBaseName } from "../library/names"
+import { isInkCopyFile } from "../export/ink-copy-name"
 import type { DiskDir, DiskFile, DiskOp, DiskScan, FileRecord, FolderManifest, FolderPlan, LibraryOp, LinkFile, LinkGroup, LinkLibrary } from "./folder-types"
 
 // The plan of the folder link (P17, Q-A 3.2, Q-A 5.3): one function takes the
@@ -125,6 +126,21 @@ export function planFolder(library: LinkLibrary, manifestIn: FolderManifest | nu
   return new Planner(library, manifest, scan, now, firstRun).plan()
 }
 
+// The scan with no ink copy ("name (ink).pdf", Q-A 12.5 line 3).
+// WHY: an ink copy is the export of a PDF. It must never come in as a new PDF,
+// and the link must never move, rename or trash it. The agent does not report
+// it. This is the second guard for a scan from another source. The folder of
+// a copy counts as a folder with other content, so x-pdf never removes it.
+function withoutInkCopies(scan: DiskScan): DiskScan {
+  const copies = new Set(scan.files.filter((file) => isInkCopyFile(baseOf(file.path))))
+  if (copies.size === 0) return scan
+  const holders = new Set([...copies].map((file) => pathKey(parentOf(file.path))))
+  return {
+    dirs: scan.dirs.map((dir) => (holders.has(pathKey(dir.path)) ? { ...dir, other: true } : dir)),
+    files: scan.files.filter((file) => !copies.has(file)),
+  }
+}
+
 class Planner {
   private readonly libraryOps: LibraryOp[] = []
   private readonly diskOps: DiskOp[] = []
@@ -142,13 +158,17 @@ class Planner {
   private readonly fileOf = new Map<string, DiskFile>()
   private readonly entryOfFile = new Map<DiskFile, string>()
 
+  private readonly scan: DiskScan
+
   constructor(
     private readonly library: LinkLibrary,
     private readonly manifest: FolderManifest,
-    private readonly scan: DiskScan,
+    scanIn: DiskScan,
     private readonly now: number,
     private readonly firstRun: boolean,
   ) {
+    this.scan = withoutInkCopies(scanIn)
+    const scan = this.scan
     for (const group of library.groups) this.groups.set(group.id, group)
     for (const file of library.files) this.files.set(file.id, file)
     for (const dir of scan.dirs) this.dirByKey.set(pathKey(dir.path), dir)
@@ -388,6 +408,10 @@ class Planner {
         this.record({ kind: "forgetFile", entryId: file.id })
         continue
       }
+      // WHY: a file with this name would be read as an ink copy and skipped.
+      // The entry gets no new file. A file that it already has stays where it
+      // is, and the link never writes over or moves to an ink copy name.
+      if (isInkCopyFile(`${file.name}.pdf`)) continue
       const dir = this.placedDir(file.groupId)
       if (dir === undefined) continue
       const wanted = joinPath(dir, `${file.name}.pdf`)

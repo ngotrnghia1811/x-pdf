@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { createReadStream, watch, type FSWatcher } from "node:fs"
 import { link, lstat, mkdir, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { inkCopyPath, isInkCopyFile } from "../../../editor/src/export/ink-copy-name"
 import { applyToManifest, emptyManifest, parseManifest, type DiskResult } from "../../../editor/src/folder/folder-manifest"
 import { pathKey } from "../../../editor/src/folder/folder-plan"
 import type { ApplyAnswer, DiskDir, DiskFile, DiskOp, DiskScan, FileRecord, FolderManifest, ScanAnswer } from "../../../editor/src/folder/folder-types"
@@ -188,6 +189,11 @@ export class FolderAgent {
         const record: DiskDir = { path: relative, ino: info.ino, other: false }
         scan.dirs.push(record)
         record.other = await this.walk(relative, scan)
+      } else if (entry.isFile() && isInkCopyFile(name)) {
+        // WHY: an ink copy is an export that x-pdf wrote. It never comes in as
+        // a PDF and the link never moves, renames or trashes it. Its folder
+        // counts as a folder with other content, so x-pdf never removes it.
+        other = true
       } else if (entry.isFile() && /\.pdf$/i.test(name)) {
         scan.files.push(await this.fileInfo(relative))
       } else {
@@ -212,6 +218,32 @@ export class FolderAgent {
 
   async readFile(relative: string): Promise<Uint8Array> {
     return new Uint8Array(await readFile(this.absolute(relative)))
+  }
+
+  // Writes the ink copy of a PDF next to the original: "Math/Notes.pdf" gives
+  // "Math/Notes (ink).pdf" (Q-A 12.5 line 3). Returns the path of the copy.
+  // - It replaces an older copy. It never touches the original.
+  // - WHY a temp file and a rename: a cut write never leaves a broken copy.
+  // - WHY the root when the folder is not there: the write must not make a
+  //   folder, because the link would read it as a new group.
+  async writeInkCopy(relativePdf: string, bytes: Uint8Array): Promise<string> {
+    const wanted = inkCopyPath(relativePdf)
+    if (wanted === null) throw new Error(`"${relativePdf}" is not the path of a PDF`)
+    if (bytes.length < 5 || Buffer.from(bytes.subarray(0, 5)).toString("latin1") !== "%PDF-") throw new Error("the bytes are not a PDF")
+    const problem = this.root === "" ? "No PDF folder is set." : await this.rootProblem()
+    if (problem) throw new Error(problem)
+    const folder = path.posix.dirname(wanted) === "." ? "" : path.posix.dirname(wanted)
+    const copy = folder !== "" && (await this.inoAt(folder)) === null ? path.posix.basename(wanted) : wanted
+    const target = this.absolute(copy)
+    const temp = path.join(path.dirname(target), `${TEMP_PREFIX}${randomBytes(6).toString("hex")}${TEMP_SUFFIX}`)
+    await writeFile(temp, bytes, { flag: "wx" })
+    try {
+      await rename(temp, target)
+    } catch (error) {
+      await rm(temp, { force: true })
+      throw error
+    }
+    return copy
   }
 
   // ---- Changes --------------------------------------------------------------

@@ -7,10 +7,12 @@ import type { FlatPoints } from "../ink/point-codec"
 import { makeStroke, randomId } from "../ink/stroke-model"
 import type { OutlineItem } from "../pages/outline-map"
 import type { PageList } from "../pages/page-list"
+import type { TemplateKind } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
 import type { RemoteLiveStroke } from "../sync/live-message"
 import { paintLive } from "./ink-paint"
 import type { JoinCandidate } from "./join-picker"
+import { ExportSection, type ExportSectionHost } from "./export-section"
 import { PageActions } from "./page-actions"
 import { PageColumn } from "./page-column"
 import type { PdfPool } from "./pdf-pool"
@@ -53,6 +55,10 @@ export interface PdfViewOptions {
   candidates(): JoinCandidate[]
   // Writes the SHA-256 of a joined PDF into the file entry (library.addSources).
   keepSource(sha256: string): void
+  // The kind of page that the "+" at the end of the Pages tab adds.
+  endPageKind: TemplateKind
+  // The Export section of the tool panel.
+  exporter: ExportSectionHost
   onBack(): void
   onError(message: string): void
   onViewState(state: ViewState): void
@@ -81,6 +87,7 @@ export class PdfView implements ViewInputHost {
   private readonly sidePanel: SidePanel
   private readonly toolPanel: ToolPanel
   private readonly search: SearchController
+  private readonly exportSection: ExportSection
 
   constructor(private readonly options: PdfViewOptions) {
     const view = document.createElement("section")
@@ -96,6 +103,7 @@ export class PdfView implements ViewInputHost {
       message: (text) => options.onError(text),
       candidates: () => options.candidates(),
       keepSource: (sha256) => options.keepSource(sha256),
+      endKind: options.endPageKind,
     })
     this.sidePanel = new SidePanel({
       pageList: options.pageList,
@@ -161,6 +169,8 @@ export class PdfView implements ViewInputHost {
       panel: this.toolPanel,
       close: () => this.setViewState({ ...this.viewState, toolPanel: false }),
     })
+    this.exportSection = new ExportSection(options.exporter)
+    this.toolPanel.addSection("export", "Export", this.exportSection.element)
     this.scroller = this.column.scroller
     const stage = document.createElement("div")
     stage.className = "stage"
@@ -230,6 +240,7 @@ export class PdfView implements ViewInputHost {
     this.column.destroy()
     this.sidePanel.destroy()
     this.search.destroy()
+    this.exportSection.destroy()
     this.input.destroy()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.liveFrame)

@@ -17,6 +17,8 @@ export interface DesktopSettings {
   hubAddress: string
   // The absolute path of the PDF folder.
   folderPath: string
+  // Rewrites "name (ink).pdf" next to a PDF after each change (Q-A 12.5 line 5).
+  keepInkCopies: boolean
 }
 
 // The hub inside the Mac app.
@@ -53,6 +55,10 @@ export interface XPdfHost {
   scanFolder(): Promise<ScanAnswer>
   applyFolder(ops: DiskOpWithBytes[]): Promise<ApplyAnswer>
   readFolderFile(path: string): Promise<Uint8Array>
+  // Writes the export of a PDF as "name (ink).pdf" next to the original, for
+  // example "Math/Notes.pdf" gives "Math/Notes (ink).pdf". Returns the path of
+  // the copy. It replaces an older copy and never touches the original.
+  writeInkCopy(pdfPath: string, bytes: Uint8Array): Promise<string>
   // A path in the PDF folder, "" for the folder itself.
   showInFinder(path: string): Promise<void>
   onFolderChange(listener: () => void): void

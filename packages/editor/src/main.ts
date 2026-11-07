@@ -1,13 +1,20 @@
 import "./style.css"
 import { deviceId, forgetViewPrefs, loadToolPrefs, loadUiScale, loadViewState, saveUiScale, saveViewState } from "./app/prefs"
 import { applyUiScale } from "./app/ui-scale"
+import { exportPdfBytes, type ExportParts } from "./export/export-job"
+import { Exporter } from "./export/exporter"
+import { hasChanges } from "./export/ink-changes"
+import { InkCopyKeeper, type KeeperFile } from "./export/ink-copy-keeper"
+import { makeNotebookPdf } from "./export/notebook-pdf"
+import { withStoredFile } from "./export/stored-file"
 import { FolderLink, type StoredBytes } from "./folder/folder-link"
 import { host, type HostState } from "./host/host-api"
 import { InkDoc } from "./ink/ink-doc"
 import { ChangeStamp } from "./library/change-stamp"
-import { Library } from "./library/library-model"
+import { Library, type FileInfo } from "./library/library-model"
 import { pdfBaseName } from "./library/names"
 import { FileList, settingsButton } from "./list/file-list"
+import type { NewNotebook } from "./list/ask-dialog"
 import { PageList } from "./pages/page-list"
 import { SettingsDialog } from "./settings/settings-dialog"
 import { settingsSections } from "./settings/settings-sections"
@@ -51,6 +58,8 @@ interface OpenView {
   ink: InkDoc
   store: StoredDoc
   pdf: OpenPdf
+  // What an export of this PDF reads: the live documents of the open view.
+  parts: ExportParts
   pool: PdfPool
   share: LiveShare
   stopStatus: () => void
@@ -58,6 +67,10 @@ interface OpenView {
 
 // WHY before the first screen: the list must not jump to another size.
 applyUiScale(loadUiScale())
+
+function keeperFile(file: FileInfo): KeeperFile {
+  return { id: file.id, name: file.name, sha256: file.sha256, trashed: file.trashedAt !== null }
+}
 
 // The fingerprints of the app files in the caches of the service worker.
 async function serviceWorkerBuilds(): Promise<string[]> {
@@ -92,9 +105,10 @@ async function boot(): Promise<void> {
   const hub = await HubSync.start(
     library,
     {
-      bytesChanged: () => {
+      bytesChanged: (fileId) => {
         list.render()
         folder?.request()
+        keeper?.touch(fileId)
         current?.view.bytesArrived()
         const file = pendingOpen ? library.file(pendingOpen) : null
         if (file && hub.hasBytes(file.sha256) && !current) {
@@ -110,6 +124,7 @@ async function boot(): Promise<void> {
           location.hash = "#/"
         }
       },
+      inkChanged: (fileId) => keeper?.touch(fileId),
       message,
     },
     config ? { serverUrl: config.hubWs, filesBase: config.hubHttp } : { serverUrl: syncServerUrl(location) },
@@ -167,6 +182,18 @@ async function boot(): Promise<void> {
     }
   }
 
+  // A notebook is a real 1-page PDF. It enters the library like "Add PDF" does.
+  async function addNotebook(notebook: NewNotebook, groupId: string | null): Promise<void> {
+    const name = pdfBaseName(notebook.name.trim()) || "Notebook"
+    try {
+      const stored = await storeBytes(await makeNotebookPdf(notebook.kind))
+      stored.finish()
+      library.addFile({ name, sha256: stored.sha256, size: stored.size, pageCount: stored.pageCount, groupId, notebook: notebook.kind })
+    } catch (error) {
+      message(`The notebook "${name}" was not made: ${errorText(error)}`)
+    }
+  }
+
   async function emptyTrash(): Promise<void> {
     const { fileIds, unusedSha256 } = library.emptyTrash()
     for (const id of fileIds) {
@@ -191,6 +218,45 @@ async function boot(): Promise<void> {
         message,
       })
     : null
+
+  const exporter = new Exporter({
+    host: mac,
+    loadBytes: getPdfBytes,
+    file: (fileId) => library.file(fileId),
+    pdfPath: (fileId) => folder?.pathOfFile(fileId) ?? null,
+  })
+
+  // Keep ink copies (Q-A 12.5 line 5): only in the Mac app, which has the folder.
+  const keeper =
+    mac && folder
+      ? new InkCopyKeeper({
+          enabled: () => hostState?.settings.keepInkCopies === true,
+          file: (fileId) => {
+            const file = library.file(fileId)
+            return file ? keeperFile(file) : null
+          },
+          files: () => library.allFiles().map(keeperFile),
+          hasBytes: (sha256) => hub.hasBytes(sha256),
+          // WHY the open view first: it holds the newest ink of its PDF.
+          build: (file) =>
+            current?.fileId === file.id
+              ? Promise.resolve(hasChanges(current.store.doc) ? exportPdfBytes(current.parts, getPdfBytes) : null)
+              : withStoredFile(file, getPdfBytes, (parts) => (hasChanges(parts.doc) ? exportPdfBytes(parts, getPdfBytes) : Promise.resolve(null))),
+          pdfPath: (fileId) => folder.pathOfFile(fileId),
+          write: (pdfPath, bytes) => mac.writeInkCopy(pdfPath, bytes),
+          message,
+        })
+      : null
+  if (keeper) {
+    let keeping = hostState?.settings.keepInkCopies === true
+    stateListeners.add(() => {
+      const next = hostState?.settings.keepInkCopies === true
+      if (next === keeping) return
+      keeping = next
+      if (next) keeper.sweep()
+      else keeper.clear()
+    })
+  }
 
   const settings = new SettingsDialog(() =>
     settingsSections({
@@ -224,9 +290,19 @@ async function boot(): Promise<void> {
     mac?.showInFinder(path).catch((error: unknown) => message(`Finder did not show the file: ${errorText(error)}`))
   }
 
+  // The "Export" item of a file row. The answer shows in the message line.
+  async function exportFromList(fileId: string): Promise<void> {
+    message("Exporting...")
+    const outcome = await exporter.run(fileId)
+    if (outcome.text !== "") message(outcome.text)
+    else messageBox.hidden = true
+  }
+
   const list = new FileList(library, {
     open: (fileId) => (location.hash = `#/file/${fileId}`),
     addFiles: (files, groupId) => void addFiles(files, groupId),
+    addNotebook: (notebook, groupId) => void addNotebook(notebook, groupId),
+    exportFile: (fileId) => void exportFromList(fileId),
     emptyTrash,
     message,
     hasBytes: (sha256) => hub.hasBytes(sha256),
@@ -299,6 +375,12 @@ async function boot(): Promise<void> {
     const keepSources = (): void => library.addSources(fileId, pageList.sources())
     keepSources()
     const stopSources = pageList.onChange(keepSources)
+    // WHY the document and not the view: Keep ink copies also follows a change
+    // that another device sends while this PDF is open.
+    const touchCopy = (): void => keeper?.touch(fileId)
+    const doc = store.doc
+    doc.on("update", touchCopy)
+    const parts: ExportParts = { ownSha256: file.sha256, ink, pageList, outline: () => pdf.outline() }
     const status = hub.status.element()
     const barEnd = document.createElement("span")
     barEnd.className = "bar-end"
@@ -321,6 +403,14 @@ async function boot(): Promise<void> {
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((other) => ({ id: other.id, name: other.name, sha256: other.sha256, pageCount: other.pageCount, onDevice: hub.hasBytes(other.sha256) })),
       keepSource: (sha256) => library.addSources(fileId, [sha256]),
+      endPageKind: file.notebook ?? "blank",
+      exporter: {
+        run: () => exporter.run(fileId, parts),
+        get busy() {
+          return exporter.busy
+        },
+        onBusy: (listener) => exporter.onBusy(listener),
+      },
       onBack: () => (location.hash = "#/"),
       onError: message,
       onViewState: saveViewState,
@@ -333,7 +423,7 @@ async function boot(): Promise<void> {
     const link = hub.linkOpenFile(fileId, store.doc)
     const share = new LiveShare(link.awareness, view.liveStroke, ink, () => view.repaintLive())
     view.setRemoteLive(share)
-    current = { fileId, view, ink, store, pdf, pool, share, stopStatus: () => (status.stop(), stopSources()) }
+    current = { fileId, view, ink, store, pdf, parts, pool, share, stopStatus: () => (status.stop(), stopSources(), doc.off("update", touchCopy)) }
   }
 
   async function route(): Promise<void> {

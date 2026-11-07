@@ -2,7 +2,7 @@
 
 x-pdf is a PDF ink editor for the Macs and iPads of one user. This repository holds two parts:
 
-- The editor (step 1, units 1.1 to 1.5): a web page that lists PDFs in groups and lets you draw on them. It has a side panel with page tools, and a search panel. It keeps the PDFs and the ink on the device, works offline, and syncs through the hub on the Mac.
+- The editor (step 1, units 1.1 to 1.5, and unit 2.1): a web page that lists PDFs in groups and lets you draw on them. It has a side panel with page tools, and a tool panel with search and Export. It makes notebooks and writes a new PDF with the ink drawn in. It keeps the PDFs and the ink on the device, works offline, and syncs through the hub on the Mac.
 - The pen test (step 0): a diagnostic page for the stylus.
 
 ## The editor
@@ -40,8 +40,12 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Each device makes its own pictures, one at a time, visible rows first. They do not sync.
     - The date is the time of the last ink change, or the time when the PDF came in. Each device writes it at most once a minute per PDF.
   - New group makes a group at the top level.
+  - New notebook (next to Add PDF) asks a name and a page kind: Lined, Grid or Blank. It makes a real 1-page PDF of A4 size (210 x 297 mm) in the selected group.
+    - The notebook is a normal PDF. It syncs, it has a file in the Mac folder, and every page tool works on it.
+    - The "+" at the end of the Pages tab adds a page of the same kind as the notebook. A PDF that came from outside gets blank pages.
+    - Lined and grid lines are vector lines in the PDF page, with the same look as the lined and grid pages that you add to any PDF.
   - The menu of a group has New subgroup, Rename, Color tags and Delete. Delete moves the contents of the group to its parent.
-  - The menu of a PDF has Rename, Move to group, Color tags and Delete.
+  - The menu of a PDF has Rename, Move to group, Color tags, Export and Delete. On a Mac it also has Show in Finder.
   - Color tags: 7 colors like Finder. A PDF or a group can have more than one. The tags sync to all devices.
     - The Mac app does not copy them to the Finder tags.
   - Search: type in the search box to find PDFs by name. Case and accents do not count. Each match shows its group path.
@@ -72,7 +76,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Pages: a picture of each page with its number. The page that you see has a frame. Tap a picture to go to the page.
       - Each device makes its own pictures, one at a time, visible ones first. A picture redraws about 1 s after its ink changes.
       - The button "..." on a picture (a long press on an iPad, a right click on a Mac) opens the page menu: Add blank page after, Add lined page after, Add grid page after, Add pages from another PDF, Rotate left, Rotate right, Bookmark or Remove bookmark, and Delete page.
-      - The button "+" at the end of the list adds a blank page at the end.
+      - The button "+" at the end of the list adds a page at the end. The page is blank, or it has the kind of the notebook.
       - Drag a picture to move the page. On an iPad, press and hold, then drag. On a Mac, drag with the mouse. A normal swipe scrolls the list.
       - Delete page asks first. Undo brings the page back with its ink. The last page of a PDF cannot go.
     - Contents: the table of contents that the PDF holds. Tap an entry to go to its page. A button folds the nested entries. An entry of a deleted page is grey and does nothing. A PDF with none shows "This PDF has no table of contents."
@@ -84,15 +88,28 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A joined page starts with no ink. The ink of the other PDF stays with that PDF.
     - A joined page says "Downloading" until this device has the bytes of the other PDF.
   - Rotate turns the page and its ink together. The ink keeps its place in the page.
-  - Page tools change the page list only. The PDF file and the PDF file in the Mac folder keep their bytes. A later Export writes the added, moved, rotated and deleted pages into a new PDF.
+  - Page tools change the page list only. The PDF file and the PDF file in the Mac folder keep their bytes. Export writes the added, moved, rotated and deleted pages into a new PDF.
   - Lock hides the page tools that change the page list: the "+" button, the page menu items, the drag, and the join. Pages, Contents, Bookmarks, the bookmark button, the page number and Search still work.
   - The search button in the toolbar opens the tool panel on the right side. Cmd+F opens it on a Mac and puts the cursor in the field. Esc closes it.
     - Below 900 px width the tool panel lies over the page. On a wider screen it sits beside the page. Only one panel lies over the page at a time.
-    - Search is the first tool in the panel. A later tool gets its own titled section.
+    - Search is the first tool in the panel. Export is the second. A later tool gets its own titled section.
     - Type a word. The panel shows "3 of 12", and the page shows every match in yellow. The current match is orange. Enter or the arrows go to the next or the previous match.
     - Search ignores case and accents. It reads the text of the PDF pages and of joined pages. It skips deleted pages and blank, lined and grid pages. It does not read the ink.
     - A PDF with no text shows "This PDF has no searchable text." x-pdf has no OCR.
     - The page reads the text a few pages at a time in the background and updates the count. It keeps the text in memory for the open PDF only.
+  - Export (the "Export PDF" button in the tool panel, and "Export" in the menu of a file row) writes a new PDF of the whole file. It has no page range and no settings.
+    - The new PDF has the pages of the page list in their order. Deleted pages are not in it. Rotations, added blank, lined and grid pages and joined pages are in it.
+    - The ink is drawn into the pages as vector paths, with the same look as on the screen. The pen is solid. The highlighter is see-through. The ink stays sharp at any zoom.
+    - The text of the PDF stays selectable and searchable. The table of contents stays for the pages that stay.
+    - The original PDF never changes. Export reads the stored bytes and builds a new file.
+    - A Mac writes `<name> (ink).pdf` next to the original in the PDF folder, in the same group folder. A new export replaces an older copy. Then Finder shows the file.
+      - A PDF with no folder path gets its copy in the root of the PDF folder.
+      - On a Mac, a PDF that is named like `Notes (ink)` cannot export. Rename it first.
+    - An iPad opens the share sheet (Save to Files, AirDrop, Mail). A browser with no share sheet downloads the file `<name> (ink).pdf`.
+    - A PDF whose bytes, or the bytes of a PDF that it joins, are not on this device yet shows "Not on this device yet" and writes nothing.
+    - A PDF with a password cannot export. A form stays on the page as flat marks, with no fields.
+    - Lock does not block Export, because Export changes nothing in the PDF.
+    - The page shows "Exporting..." while it works and one plain line when it ends or fails.
 
 ### What works offline
 
@@ -185,6 +202,14 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
   - Empty Trash changes nothing in the folder.
   - A PDF from another device gets its file when its bytes arrive.
 - x-pdf leaves alone every file that is not a PDF, and every hidden file. A folder that holds such a file stays.
+- x-pdf also leaves alone every file whose name ends with ` (ink).pdf`. Export and Keep ink copies write these files (see below).
+  - Such a file never becomes a PDF in x-pdf. The folder link never moves, renames or trashes it, also after a restart, in a new folder or after a folder path change.
+  - A PDF in x-pdf that gets a name like `Notes (ink)` gets no file in the folder. A file that it already has stays where it is.
+  - A rename of `Notes.pdf` in Finder to `Notes (ink).pdf` takes the file out of the library, so x-pdf moves the PDF to the x-pdf Trash. Do not do it.
+- Export writes `<name> (ink).pdf` next to the original, in the same folder. The write goes to a temp file and then renames it, so a cut write never leaves a broken file.
+  - A rename or a move of a PDF in x-pdf does not rename or move an older copy. The next Export writes the copy under the new name.
+  - A PDF that goes to the Trash keeps its copy in the folder. x-pdf never deletes a copy.
+  - x-pdf never writes outside the PDF folder, except temp files in the temp folder of macOS.
 - A change while the app is closed shows at the next start. x-pdf compares the folder with what it saw last.
   - At the first start, and in a new folder, x-pdf moves nothing to Trash. It adds the files and writes the missing ones.
 - Change the folder in Settings, Folder with "Change...". x-pdf writes the library into the new folder. The old folder stays as it is.
@@ -197,7 +222,13 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 - Click the cog button in the file list or in the PDF view. Close with Close or Esc. The iPads use the same window.
 - Type in the search box to find a section or a line. "No match" shows when nothing fits.
 - Display: the UI scale from 80% to 150%, in steps of 10%. It scales the toolbar, the list and the dialogs, not the PDF zoom.
-- Folder (Macs only): the path, "Change...", "Show in Finder", and the state of the link or its error.
+- Folder (Macs only): the path, "Change...", "Show in Finder", the state of the link or its error, and the switch "Keep ink copies".
+  - Keep ink copies is off by default and belongs to this Mac. Each Mac keeps its own copies in its own folder.
+  - When it is on, the Mac rewrites `<name> (ink).pdf` about 5 seconds after the last change of the ink or the page list of a PDF. A change that comes from another device counts too.
+  - It writes copies only for PDFs that have ink or page changes, one PDF at a time.
+  - When you turn it on, the Mac writes the copies of all PDFs with changes once. The Mac does not repeat this at each start. Turn the switch off and on to write them again.
+  - When you turn it off, the copies stay. x-pdf deletes no file. A PDF in the Trash keeps its copy.
+  - A PDF whose bytes are not on this Mac yet gets its copy when the bytes arrive.
 - Sync: the state (`Synced`, `Syncing` or `Offline`) and the hub address. On the Macs also the hub switch, the hub state and the address of the hub on another Mac.
   - On the Mac that runs the hub, "Address for the iPads" shows the address to open on an iPad.
 - Storage: the "kept" state of the storage, and the used and free space.
@@ -287,6 +318,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The page list tests (`packages/editor/tests/pages.test.ts`) cover order keys, defaults, old ink documents, the merge of two devices offline, delete with Undo, rotation and the Contents map.
   - The search tests (`packages/editor/tests/search.test.ts`) cover case and accents, matches across text items, mark boxes, and the skip of deleted and template pages.
   - The hub tests cover the cleanup that keeps the bytes named in `sources`, also for a trashed PDF.
+  - The export tests (`export-plan.test.ts`, `export-pdf.test.ts`) build PDFs from a page list and read them back with pdf.js: page order, deleted pages, rotation, joined pages, template pages, ink paths, the highlighter, the outline, "Not on this device yet", the SHA-256 of the original, and the position of ink on pages with a crop box, a rotation and a UserUnit.
+  - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
   - Unit 1.4 steps: the size slider, a touch after a slider tap, Lock, hide the toolbar, Settings search and UI scale, the file list (icons, picture, date, color tags, search, 3 levels) and drag to move.
@@ -299,7 +332,14 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - 30: Search (count, next, previous, case, accents, joined pages, deleted pages, template pages, Cmd+F, Esc, a PDF with no text).
     - 31: Lock. 32: the toolbar has at most 2 rows at 768 px and every button has 44 px. 33: the PDF bytes in IndexedDB keep their SHA-256.
     - The steps make test PDFs with text and an outline with `packages/editor/make-test-pdf.mjs`.
+  - Unit 2.1 steps 34 to 38:
+    - The check stubs `navigator.canShare` so that Export downloads the file, as a desktop browser does.
+    - 34: Export in the tool panel after a pen stroke, a highlighter stroke, a lined page, a turned page and a deleted page. pdf-lib reads the file back: 3 pages, sizes, turns, ink as path data, and the original keeps its SHA-256.
+    - 35: the app opens the exported file: the page count, the turned page, the ink in the page, the lines of the lined page, the text of the kept pages and no text of the deleted page.
+    - 36: Export in the menu of a file row. 37: Lock does not block Export.
+    - 38: New notebook (lined, grid): the dialog, A4 size, lines in the page, the "+" adds a page of the same kind, and Export of the notebook.
   - The screenshots go to `check-logs/`. Git ignores the folder.
+    - Unit 2.1: `editor-<browser>-30-export-768.png`, `31-export-1180.png`, `32-notebook-dialog-768.png`, `33-notebook-dialog-1180.png`, and `editor-<browser>-export-page-1.png` (page 1 of the exported file, drawn by the viewer). The exported files are in `check-logs/editor-<browser>-export-*.pdf`.
     - Unit 1.5: `editor-<browser>-11-pages-tab-768.png` to `21-toolbar-768.png` (Pages, page menu, lined and grid page with ink, rotated page with ink, Contents, Bookmarks, search at 768 and 1180 px, toolbar).
   - The hub data goes to a temp folder. The check deletes it at the end.
 - `pnpm check:sync` builds the editor, starts the real hub on test ports 17058 and 17057, and opens two devices A and B in WebKit and Chromium. It prints `PASS` at the end when no step failed.
@@ -307,6 +347,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Unit 1.5 steps 11 to 16: a lined page that A adds shows on B. The live stroke on an added page and on a rotated page shows on B at the right place. A rotation and a bookmark from A show on B.
     - An offline merge: A adds a page while B moves a page. Both survive and both devices show the same order.
     - Joined pages: A joins the pages of a second PDF and empties the Trash of it. The joined pages still show on A and on B, and the hub keeps their bytes.
+  - Unit 2.1 step 17: A makes a grid notebook. B shows it, draws on it, and A shows the stroke. The "+" on B adds a grid page that A shows with the same kind.
   - The check cuts only the WebSocket of B for the offline step.
   - The screenshots go to `check-logs/sync-*.png`.
 - `pnpm check:desktop` builds the editor and the Mac app, and starts two apps with Playwright Electron. It prints `PASS` at the end when no step failed.
@@ -314,6 +355,10 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Each app has its own temp app data, PDF folder and test Trash (`X_PDF_TEST_TRASH_DIR`). The check never touches your folders or your Trash.
   - The steps: Settings, Finder add, Add PDF, groups as folders, rename and move both ways, delete and Restore, Trash, the second Mac, the iPad path, changes while closed, a name clash, a missing folder, other files, Show in Finder, drag to move on disk, the Settings sections, and `install-macs --host this --dest <temp>`.
   - Step 19 (unit 1.5): page actions in the app (add, rotate, bookmark, join, delete). The PDF file in the folders of A and B keeps its SHA-256, and no new file shows.
+  - Unit 2.1 steps 21 to 23:
+    - 21: Export in the tool panel and in the row menu writes `New while closed (ink).pdf` next to the original and calls Show in Finder (the test hook `xPdfShown`). pdf-lib reads the copy: page count, turn of the first page, ink as path data. The original keeps its SHA-256. The copy is no new PDF in A and does not reach B.
+    - 22: after a restart of A the folder link still skips the copy: no new PDF, nothing in the Trash, same bytes.
+    - 23: Keep ink copies is off at the start. On: the copy of the PDF with changes comes at once and no other copy. A stroke from B makes A rewrite the copy, with the PDF closed on A and with it open. Off: a stroke from B writes no copy. The original keeps its SHA-256 in both folders.
   - The install step builds the last commit. Commit first.
   - The check never takes the focus (unit 2.1, Q-A 12.1). It sets `X_PDF_BACKGROUND=1` for each app, also for the installed app.
     - In this mode the app uses the activation policy "accessory" (no Dock icon, never the front app), shows its window with `showInactive()`, never calls `focus()`, and does not throttle the page.
@@ -354,6 +399,15 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `side-panel.ts`, `pages-tab.ts`, `contents-tab.ts`, `bookmarks-tab.ts`, `page-thumbs.ts`: the side panel and its tabs.
   - `page-actions.ts`, `page-drag.ts`, `join-picker.ts`: the page menu, the drag to move and the list of PDFs to join.
   - `tool-panel.ts`, `search-section.ts`, `search-controller.ts`: the tool panel on the right and the search in it.
+  - `export-section.ts`: the Export section of the tool panel.
+- `packages/editor/src/export/`: Export, the notebook and Keep ink copies (unit 2.1). Pure code except where it says.
+  - `export-plan.ts`: the page list and the ink of each page become the list of pages to write. `page-box.ts`: the visible box, the turn and the UserUnit of a PDF page.
+  - `ink-content.ts`: the ink and the template lines as PDF drawing operators. `ink-copy-name.ts`: the rule for the name ` (ink).pdf`.
+  - `build-pdf.ts`, `export-outline.ts`, `pdf-content.ts`: build the new PDF with `@cantoo/pdf-lib` (copy the pages, add the ink, write the table of contents). They never change the original bytes.
+  - `export-job.ts`, `stored-file.ts`: gather the parts of an open file, or of a file that is not open, and build the PDF.
+  - `exporter.ts`, `deliver.ts`: one export at a time, with one plain answer. A Mac writes the copy and shows it in Finder. An iPad opens the share sheet. A browser downloads the file.
+  - `notebook-pdf.ts`: the real 1-page A4 PDF of a notebook.
+  - `ink-copy-keeper.ts`, `copy-queue.ts`, `ink-changes.ts`: Keep ink copies. The rules, the schedule (5 seconds after the last change, one PDF at a time) and the test whether a PDF has changes.
 - `packages/editor/make-test-pdf.mjs`: makes small test PDFs with text and an outline for the checks.
 - `packages/editor/src/list/`: the file list screen.
   - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts.
@@ -380,13 +434,13 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `folder-link.ts`: runs the plan in rounds, changes the library, and asks the Mac app for the disk changes.
 - `packages/editor/src/host/host-api.ts`: the API of the Mac app for the page. A browser has none.
 - `packages/editor/src/settings/`: the Settings window and its sections. `settings-filter.ts` is the search rule. Pure code.
-- `packages/editor/src/list/ask-dialog.ts`: the name and yes dialogs of the page.
+- `packages/editor/src/list/ask-dialog.ts`: the name and yes dialogs of the page, and the dialog of a new notebook.
 - `packages/hub/src/hub-server.ts`: starts the HTTPS and the plain HTTP server of the hub. `server.ts` and the Mac app use it.
 - `packages/desktop/src/main/`: the main process of the Mac app.
   - `index.ts`: the start, the IPC, Show in Finder and the Trash.
-  - `folder-agent.ts`: scans the PDF folder, watches it, makes the disk changes and keeps the manifest.
+  - `folder-agent.ts`: scans the PDF folder (it skips files that end with ` (ink).pdf`), watches it, makes the disk changes and keeps the manifest. It also writes an ink copy through a temp file and a rename.
   - `hub-controller.ts`, `hub-address.ts`: the hub inside the app, and the hub address of the page.
-  - `desktop-settings.ts`: the settings file. The reader never throws.
+  - `desktop-settings.ts`: the settings file (the hub switch, the hub address, the folder path and Keep ink copies). The reader never throws.
   - `app-protocol.ts`, `create-window.ts`, `app-menu.ts`, `app-paths.ts`: the page address `x-pdf://app/`, the window, the menus and the folders.
   - `background-mode.ts`: the mode of the checks that never takes the focus (`X_PDF_BACKGROUND=1`).
 - `packages/desktop/src/preload/preload.ts`: the narrow API `window.xPdfHost`.

@@ -18,6 +18,7 @@ import { execFileSync, spawn } from "node:child_process"
 import { createHash, X509Certificate } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import https from "node:https"
+import { createRequire } from "node:module"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
@@ -964,7 +965,16 @@ async function checkUnit15(name, page, shot) {
   await page.waitForTimeout(300)
 
   // 33. The bytes of every PDF stay the same after all page actions.
-  const stored = await page.evaluate(async () => {
+  const stored = await storedPdfs(page)
+  const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
+  const wanted = [sha(readFileSync(SAMPLE)), sha(outlinePdf), sha(noTextPdf)]
+  expect(stored.every((entry) => entry.key === entry.sha) && wanted.every((hash) => stored.some((entry) => entry.key === hash)), `${name}: 33 the stored PDF bytes keep their SHA-256 after all page actions`, `${stored.length} stored PDFs, each key equals the SHA-256 of its bytes, the 3 test PDFs match the files made by the check`)
+  await backToList()
+}
+
+// The key and the real SHA-256 of every PDF in the storage of the page.
+const storedPdfs = (page) =>
+  page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open("x-pdf-files")
       request.onsuccess = () => resolve(request.result)
@@ -983,10 +993,255 @@ async function checkUnit15(name, page, shot) {
     }
     return result
   })
+
+// ---- The steps of unit 2.1 ---------------------------------------------------------
+
+// pdf-lib reads the exported files back.
+const { PDFArray, PDFDocument, decodePDFRawStream } = createRequire(path.join(ROOT, "packages", "editor", "package.json"))("@cantoo/pdf-lib")
+
+// The content streams of a page of an exported file, as text.
+function contentOf(pdfPage) {
+  const contents = pdfPage.node.Contents()
+  const streams = contents instanceof PDFArray ? contents.asArray().map((_, index) => contents.lookup(index)) : contents ? [contents] : []
+  return streams.map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1")).join("\n")
+}
+
+// The pages of an exported file: size, turn and content.
+async function readExport(bytes) {
+  const doc = await PDFDocument.load(bytes)
+  return doc.getPages().map((pdfPage) => ({
+    width: Math.round(pdfPage.getWidth() * 100) / 100,
+    height: Math.round(pdfPage.getHeight() * 100) / 100,
+    rotation: pdfPage.getRotation().angle,
+    content: contentOf(pdfPage),
+  }))
+}
+
+// Runs `act`, which makes the page offer a file, and saves the file.
+async function saveDownload(page, act, file) {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), act()])
+  await download.saveAs(file)
+  return { fileName: download.suggestedFilename(), bytes: readFileSync(file) }
+}
+
+// The darkest pixel (red + green + blue, white is 765) in a box of 9 x 9
+// pixels at a page fraction of the PDF canvas of a page.
+const pdfPixel = (page, id, [fx, fy]) =>
+  page.evaluate(
+    ({ id, fx, fy }) => {
+      const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-pdf`)
+      if (!canvas || canvas.width === 0) return 765
+      const data = window.readPixels(canvas)
+      const cx = Math.round(fx * canvas.width)
+      const cy = Math.round(fy * canvas.height)
+      let best = 765
+      for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) if (x >= 0 && y >= 0 && x < canvas.width && y < canvas.height) best = Math.min(best, data[(y * canvas.width + x) * 4] + data[(y * canvas.width + x) * 4 + 1] + data[(y * canvas.width + x) * 4 + 2])
+      return best
+    },
+    { id, fx, fy },
+  )
+
+async function checkUnit21(name, page, shot, context) {
+  const wide = name !== "webkit"
+  const home = wide ? { width: 1180, height: 820 } : { width: 768, height: 1024 }
+  const row = (fileName) => `.row.file[data-name="${fileName}"]`
+  const waitAnyRendered = () => page.waitForSelector('.page[data-rendered="1"]', { timeout: 20_000 })
+  const openFile = async (fileName) => {
+    await page.click(`${row(fileName)} .row-main`)
+    await waitAnyRendered()
+  }
+  const backToList = async () => {
+    await page.click('[data-action="back"]')
+    await page.waitForSelector(".list-bar", { state: "visible" })
+  }
+  const openTool = async () => {
+    if (!(await isShown(page, ".tool-panel"))) await page.click('[data-action="tool-panel"]')
+    await page.waitForSelector(".tool-panel", { state: "visible" })
+  }
+  const closePanels = async () => {
+    if (await isShown(page, ".tool-panel")) await page.click('[data-action="tool-panel"]')
+    if (await isShown(page, ".side-panel")) await page.click('[data-action="side-panel"]')
+    await page.waitForTimeout(300)
+  }
+  const exportFromPanel = async (label) => {
+    await openTool()
+    const file = path.join(LOG_DIR, `editor-${name}-${label}.pdf`)
+    const saved = await saveDownload(page, () => page.click('[data-action="export"]'), file)
+    await page.waitForSelector('.export-note[data-state="ok"]', { timeout: 10_000 })
+    return { ...saved, file }
+  }
   const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
-  const wanted = [sha(readFileSync(SAMPLE)), sha(outlinePdf), sha(noTextPdf)]
-  expect(stored.every((entry) => entry.key === entry.sha) && wanted.every((hash) => stored.some((entry) => entry.key === hash)), `${name}: 33 the stored PDF bytes keep their SHA-256 after all page actions`, `${stored.length} stored PDFs, each key equals the SHA-256 of its bytes, the 3 test PDFs match the files made by the check`)
+
+  // WHY a stub: a desktop browser has no share sheet. Export then downloads the file.
+  await context.addInitScript(() => Object.defineProperty(navigator, "canShare", { value: () => false, configurable: true }))
+  await page.reload()
+  await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
+  await page.setViewportSize(home)
+  const source = makeTestPdf({
+    pages: [{ lines: ["Export page one", "Alpha text"] }, { lines: ["Export page two", "Beta text"] }, { lines: ["Export page three", "Gamma text"] }],
+    outline: [{ title: "One", page: 1 }, { title: "Two", page: 2 }, { title: "Three", page: 3 }],
+  })
+  await page.setInputFiles("input.file-input", { name: "export-3-pages.pdf", mimeType: "application/pdf", buffer: source })
+  await page.waitForSelector(row("export-3-pages"))
+
+  // 34. Export from the tool panel: a pen stroke and a highlighter stroke on
+  // page 1, a lined page after page 1, page 2 turned right, page 3 deleted.
+  await openFile("export-3-pages")
+  await closePanels()
+  const before34 = [await pdfPixel(page, "p1", [0.5, 0.3]), await pdfPixel(page, "p1", [0.5, 0.4])]
+  await page.click('[data-tool="pen"]')
+  await drag(page, { pointerType: "pen", pointerId: 31, from: [0.2, 0.3], to: [0.8, 0.3] })
+  await page.click('[data-tool="highlighter"]')
+  await drag(page, { pointerType: "pen", pointerId: 32, from: [0.2, 0.4], to: [0.8, 0.4] })
+  await page.click('[data-tool="pen"]')
+  await waitStrokes(page, 2)
+  await thumbMenu(page, "p1", "add-lined")
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 4)
+  await thumbMenu(page, "p2", "rotate-right")
+  await thumbMenu(page, "p3", "delete")
+  await page.waitForSelector(".ask-dialog[open]", { timeout: 3000 })
+  await answerAsk(page)
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 3)
+  const ids34 = await pageIds(page)
+  const panelExport = await exportFromPanel("export-from-panel")
+  const note34 = (await page.textContent(".export-note")) ?? ""
+  expect(panelExport.fileName === "export-3-pages (ink).pdf" && note34 === 'Exported "export-3-pages (ink).pdf".', `${name}: 34a Export in the tool panel downloads "name (ink).pdf" and says so`, `file "${panelExport.fileName}", note "${note34}"`)
+  const pages34 = await readExport(panelExport.bytes)
+  const [p1, p2, p3] = pages34
+  const ink34 = !!p1 && / c\n/.test(p1.content) && /\/GInk[-\d]* gs/.test(p1.content) && / f\n?/.test(p1.content)
+  const lined34 = !!p2 && /RG 0\.6 w/.test(p2.content) && / l\n/.test(p2.content) && !/ c\n/.test(p2.content)
+  expect(
+    pages34.length === 3 && pages34.every((p) => p.width === 612 && p.height === 792) && pages34.map((p) => p.rotation).join(",") === "0,0,90" && ink34 && lined34 && !!p3 && !/ c\n/.test(p3.content),
+    `${name}: 34b the file has 3 pages (page 1, the lined page, page 2 turned 90 degrees), the ink of page 1 is path data, and the deleted page is gone`,
+    `${pages34.length} pages, sizes ${pages34.map((p) => `${p.width}x${p.height}`).join(" ")}, turns ${pages34.map((p) => p.rotation).join(",")}, ink ${ink34}, lined ${lined34}, page ids ${ids34.join(",")}`,
+  )
+  const stored34 = await storedPdfs(page)
+  expect(stored34.every((entry) => entry.key === entry.sha) && stored34.some((entry) => entry.key === sha(source)), `${name}: 34c the original PDF keeps its SHA-256 in the storage after Export`, `${stored34.length} stored PDFs`)
+  expect((await heightOf(page, ".export-button")) >= 44, `${name}: 34d the Export button is at least 44 px high`, `${await heightOf(page, ".export-button")} px`)
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.waitForTimeout(300)
+  await shot(page, "30-export-768")
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await page.waitForTimeout(300)
+  await shot(page, "31-export-1180")
+  await page.setViewportSize(home)
+  await page.waitForTimeout(300)
+
+  // 35. Read the file back with the viewer: the pages, the text of an original
+  // page, the ink in the page and a picture of page 1.
+  await closePanels()
   await backToList()
+  await page.setInputFiles("input.file-input", { name: "exported-from-panel.pdf", mimeType: "application/pdf", buffer: panelExport.bytes })
+  await page.waitForSelector(row("exported-from-panel"))
+  const detail35 = await page.textContent(`${row("exported-from-panel")} .row-detail`)
+  await openFile("exported-from-panel")
+  await waitRendered(page)
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 3)
+  const ids35 = await pageIds(page)
+  const shape35 = await page.evaluate(() => [...document.querySelectorAll(".content .page")].sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page)).map((n) => (n.getBoundingClientRect().width > n.getBoundingClientRect().height ? "landscape" : "portrait")))
+  const pen35 = await pdfPixel(page, ids35[0], [0.5, 0.3])
+  const highlight35 = await pdfPixel(page, ids35[0], [0.5, 0.4])
+  expect(detail35 === "3 pages" && shape35.join(",") === "portrait,portrait,landscape", `${name}: 35a the viewer opens the file with 3 pages, and page 3 is turned`, `"${detail35}", ${shape35.join(",")}`)
+  // WHY loose limits: earlier steps changed the pen color and the highlighter color.
+  expect(before34[0] > 700 && before34[1] > 700 && pen35 < 450 && highlight35 < 740 && highlight35 > pen35, `${name}: 35b the pen and the highlighter are in the page of the file at the places of the strokes`, `pen ${before34[0]} -> ${pen35}, highlighter ${before34[1]} -> ${highlight35} (white is 765)`)
+  const lined35 = await pdfNonWhite(page, ids35[1])
+  expect(lined35 > 300, `${name}: 35c the lined page has its lines in the file`, `${lined35} pixels that are not white`)
+  await openTool()
+  const waitTotal = (total) => page.waitForFunction((total) => document.querySelector(".search-count")?.dataset.total === String(total), total, { timeout: 8000 }).then(() => true).catch(() => false)
+  await page.fill(".search-field", "alpha")
+  const alpha35 = await waitTotal(1)
+  await page.fill(".search-field", "beta")
+  const beta35 = await waitTotal(1)
+  await page.fill(".search-field", "gamma")
+  const gamma35 = await waitTotal(0)
+  expect(alpha35 && beta35 && gamma35, `${name}: 35d the text of the kept pages stays searchable and the text of the deleted page is gone`, `alpha ${alpha35}, beta ${beta35}, gamma none ${gamma35}`)
+  await page.fill(".search-field", "")
+  await closePanels()
+  const pictureFile = path.join(LOG_DIR, `editor-${name}-export-page-1.png`)
+  await page.locator(`.page[data-page-id="${ids35[0]}"]`).screenshot({ path: pictureFile })
+  console.log(`      picture ${pictureFile}`)
+  await backToList()
+
+  // 36. Export from the "..." menu of a file row.
+  const rowFile = path.join(LOG_DIR, `editor-${name}-export-from-row.pdf`)
+  const fromRow = await saveDownload(page, () => rowMenu(page, row("export-3-pages"), "Export"), rowFile)
+  const pages36 = await readExport(fromRow.bytes)
+  await page.waitForFunction(() => document.querySelector("#message")?.textContent?.includes('Exported "export-3-pages (ink).pdf"'), null, { timeout: 5000 }).catch(() => undefined)
+  const message36 = (await page.textContent("#message")) ?? ""
+  expect(fromRow.fileName === "export-3-pages (ink).pdf" && pages36.length === 3 && pages36.map((p) => p.rotation).join(",") === "0,0,90" && message36.includes('Exported "export-3-pages (ink).pdf"'), `${name}: 36 Export in the "..." menu of a file row downloads the same pages`, `file "${fromRow.fileName}", ${pages36.length} pages, message "${message36}"`)
+
+  // 37. Lock does not block Export.
+  await openFile("export-3-pages")
+  await page.click('[data-action="lock"]')
+  const locked37 = await page.evaluate(() => document.querySelector(".pdf-view")?.dataset.locked)
+  const lockFile = path.join(LOG_DIR, `editor-${name}-export-locked.pdf`)
+  await openTool()
+  const locked = await saveDownload(page, () => page.click('[data-action="export"]'), lockFile)
+  expect(locked37 === "true" && (await readExport(locked.bytes)).length === 3, `${name}: 37 with Lock on the Export button still works`, `locked ${locked37}, file "${locked.fileName}"`)
+  await page.click('[data-action="lock"]')
+  await closePanels()
+  await backToList()
+
+  // 38. New notebook: the dialog, a lined notebook with ink, the "+" at the end,
+  // a grid notebook, and the export of the notebook.
+  await page.click('[data-action="new-notebook"]')
+  await page.waitForSelector(".notebook-dialog[open]")
+  const kinds38 = await page.$$eval('.notebook-dialog input[name="notebook-kind"]', (nodes) => nodes.map((n) => `${n.dataset.kind}${n.checked ? "*" : ""}`).join(","))
+  const small38 = await page.$$eval(".notebook-dialog .ask-kind, .notebook-dialog .ask-input, .notebook-dialog .ask-buttons button", (nodes) => nodes.filter((n) => n.getBoundingClientRect().height < 44).map((n) => n.className))
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.waitForTimeout(200)
+  await shot(page, "32-notebook-dialog-768")
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await page.waitForTimeout(200)
+  await shot(page, "33-notebook-dialog-1180")
+  await page.setViewportSize(home)
+  expect(kinds38 === "lined*,grid,blank" && small38.length === 0, `${name}: 38a the notebook dialog asks a name and a page kind (lined by default), and every control is at least 44 px high`, `kinds ${kinds38}, small ${JSON.stringify(small38)}`)
+  await page.fill(".notebook-dialog .ask-input", "Maths notes")
+  await page.click('.notebook-dialog [data-action="ok"]')
+  await page.waitForSelector(row("Maths notes"))
+  const detail38 = await page.textContent(`${row("Maths notes")} .row-detail`)
+  await openFile("Maths notes")
+  await waitRendered(page)
+  const ratio38 = await page.evaluate(() => {
+    const box = document.querySelector('.page[data-page="1"]').getBoundingClientRect()
+    return box.width / box.height
+  })
+  const lines38 = await pdfNonWhite(page, "p1")
+  expect(detail38 === "1 page" && Math.abs(ratio38 - 595.28 / 841.89) < 0.01 && lines38 > 300, `${name}: 38b the lined notebook is a 1-page A4 PDF with lines in the page`, `"${detail38}", ratio ${ratio38.toFixed(4)} (A4 is ${(595.28 / 841.89).toFixed(4)}), ${lines38} line pixels`)
+  await ensureSide(page)
+  const addTitle38 = await page.getAttribute('[data-action="add-page"]', "title")
+  await page.click('[data-action="add-page"]')
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 2)
+  const ids38 = await pageIds(page)
+  await page.waitForFunction((id) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset.kind === "lined", ids38[1], { timeout: 5000 }).catch(() => undefined)
+  const kind38 = await page.getAttribute(`.page[data-page-id="${ids38[1]}"]`, "data-kind")
+  expect(addTitle38 === "Add a lined page at the end" && kind38 === "lined", `${name}: 38c the "+" at the end of the Pages tab adds a page of the kind of the notebook`, `title "${addTitle38}", new page kind ${kind38}`)
+  await closePanels()
+  await goToNumber(page, 1)
+  await page.click('[data-tool="pen"]')
+  await drag(page, { pointerType: "pen", pointerId: 33, from: [0.2, 0.3], to: [0.8, 0.3] })
+  await waitStrokes(page, 1)
+  const book = await exportFromPanel("export-notebook")
+  const pages38 = await readExport(book.bytes)
+  expect(book.fileName === "Maths notes (ink).pdf" && pages38.length === 2 && pages38.every((p) => p.width === 595.28 && p.height === 841.89) && / c\n/.test(pages38[0]?.content ?? "") && /RG 0\.6 w/.test(pages38[1]?.content ?? ""), `${name}: 38d Export of the notebook gives 2 A4 pages with the ink and the lines as path data`, `file "${book.fileName}", ${pages38.map((p) => `${p.width}x${p.height}`).join(" ")}`)
+  await closePanels()
+  await backToList()
+  await page.click('[data-action="new-notebook"]')
+  await page.waitForSelector(".notebook-dialog[open]")
+  await page.fill(".notebook-dialog .ask-input", "Grid book")
+  await page.check('.notebook-dialog input[data-kind="grid"]')
+  await page.click('.notebook-dialog [data-action="ok"]')
+  await page.waitForSelector(row("Grid book"))
+  await openFile("Grid book")
+  await waitRendered(page)
+  const grid38 = await pdfNonWhite(page, "p1")
+  await ensureSide(page)
+  const gridTitle = await page.getAttribute('[data-action="add-page"]', "title")
+  expect(grid38 > 300 && gridTitle === "Add a grid page at the end", `${name}: 38e a grid notebook has grid lines and its "+" adds a grid page`, `${grid38} line pixels, title "${gridTitle}"`)
+  await closePanels()
+  await backToList()
+  const stored38 = await storedPdfs(page)
+  expect(stored38.every((entry) => entry.key === entry.sha), `${name}: 38f every stored PDF still has its SHA-256 as its key`, `${stored38.length} stored PDFs`)
 }
 
 // ---- One browser -----------------------------------------------------------------
@@ -1470,6 +1725,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     // ---- Unit 1.5 ---------------------------------------------------------------
 
     await checkUnit15(name, page, shot)
+
+    // ---- Unit 2.1 ---------------------------------------------------------------
+
+    await checkUnit21(name, page, shot, context)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {

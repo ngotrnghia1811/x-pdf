@@ -27,9 +27,12 @@ const ROOM_SYNC_TIMEOUT_MS = 20_000
 
 export interface HubSyncEvents {
   // The bytes of a PDF arrived on this device.
-  bytesChanged(): void
+  bytesChanged(fileId: string): void
   // A PDF left the library (Empty Trash on this or another device).
   fileGone(fileId: string): void
+  // The ink or the page list of a PDF that is not open changed on this
+  // device, because a change of another device arrived. Keep ink copies reads it.
+  inkChanged(fileId: string): void
   message(text: string): void
 }
 
@@ -250,6 +253,8 @@ export class HubSync {
   private async syncInk(fileId: string): Promise<void> {
     const version = this.hubVersion(fileId)
     const store = await openStoredDoc(inkDbName(fileId))
+    // WHY after the open: the stored state loads first and is no change.
+    store.doc.on("update", () => this.events.inkChanged(fileId))
     const link = new RoomLink(store.doc, `ink-${fileId}`, this.options)
     try {
       if (await link.whenSynced(ROOM_SYNC_TIMEOUT_MS)) this.seen.set(fileId, version)
@@ -288,7 +293,7 @@ export class HubSync {
         if (!this.library.file(fileId)) return
         await putPdfBytes(sha256, bytes)
         this.localBytes.add(sha256)
-        this.events.bytesChanged()
+        this.events.bytesChanged(fileId)
       }
       this.reported.delete(sha256)
     } catch (error) {

@@ -1357,3 +1357,51 @@ button,
 .search-note:empty {
   display: none;
 }
+
+/* ---- Export section of the tool panel (viewer/export-section.ts) ---- */
+
+.export-hint,
+.export-note {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.export-button {
+  margin-top: 0.5rem;
+  min-height: 2.75rem;
+}
+
+.export-note[data-state="error"] {
+  color: var(--danger);
+}
+
+.export-note:empty {
+  display: none;
+}
+
+/* ---- The page kind of a new notebook (list/ask-dialog.ts) ---- */
+
+.ask-kinds {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.ask-kind {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.ask-kind:has(input:checked) {
+  border-color: var(--accent);
+  color: var(--accent);
+}

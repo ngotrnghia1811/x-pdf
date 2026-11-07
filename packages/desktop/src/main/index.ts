@@ -76,6 +76,7 @@ function handle<T extends unknown[], R>(channel: string, task: (...args: T) => R
 async function setSettings(change: Partial<DesktopSettings>): Promise<HostState> {
   const next: DesktopSettings = { ...settings }
   if (typeof change.runHub === "boolean") next.runHub = change.runHub
+  if (typeof change.keepInkCopies === "boolean") next.keepInkCopies = change.keepInkCopies
   if (typeof change.hubAddress === "string") {
     const address = change.hubAddress.trim()
     if (!isHubAddress(address)) throw new Error(`"${address}" is not a hub address. Type a name or an IP address, for example my-mac.local.`)
@@ -143,6 +144,7 @@ function registerIpc(): void {
   handle(CHANNELS.scanFolder, () => agent.scan())
   handle(CHANNELS.applyFolder, (ops: Parameters<FolderAgent["apply"]>[0]) => agent.apply(ops))
   handle(CHANNELS.readFolderFile, (relative: string) => agent.readFile(relative))
+  handle(CHANNELS.writeInkCopy, (relative: string, bytes: Uint8Array) => agent.writeInkCopy(relative, bytes))
   handle(CHANNELS.showInFinder, (relative: string) => showInFinder(relative))
 }
 

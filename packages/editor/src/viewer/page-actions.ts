@@ -27,12 +27,23 @@ export interface PageActionDeps {
   // Writes the SHA-256 of a joined PDF into the file entry. WHY first: every
   // device then keeps the bytes before the first joined page exists.
   keepSource(sha256: string): void
+  // The kind of page that the "+" at the end adds. WHY: the pages of a
+  // notebook keep the look of the notebook (unit 2.1).
+  endKind: TemplateKind
 }
 
 const TEMPLATE_NAMES: Record<TemplateKind, string> = { blank: "blank", lined: "lined", grid: "grid" }
 
 export class PageActions {
   constructor(private readonly deps: PageActionDeps) {}
+
+  get endKind(): TemplateKind {
+    return this.deps.endKind
+  }
+
+  addAtEnd(): void {
+    this.addTemplate(null, this.deps.endKind)
+  }
 
   // WHY queueMicrotask: the view follows the page list in a microtask. It
   // must have the new page before it scrolls there.

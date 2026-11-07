@@ -8,6 +8,7 @@ export const CHANNELS = {
   scanFolder: "x-pdf:scan-folder",
   applyFolder: "x-pdf:apply-folder",
   readFolderFile: "x-pdf:read-folder-file",
+  writeInkCopy: "x-pdf:write-ink-copy",
   showInFinder: "x-pdf:show-in-finder",
   // Events from the main process to the page.
   folderChanged: "x-pdf:folder-changed",
