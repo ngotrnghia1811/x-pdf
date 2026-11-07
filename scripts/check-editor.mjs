@@ -247,6 +247,104 @@ async function answerAsk(page, value = null) {
   await page.waitForSelector(".ask-dialog", { state: "detached" })
 }
 
+// The thickness of the ink at a page fraction: the count of ink rows in the
+// column at fx, in a band of +-0.03 of the page height around fy. The unit is
+// canvas pixels, so only ratios between two strokes matter.
+const inkThickness = (page, fx, fy) =>
+  page.evaluate(
+    ([fx, fy]) => {
+      const canvas = document.querySelector('.page[data-page="1"] canvas.page-ink')
+      if (!canvas || canvas.width === 0) return 0
+      const data = window.readPixels(canvas)
+      const x = Math.round(fx * canvas.width)
+      let rows = 0
+      for (let y = Math.round((fy - 0.03) * canvas.height); y <= Math.round((fy + 0.03) * canvas.height); y++) if (data[(y * canvas.width + x) * 4 + 3] > 0) rows += 1
+      return rows
+    },
+    [fx, fy],
+  )
+
+// A tap on the size slider at a fraction of its track. It returns the size
+// that the slider shows. A touch is a finger of 50 px.
+const tapSlider = (page, fraction, pointerType = "mouse") =>
+  page.evaluate(
+    async ({ fraction, pointerType }) => {
+      const slider = document.querySelector(".size-slider")
+      const track = slider.querySelector(".size-track").getBoundingClientRect()
+      const x = track.left + track.width * fraction
+      const y = track.top + track.height / 2
+      const side = pointerType === "touch" ? 50 : 1
+      for (const type of ["pointerdown", "pointerup"]) {
+        slider.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 31, pointerType, isPrimary: true, clientX: x, clientY: y, width: side, height: side, button: 0, buttons: type === "pointerup" ? 0 : 1 }))
+        await new Promise((r) => setTimeout(r, 30))
+      }
+      return Number(slider.dataset.value)
+    },
+    { fraction, pointerType },
+  )
+
+// The pixel height of the first element that a selector finds.
+const heightOf = (page, selector) => page.evaluate((s) => document.querySelector(s)?.getBoundingClientRect().height ?? 0, selector)
+
+// True when the element has a box on the screen.
+const isShown = (page, selector) => page.evaluate((s) => { const node = document.querySelector(s); return !!node && node.getClientRects().length > 0 }, selector)
+
+// A drag in the file list with touch Pointer Events, like a finger on the
+// iPad: press, hold for `holdMs`, move to the target, lift. The events go to
+// the element under the point, as in a real browser.
+const touchDragRow = (page, fromSelector, toSelector, holdMs = 650) =>
+  page.evaluate(
+    async ({ fromSelector, toSelector, holdMs }) => {
+      const center = (s) => {
+        const box = document.querySelector(s).getBoundingClientRect()
+        return [box.left + Math.min(box.width / 2, 160), box.top + box.height / 2]
+      }
+      const fire = (type, [x, y]) =>
+        (document.elementFromPoint(x, y) ?? document.body).dispatchEvent(
+          new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 41, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, width: 40, height: 40, button: 0, buttons: type === "pointerup" ? 0 : 1 }),
+        )
+      const from = center(fromSelector)
+      fire("pointerdown", from)
+      await new Promise((r) => setTimeout(r, holdMs))
+      // WHY measure the target after the hold: the "Top level" target shows
+      // only when the drag starts.
+      const to = center(toSelector)
+      for (let i = 1; i <= 12; i++) {
+        fire("pointermove", [from[0] + ((to[0] - from[0]) * i) / 12, from[1] + ((to[1] - from[1]) * i) / 12])
+        await new Promise((r) => setTimeout(r, 16))
+      }
+      fire("pointerup", to)
+      await new Promise((r) => setTimeout(r, 100))
+    },
+    { fromSelector, toSelector, holdMs },
+  )
+
+// The same drag with the real mouse of the browser, like on the Mac.
+async function mouseDragRow(page, fromSelector, toSelector) {
+  const from = await page.locator(fromSelector).boundingBox()
+  await page.mouse.move(from.x + Math.min(from.width / 2, 160), from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + Math.min(from.width / 2, 160) + 10, from.y + from.height / 2 + 10, { steps: 3 })
+  const to = await page.locator(toSelector).boundingBox()
+  await page.mouse.move(to.x + Math.min(to.width / 2, 160), to.y + to.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await page.waitForTimeout(100)
+}
+
+// The name of the group that holds a row of the tree, or "" at the top level.
+const parentOf = (page, selector) =>
+  page.evaluate((s) => {
+    const row = document.querySelector(s)
+    if (!row) return null
+    const depth = Number(row.style.getPropertyValue("--depth"))
+    let node = row.previousElementSibling
+    while (node) {
+      if (node.classList.contains("group") && Number(node.style.getPropertyValue("--depth")) === depth - 1) return node.dataset.name
+      node = node.previousElementSibling
+    }
+    return depth === 0 ? "" : null
+  }, selector)
+
 const fileRow = '.row.file[data-name="sample-4-pages"]'
 const depthOf = (page, selector) => page.evaluate((s) => document.querySelector(s)?.style.getPropertyValue("--depth") ?? null, selector)
 
@@ -495,9 +593,243 @@ async function checkBrowser(name, launcher, launchOptions) {
     const movedDepth = await depthOf(page, fileRow)
     expect(restoredDepth === "2" && movedDepth === "1", `${name}: 13 Trash and Restore work, and a group delete moves the PDF to Work`, `depth after restore ${restoredDepth}, after the group delete ${movedDepth}`)
 
+    // ---- Unit 1.4 ---------------------------------------------------------------
+
+    // 14. The size slider sets the width of the next stroke of each tool and
+    // the reach of the eraser. Old strokes keep their width.
+    await page.click(`${fileRow} .row-main`)
+    await waitRendered(page)
+    const count14 = await waitStrokes(page, 4)
+    await page.click('[data-tool="pen"]')
+    const oldPen = await inkThickness(page, 0.3, 0.35)
+    const pen14 = await tapSlider(page, 1)
+    await drag(page, { pointerType: "pen", pointerId: 51, from: [0.2, 0.62], to: [0.8, 0.62] })
+    const newPen = await inkThickness(page, 0.5, 0.62)
+    const oldPenAfter = await inkThickness(page, 0.3, 0.35)
+    expect(pen14 === 8 && newPen >= oldPen * 3 && oldPenAfter === oldPen && (await waitStrokes(page, count14 + 1)) === count14 + 1, `${name}: 14a the slider sets the pen size of the next stroke, and old strokes keep their width`, `size ${pen14}, new ${newPen} px, old ${oldPen} -> ${oldPenAfter} px`)
+    await page.click('[data-tool="highlighter"]')
+    const oldMarker = await inkThickness(page, 0.3, 0.45)
+    const marker14 = await tapSlider(page, 0)
+    await drag(page, { pointerType: "pen", pointerId: 52, from: [0.2, 0.72], to: [0.8, 0.72] })
+    const newMarker = await inkThickness(page, 0.5, 0.72)
+    const oldMarkerAfter = await inkThickness(page, 0.3, 0.45)
+    expect(marker14 === 4 && newMarker > 0 && newMarker * 2 <= oldMarker && oldMarkerAfter === oldMarker, `${name}: 14b the slider sets the highlighter size of the next stroke`, `size ${marker14}, new ${newMarker} px, old ${oldMarker} -> ${oldMarkerAfter} px`)
+    // The eraser passes 25 CSS px below the wide pen stroke of 14a.
+    await page.click('[data-tool="eraser"]')
+    const small14 = await tapSlider(page, 0)
+    const before14 = await waitStrokes(page, count14 + 2)
+    await drag(page, { pointerType: "pen", pointerId: 53, from: [0.35, 0.645], to: [0.65, 0.645] })
+    const afterSmall = await strokeCount(page)
+    const big14 = await tapSlider(page, 1)
+    await drag(page, { pointerType: "pen", pointerId: 54, from: [0.35, 0.645], to: [0.65, 0.645] })
+    await page.waitForTimeout(200)
+    const afterBig = await strokeCount(page)
+    expect(small14 === 4 && big14 === 40 && afterSmall === before14 && afterBig !== before14, `${name}: 14c the slider sets the reach of the eraser`, `size 4: ${before14} -> ${afterSmall} strokes, size 40: -> ${afterBig} strokes`)
+    await page.keyboard.press("Meta+z")
+    await page.click('[data-tool="pen"]')
+    await tapSlider(page, 0.2)
+    await shot(page, "5-size-slider")
+
+    // 15. Q-A 6.2 for the slider: after a finger tap on the slider, a stylus
+    // that Safari reports as a touch (0.5 px) draws and does not scroll.
+    const count15 = await strokeCount(page)
+    const pen15 = await tapSlider(page, 0.5, "touch")
+    const state15 = await page.evaluate(() => {
+      const ids = [1, 2, 3, 4, 5, 6, 7, 8, 9, 31]
+      const captured = ids.some((id) => document.querySelector(".scroller").hasPointerCapture(id) || document.querySelector(".size-slider").hasPointerCapture(id))
+      return { focus: document.activeElement?.className ?? "none", captured }
+    })
+    const top15 = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    await drag(page, { pointerType: "touch", pointerId: 55, size: 0.5, from: [0.2, 0.8], to: [0.8, 0.78] })
+    const after15 = await waitStrokes(page, count15 + 1)
+    const top15b = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    expect(pen15 > 0 && !state15.focus.includes("size-slider") && !state15.captured && after15 === count15 + 1 && top15b === top15, `${name}: 15 after a finger tap on the slider a 0.5 px touch contact draws and does not scroll`, `size ${pen15}, focus "${state15.focus}", captured ${state15.captured}, count ${count15} -> ${after15}, scrollTop ${top15} -> ${top15b}`)
+
+    // 16. Lock: the pen tools hide, a pen or mouse drag scrolls and draws
+    // nothing, undo does nothing. Lock stays after a reload.
+    await page.click('[data-action="lock"]')
+    const hidden16 = !(await isShown(page, '[data-tool="pen"]')) && !(await isShown(page, '[data-action="undo"]')) && !(await isShown(page, ".size-slider")) && !(await isShown(page, ".swatch"))
+    const count16 = await strokeCount(page)
+    const top16 = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    await drag(page, { pointerType: "pen", pointerId: 56, from: [0.5, 0.6], to: [0.5, 0.45] })
+    const top16b = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    await page.waitForTimeout(2000)
+    await page.evaluate(() => (document.querySelector(".scroller").scrollTop = 0))
+    await drag(page, { pointerType: "mouse", pointerId: 1, from: [0.5, 0.6], to: [0.5, 0.45] })
+    const top16c = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    await page.waitForTimeout(2000)
+    await page.evaluate(() => (document.querySelector(".scroller").scrollTop = 0))
+    await page.keyboard.press("Meta+z")
+    await twoFingerTaps(page, 2)
+    await page.waitForTimeout(TAP_WAIT_MS)
+    const after16 = await strokeCount(page)
+    expect(hidden16, `${name}: 16a Lock hides the tools, the colors, the slider and Undo`)
+    expect(top16b > top16 + 50 && top16c > 50 && after16 === count16, `${name}: 16b with Lock a pen or mouse drag scrolls and draws nothing, Cmd+Z and a two-finger double tap undo nothing`, `pen scrollTop ${top16} -> ${top16b}, mouse scrollTop 0 -> ${top16c}, strokes ${count16} -> ${after16}`)
+    await shot(page, "6-lock")
+    await page.reload()
+    await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
+    await waitRendered(page)
+    const locked16 = await page.evaluate(() => document.querySelector(".pdf-view")?.dataset.locked)
+    expect(locked16 === "true" && !(await isShown(page, '[data-tool="pen"]')), `${name}: 16c Lock stays after a reload`, `data-locked ${locked16}`)
+    await page.click('[data-action="lock"]')
+
+    // 17. Hide the toolbar. It stays hidden after a reload. The round button
+    // shows it again. The pen still draws while the toolbar is hidden.
+    await page.click('[data-action="hide-toolbar"]')
+    const count17 = await strokeCount(page)
+    await drag(page, { pointerType: "pen", pointerId: 57, from: [0.2, 0.85], to: [0.8, 0.85] })
+    const after17 = await waitStrokes(page, count17 + 1)
+    await page.reload()
+    await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
+    await waitRendered(page)
+    const bar17 = await isShown(page, ".view-bar")
+    const round17 = await page.evaluate(() => {
+      const box = document.querySelector('[data-action="show-toolbar"]')?.getBoundingClientRect()
+      return box ? { w: Math.round(box.width), h: Math.round(box.height), right: Math.round(innerWidth - box.right), top: Math.round(box.top) } : null
+    })
+    await shot(page, "7-toolbar-hidden")
+    await page.click('[data-action="show-toolbar"]')
+    const bar17b = await isShown(page, ".view-bar")
+    const round17b = await isShown(page, '[data-action="show-toolbar"]')
+    expect(after17 === count17 + 1 && !bar17 && round17 !== null && round17.w <= 48 && round17.right < 24 && round17.top < 40 && bar17b && !round17b, `${name}: 17 the toolbar hides, stays hidden after a reload, and the round button shows it again`, `stroke ${count17} -> ${after17}, round button ${JSON.stringify(round17)}, toolbar after a tap ${bar17b}`)
+    await page.click('[data-action="back"]')
+    await page.waitForSelector(fileRow)
+
+    // 18. Settings: the search box filters. The UI scale changes the size of
+    // the toolbar and the list, and stays after a reload.
+    const size18 = async () => ({ button: await heightOf(page, '[data-action="new-group"]'), row: await heightOf(page, fileRow) })
+    const base18 = await size18()
+    await page.click('.list-bar [data-action="settings"]')
+    await page.waitForSelector(".settings-dialog[open]")
+    const tabs18 = await page.$$eval(".settings-tab", (nodes) => nodes.map((n) => n.dataset.section).join(","))
+    await page.fill('[data-action="settings-search"]', "scale")
+    const found18 = await page.$$eval(".settings-pane .settings-block", (nodes) => nodes.map((n) => n.dataset.section).join(","))
+    await page.fill('[data-action="settings-search"]', "zzzz")
+    const empty18 = (await page.textContent(".settings-empty").catch(() => "")) ?? ""
+    await page.fill('[data-action="settings-search"]', "")
+    expect(tabs18 === "display,sync,storage,about" && found18 === "display" && empty18.startsWith("No match"), `${name}: 18a the Settings search filters the sections`, `tabs ${tabs18}, "scale" shows ${found18}, "zzzz" shows "${empty18}"`)
+    // The value of a line of Settings, after "..." (it loads) goes away.
+    const lineValue = async (line) => {
+      const selector = `[data-line="${line}"] .settings-value`
+      await page.waitForFunction((s) => (document.querySelector(s)?.textContent ?? "...") !== "...", selector, { timeout: 5000 }).catch(() => undefined)
+      return page.textContent(selector)
+    }
+    await page.click('.settings-tab[data-section="storage"]')
+    const kept18 = await lineValue("storage-kept")
+    await page.click('.settings-tab[data-section="about"]')
+    const version18 = await lineValue("about-version")
+    const build18 = await lineValue("about-build")
+    expect(Boolean(kept18) && kept18 !== "..." && version18 === "0.1.0" && /^[0-9a-f]{16}$/.test(build18 ?? ""), `${name}: 18b Storage and About show their facts`, `kept "${kept18}", version ${version18}, service worker build "${build18}"`)
+    await page.click('.settings-tab[data-section="display"]')
+    await page.click('[data-action="ui-scale-down"]')
+    await page.click('[data-action="ui-scale-down"]')
+    const label80 = await page.textContent('[data-line="ui-scale"]')
+    await shot(page, "8-settings-80")
+    await page.click('[data-action="close-settings"]')
+    await page.reload()
+    await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
+    await page.waitForSelector(fileRow)
+    const small18 = await size18()
+    await page.click('.list-bar [data-action="settings"]')
+    await page.waitForSelector(".settings-dialog[open]")
+    for (let i = 0; i < 7; i++) await page.click('[data-action="ui-scale-up"]')
+    const label150 = await page.textContent('[data-line="ui-scale"]')
+    await shot(page, "9-settings-150")
+    await page.click('[data-action="close-settings"]')
+    const big18 = await size18()
+    const ratio = (a, b) => (b > 0 ? a / b : 0)
+    const r80 = ratio(small18.button, base18.button)
+    const r150 = ratio(big18.button, base18.button)
+    const rows80 = ratio(small18.row, base18.row)
+    const rows150 = ratio(big18.row, base18.row)
+    expect(label80 === "80%" && label150 === "150%" && r80 > 0.72 && r80 < 0.88 && r150 > 1.35 && r150 < 1.65 && rows80 < 0.9 && rows150 > 1.3, `${name}: 18c the UI scale 80% and 150% sizes the toolbar and the list, and stays after a reload`, `button x${r80.toFixed(2)} and x${r150.toFixed(2)}, row x${rows80.toFixed(2)} and x${rows150.toFixed(2)}`)
+    await page.click('.list-bar [data-action="settings"]')
+    await page.click('[data-action="ui-scale-reset"]')
+    await page.click('[data-action="close-settings"]')
+    const back18 = ratio(await heightOf(page, '[data-action="new-group"]'), base18.button)
+    expect(Math.abs(back18 - 1) < 0.02, `${name}: 18d the UI scale goes back to 100%`, `button x${back18.toFixed(2)}`)
+
+    // 19. The file list: icons, the first-page picture, the date, color
+    // tags and their filter, the name search, and 3 levels of groups.
+    await page.setViewportSize(name === "webkit" ? { width: 768, height: 1024 } : { width: 1180, height: 820 })
+    const icons19 = (await page.locator('.row.group[data-name="Work"] .row-icon svg').count()) === 1
+    const thumb19 = await page
+      .waitForSelector(`${fileRow} .thumb[data-thumb="1"] img`, { timeout: 15_000 })
+      .then(() => true)
+      .catch(() => false)
+    const date19 = (await page.textContent(`${fileRow} .row-date`)) ?? ""
+    expect(icons19 && thumb19 && /^Today \d\d:\d\d$/.test(date19), `${name}: 19a a group icon, the first-page picture and the date show`, `icon ${icons19}, picture ${thumb19}, date "${date19}"`)
+    await rowMenu(page, fileRow, "Color tags")
+    await page.click('.menu [data-item="tag-red"]')
+    await page.click('.menu [data-item="tag-blue"]')
+    await page.keyboard.press("Escape")
+    await page.click(".list-title")
+    await rowMenu(page, '.row.group[data-name="Work"]', "Color tags")
+    await page.click('.menu [data-item="tag-green"]')
+    await page.click(".list-title")
+    const tags19 = await page.$$eval(`${fileRow} .tag-dot`, (nodes) => nodes.map((n) => n.dataset.tag).join(","))
+    await page.click('.tag-filter-dot[data-tag="red"]')
+    const red19 = await page.$$eval(".row.found", (nodes) => nodes.map((n) => `${n.dataset.name} in ${n.querySelector(".row-path")?.textContent}`).join("; "))
+    await page.click('.tag-filter-dot[data-tag="green"]')
+    const green19 = await page.$$eval(".row.found", (nodes) => nodes.map((n) => `${n.dataset.name} in ${n.querySelector(".row-path")?.textContent}`).join("; "))
+    await page.click('.tag-filter-dot[data-tag="green"]')
+    const tree19 = await page.locator(".row.found").count()
+    expect(tags19 === "red,blue" && red19 === "sample-4-pages in Work" && green19 === "Work in Top level" && tree19 === 0, `${name}: 19b color tags show as dots and filter the list`, `dots ${tags19}, red: ${red19}, green: ${green19}`)
+    await page.fill(".list-search", "SÁMPLE 4")
+    const search19 = await page.$$eval(".row.found", (nodes) => nodes.map((n) => `${n.dataset.name} in ${n.querySelector(".row-path")?.textContent}`).join("; "))
+    await page.click('.tag-filter-dot[data-tag="blue"]')
+    const both19 = await page.locator(".row.found").count()
+    await page.click('.tag-filter-dot[data-tag="yellow"]')
+    const none19 = (await page.textContent(".rows .empty").catch(() => "")) ?? ""
+    await page.click('.tag-filter-dot[data-tag="yellow"]')
+    await page.fill(".list-search", "")
+    expect(search19 === "sample-4-pages in Work" && both19 === 1 && none19 === "Nothing matches.", `${name}: 19c the name search ignores case and accents, shows the group path, and combines with the color filter`, `"SÁMPLE 4": ${search19}, with blue ${both19}, with yellow "${none19}"`)
+    await rowMenu(page, '.row.group[data-name="Work"]', "New subgroup")
+    await answerAsk(page, "Level 1")
+    await rowMenu(page, '.row.group[data-name="Level 1"]', "New subgroup")
+    await answerAsk(page, "Level 2")
+    await rowMenu(page, '.row.group[data-name="Level 2"]', "New subgroup")
+    await answerAsk(page, "Level 3")
+    await page.waitForSelector('.row.group[data-name="Level 3"]')
+    const indent19 = await page.evaluate(() => {
+      const left = (n) => document.querySelector(`.row.group[data-name="${n}"] .row-icon`).getBoundingClientRect().left
+      return [left("Level 1") - left("Work"), left("Level 3") - left("Work")].map(Math.round)
+    })
+    expect((await depthOf(page, '.row.group[data-name="Level 3"]')) === "3" && indent19[0] >= 18 && indent19[0] <= 26 && indent19[1] >= 54, `${name}: 19d nested groups step right per level`, `level 1 +${indent19[0]} px, level 3 +${indent19[1]} px`)
+    await shot(page, "10-file-list")
+
+    // 20. Drag to move: a long press and touch Pointer Events in WebKit (the
+    // iPad), the mouse in Chromium (the Mac).
+    const dragRow = (from, to) => (name === "webkit" ? touchDragRow(page, from, to) : mouseDragRow(page, from, to))
+    const how = name === "webkit" ? "long press and touch" : "mouse"
+    if (name === "webkit") {
+      // A finger that moves at once scrolls and never starts a drag.
+      await touchDragRow(page, fileRow, '.row.group[data-name="Level 3"]', 0)
+      expect((await parentOf(page, fileRow)) === "Work", `${name}: 20a a finger swipe with no long press moves nothing`, `in ${await parentOf(page, fileRow)}`)
+    }
+    await dragRow(fileRow, '.row.group[data-name="Level 3"]')
+    await page.waitForFunction((s) => document.querySelector(s)?.style.getPropertyValue("--depth") === "4", fileRow, { timeout: 3000 }).catch(() => undefined)
+    expect((await parentOf(page, fileRow)) === "Level 3", `${name}: 20b a drag (${how}) moves the PDF into a group`, `in ${await parentOf(page, fileRow)}`)
+    await dragRow('.row.group[data-name="Level 1"]', '.row.group[data-name="Level 3"]')
+    expect((await parentOf(page, '.row.group[data-name="Level 1"]')) === "Work" && (await depthOf(page, '.row.group[data-name="Level 3"]')) === "3", `${name}: 20c a group into its own subgroup is refused`, `Level 1 in ${await parentOf(page, '.row.group[data-name="Level 1"]')}`)
+    await dragRow('.row.group[data-name="Level 2"]', ".top-target")
+    await page.waitForFunction(() => document.querySelector('.row.group[data-name="Level 2"]')?.style.getPropertyValue("--depth") === "0", null, { timeout: 3000 }).catch(() => undefined)
+    expect((await parentOf(page, '.row.group[data-name="Level 2"]')) === "", `${name}: 20d a group dropped on Top level leaves all groups`, `Level 2 depth ${await depthOf(page, '.row.group[data-name="Level 2"]')}`)
+    await dragRow(fileRow, ".top-target")
+    await page.waitForFunction((s) => document.querySelector(s)?.style.getPropertyValue("--depth") === "0", fileRow, { timeout: 3000 }).catch(() => undefined)
+    expect((await parentOf(page, fileRow)) === "", `${name}: 20e a PDF dropped on Top level leaves all groups`, `depth ${await depthOf(page, fileRow)}`)
+    // WHY the wait: the list eats the click that comes right after a drop.
+    await page.waitForTimeout(500)
+    await page.click(`${fileRow} .row-main`)
+    await waitRendered(page)
+    const ink20 = await strokeCount(page)
+    expect(ink20 > 0, `${name}: 20f the moved PDF opens with its ink`, `strokes ${ink20}`)
+    await page.click('[data-action="back"]')
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
-    report("FAIL", `${name}: the steps could not finish`, error instanceof Error ? error.message.split("\n")[0] : String(error))
+    // The first lines of a Playwright error name the call and its selector.
+    report("FAIL", `${name}: the steps could not finish`, error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error))
   } finally {
     await browser.close()
   }

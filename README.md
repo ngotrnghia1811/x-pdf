@@ -34,24 +34,43 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 ### Use the editor
 
 - File list:
+  - Groups come first, then PDFs, each A to Z by name. Trash is at the bottom.
+  - Each level of nested groups moves the rows right by one step, with a thin guide line.
+  - A PDF row shows a small picture of page 1, the page count and the date of the last change.
+    - Each device makes its own pictures, one at a time, visible rows first. They do not sync.
+    - The date is the time of the last ink change, or the time when the PDF came in. Each device writes it at most once a minute per PDF.
   - New group makes a group at the top level.
-  - The menu of a group has New subgroup, Rename and Delete. Delete moves the contents of the group to its parent.
-  - The menu of a PDF has Rename, Move to group and Delete. You can also drag a PDF onto a group.
+  - The menu of a group has New subgroup, Rename, Color tags and Delete. Delete moves the contents of the group to its parent.
+  - The menu of a PDF has Rename, Move to group, Color tags and Delete.
+  - Color tags: 7 colors like Finder. A PDF or a group can have more than one. The tags sync to all devices.
+    - The Mac app does not copy them to the Finder tags.
+  - Search: type in the search box to find PDFs by name. Case and accents do not count. Each match shows its group path.
+  - Tap a color dot under the search box to show only the items with that color. Tap it again to show all. Search and color work together.
+  - Drag to move: on an iPad, press and hold a row, then drag it onto a group. On a Mac, drag with the mouse.
+    - Drop on "Top level" at the top of the list to take the item out of all groups.
+    - A group cannot move into itself or into its own subgroup.
   - Delete moves a PDF to Trash. Trash has Restore and Empty Trash.
   - New PDFs go to the selected group. On a Mac you can also drag a PDF onto the window.
 - PDF view:
   - The stylus draws on the iPads. One finger scrolls. Two fingers pinch to zoom. Touches do nothing while the pen is down.
   - The page takes a contact as the stylus when Safari reports a pen, when the Touch has touchType `stylus`, or when the contact is 1 px or smaller. WHY: Safari can report the stylus as a finger, for example after a color tap.
   - On a Mac, a mouse or trackpad drag draws with the pen tool. Pinch or Ctrl+wheel zooms.
+  - The size slider sets the size of the current tool. Each tool keeps its own size on this device.
+    - Pen 0.5 to 8, highlighter 4 to 30, eraser 4 to 40 screen px. The dot beside the slider shows the size.
+    - Old strokes keep their width.
   - The eraser has two modes: whole stroke and part of a stroke.
   - Undo and redo act only on the strokes of this device. Use the buttons, Cmd+Z and Cmd+Shift+Z, a two-finger double tap (undo) or a two-finger triple tap (redo).
   - Undo after a double tap comes about 0.45 s later, because the page waits for a third tap.
+  - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools, the colors, the slider, Undo and Redo hide.
+    - Lock holds for all PDFs on this device and stays after a restart. It does not sync. Strokes from other devices still show.
+  - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
+    - The pen still draws with the last tool while the toolbar is hidden.
 
 ### What works offline
 
 - A service worker keeps the files of the page. The page opens with no server after one visit.
 - IndexedDB keeps the PDFs, the file list and the ink. You can open and edit every PDF with no server.
-- The page asks Safari to keep the data for good. The line at the bottom of the file list shows the result and the used and free storage.
+- The page asks Safari to keep the data for good. Settings, Storage shows the result and the used and free storage.
 
 ### How sync works
 
@@ -133,10 +152,15 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 
 ### Settings
 
-- Click the cog button in the file list or in the PDF view. Close with Close or Esc.
+- Click the cog button in the file list or in the PDF view. Close with Close or Esc. The iPads use the same window.
+- Type in the search box to find a section or a line. "No match" shows when nothing fits.
+- Display: the UI scale from 80% to 150%, in steps of 10%. It scales the toolbar, the list and the dialogs, not the PDF zoom.
 - Folder (Macs only): the path, "Change...", "Show in Finder", and the state of the link or its error.
 - Sync: the state (`Synced`, `Syncing` or `Offline`) and the hub address. On the Macs also the hub switch, the hub state and the address of the hub on another Mac.
-- Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`.
+  - On the Mac that runs the hub, "Address for the iPads" shows the address to open on an iPad.
+- Storage: the "kept" state of the storage, and the used and free space.
+- About: the app version, the git commit of the build and the build id of the service worker.
+- Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`. The page keeps the UI scale in the local storage of the page.
 
 ## The pen test
 
@@ -220,16 +244,18 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The sync tests start the real hub in the test process and connect two Yjs clients over WebSocket.
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
+  - Unit 1.4 steps: the size slider, a touch after a slider tap, Lock, hide the toolbar, Settings search and UI scale, the file list (icons, picture, date, color tags, search, 3 levels) and drag to move.
+    - WebKit runs the file list at 768 px width with a long press drag. Chromium runs it at 1180 px with the mouse.
   - The screenshots go to `check-logs/`. Git ignores the folder.
   - The hub data goes to a temp folder. The check deletes it at the end.
 - `pnpm check:sync` builds the editor, starts the real hub on test ports 17058 and 17057, and opens two devices A and B in WebKit and Chromium. It prints `PASS` at the end when no step failed.
-  - The steps: a new PDF from A on B, the live stroke on B before pen up (with its delay), the saved stroke, a stroke from B on A, offline strokes on both sides, undo per device, a hub restart, and Empty Trash.
+  - The steps: a new PDF from A on B, the live stroke on B before pen up (with its delay), the saved stroke, a stroke from B on A, offline strokes on both sides, undo per device, a hub restart, Empty Trash, color tags from A on B, and a stroke from A on B while B has Lock on.
   - The check cuts only the WebSocket of B for the offline step.
   - The screenshots go to `check-logs/sync-*.png`.
 - `pnpm check:desktop` builds the editor and the Mac app, and starts two apps with Playwright Electron. It prints `PASS` at the end when no step failed.
   - App A runs the hub on test ports 17078 and 17077. App B is a second Mac with the hub off.
   - Each app has its own temp app data, PDF folder and test Trash (`X_PDF_TEST_TRASH_DIR`). The check never touches your folders or your Trash.
-  - The steps: Settings, Finder add, Add PDF, groups as folders, rename and move both ways, delete and Restore, Trash, the second Mac, the iPad path, changes while closed, a name clash, a missing folder, other files, Show in Finder, and `install-macs --host this --dest <temp>`.
+  - The steps: Settings, Finder add, Add PDF, groups as folders, rename and move both ways, delete and Restore, Trash, the second Mac, the iPad path, changes while closed, a name clash, a missing folder, other files, Show in Finder, drag to move on disk, the Settings sections, and `install-macs --host this --dest <temp>`.
   - The install step builds the last commit. Commit first.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
@@ -246,12 +272,19 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-pen-test.mjs`: the browser check of the pen test.
 - `packages/editor/src/main.ts`: the editor page. It starts storage and switches between the file list and the PDF view.
 - `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, Trash) and the name rules. Pure code.
+  - `tags.ts`: the 7 color tags. `change-stamp.ts`: writes the date of the last change at most once a minute.
+- `packages/editor/src/app/`: the per-device preferences and small shared parts.
+  - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
+  - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
 - `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
 - `packages/editor/src/input/two-finger-taps.ts`: the tap rules for undo and redo. Pure code.
 - `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
-- `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases and the input of the PDF view.
+- `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases, the toolbar, the size slider and the input of the PDF view.
 - `packages/editor/src/list/`: the file list screen.
-- `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256) and for the Yjs documents.
+  - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts.
+  - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
+  - `list-drag.ts`: drag to move. `thumbs.ts`: the first-page pictures, one at a time.
+- `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
 - `packages/editor/src/sync/`: the link to the hub.
   - `room-link.ts`: one Yjs document over one WebSocket room, with reconnect.
   - `hub-sync.ts`: the library link, the full copy of every PDF and its ink, and the local cleanup.
@@ -271,7 +304,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `folder-manifest.ts`, `folder-types.ts`: what the link last saw, and the types. Pure code.
   - `folder-link.ts`: runs the plan in rounds, changes the library, and asks the Mac app for the disk changes.
 - `packages/editor/src/host/host-api.ts`: the API of the Mac app for the page. A browser has none.
-- `packages/editor/src/settings/`: the Settings window and its sections.
+- `packages/editor/src/settings/`: the Settings window and its sections. `settings-filter.ts` is the search rule. Pure code.
 - `packages/editor/src/list/ask-dialog.ts`: the name and yes dialogs of the page.
 - `packages/hub/src/hub-server.ts`: starts the HTTPS and the plain HTTP server of the hub. `server.ts` and the Mac app use it.
 - `packages/desktop/src/main/`: the main process of the Mac app.

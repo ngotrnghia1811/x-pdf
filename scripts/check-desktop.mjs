@@ -303,6 +303,20 @@ async function settingsText(page, section, line) {
 
 const shot = (page, label) => page.screenshot({ path: path.join(LOG_DIR, `desktop-${label}.png`) })
 
+// A drag in the file list with the real mouse, like on the Mac (unit 1.4).
+async function mouseDragRow(page, fromSelector, toSelector) {
+  const from = await page.locator(fromSelector).boundingBox()
+  const x = from.x + Math.min(from.width / 2, 160)
+  const y = from.y + from.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 10, y + 10, { steps: 3 })
+  const to = await page.locator(toSelector).boundingBox()
+  await page.mouse.move(to.x + Math.min(to.width / 2, 160), to.y + to.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await sleep(500)
+}
+
 function certSpkiHash() {
   const der = new X509Certificate(readFileSync(path.join(TLS_DIR, "cert.pem"))).publicKey.export({ type: "spki", format: "der" })
   return createHash("sha256").update(der).digest("base64")
@@ -528,10 +542,46 @@ async function main() {
   const shown = await until(() => A.app.evaluate(() => globalThis.xPdfShown ?? []).then((list) => (list.length > 0 ? list : false)), 5000)
   expect(Array.isArray(shown) && shown.at(-1) === path.join(A.folder, "Work", "New while closed.pdf"), "14 Show in Finder gets the path of the PDF file", JSON.stringify(shown))
 
+  // 17. Unit 1.4: a drag to move with the mouse moves the file and the folder
+  // on the disk, and nothing gets lost.
+  await library(a2)
+  const file17 = path.join(A.folder, "Work", "2026", "New while closed.pdf")
+  const sha17 = sha256(path.join(A.folder, "Work", "New while closed.pdf"))
+  await mouseDragRow(a2, '.row.file[data-name="New while closed"]', '.row.group[data-name="2026"]')
+  const moved17 = await until(() => existsSync(file17) && sha256(file17) === sha17 && !existsSync(path.join(A.folder, "Work", "New while closed.pdf")))
+  await library(a2)
+  await mouseDragRow(a2, '.row.group[data-name="2026"]', ".top-target")
+  const top17 = path.join(A.folder, "2026", "New while closed.pdf")
+  const group17 = await until(() => existsSync(top17) && sha256(top17) === sha17 && !existsSync(path.join(A.folder, "Work", "2026")))
+  const list17 = await until(() => hasEntries(a2, ["2026/", "2026/New while closed"]))
+  expect(moved17 && group17 && Boolean(list17), "17 a mouse drag moves a PDF into a group and a group to the top level, and the files move on the disk", JSON.stringify(pdfTree(A.folder)))
+
+  // 18. Unit 1.4: Settings shows Display, Folder, Sync, Storage and About.
+  await openSettings(a2)
+  const tabs18 = await a2.$$eval(".settings-tab", (nodes) => nodes.map((n) => n.dataset.section).join(","))
+  const loaded = async (section, line) => {
+    const text = await until(async () => {
+      const value = await settingsText(a2, section, line)
+      return value && value !== "..." ? value : false
+    }, 5000)
+    return text || ""
+  }
+  const ipad18 = await loaded("sync", "ipad-address")
+  const kept18 = await loaded("storage", "storage-kept")
+  const version18 = await loaded("about", "about-version")
+  const build18 = await loaded("about", "about-build")
+  await shot(a2, "A-settings-about")
+  await closeSettings(a2)
+  expect(
+    tabs18 === "display,folder,sync,storage,about" && new RegExp(`^https://.+\\.local:${HTTPS_PORT}$`).test(ipad18) && kept18 !== "" && version18 === "0.1.0" && build18.startsWith("None."),
+    "18 Settings shows Folder, the iPad address in Sync, Storage and About",
+    `tabs ${tabs18}, iPad address "${ipad18}", kept "${kept18}", version ${version18}, build "${build18}"`,
+  )
+
   // 16. The folder tree of A, and the problems of the pages.
   const listing = tree(A.folder, true)
   writeFileSync(path.join(LOG_DIR, "desktop-A-folder-tree.txt"), `${listing.join("\n")}\n`)
-  report("PASS", "16 screenshots and the folder tree", `${path.join(LOG_DIR, "desktop-A-file-list.png")}, desktop-A-settings.png, desktop-B-file-list.png, desktop-A-folder-tree.txt`)
+  report("PASS", "16 screenshots and the folder tree", `${path.join(LOG_DIR, "desktop-A-file-list.png")}, desktop-A-settings.png, desktop-A-settings-about.png, desktop-B-file-list.png, desktop-A-folder-tree.txt`)
   const problems = [...A.problems, ...B.problems]
   expect(problems.length === 0, "no page error, console error or console warning in A and B", problems.join(" | "))
   await stopMac(B)

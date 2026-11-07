@@ -412,6 +412,27 @@ async function checkBrowser(name, launcher, launchOptions) {
     )
     await shot(b, "B-after-empty-trash")
 
+    // 9. Unit 1.4: a color tag set on A shows on B (Q-A 8.4 line 1).
+    await rowMenu(a, fileRow, "Color tags")
+    await a.click('.menu [data-item="tag-red"]')
+    await a.click('.menu [data-item="tag-purple"]')
+    await a.click(".list-title")
+    await b.waitForSelector(`${fileRow} .tag-dot[data-tag="purple"]`, { timeout: 10_000 }).catch(() => undefined)
+    const tags9 = await b.$$eval(`${fileRow} .tag-dot`, (nodes) => nodes.map((n) => n.dataset.tag).join(","))
+    expect(tags9 === "red,purple", `${name}: 9 color tags set on A show on B`, `tags on B: ${tags9 || "none"}`)
+
+    // 10. Lock on B: the strokes of A still show on B.
+    await b.click(`${fileRow} .row-main`)
+    await waitRendered(b)
+    await b.click('[data-action="lock"]')
+    const b10 = await strokeCount(b)
+    await a.click(`${fileRow} .row-main`)
+    await waitRendered(a)
+    await stroke(a, 0.5, 9)
+    const b10b = await waitStrokes(b, b10 + 1)
+    const locked10 = await b.evaluate(() => document.querySelector(".pdf-view")?.dataset.locked)
+    expect(locked10 === "true" && b10b === b10 + 1, `${name}: 10 with Lock on B a stroke of A still shows on B`, `locked ${locked10}, strokes on B ${b10} -> ${b10b}`)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     report("FAIL", `${name}: the steps could not finish`, error instanceof Error ? error.message.split("\n")[0] : String(error))
