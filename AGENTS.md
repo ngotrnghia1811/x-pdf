@@ -18,6 +18,7 @@
 - Use pdf.js 6.5.438, perfect-freehand 1.2.3, @cantoo/pdf-lib 2.11.1, and Yjs over the hub.
 - Keep PDF files outside the Yjs document, under a SHA-256 fingerprint.
 - Draw pen and highlighter strokes with even width. The stylus sends no pressure (Q-A 5.2).
+- Put every user setting in the Settings window behind the cog button (Q-A 6.3).
 
 ## Checks
 
