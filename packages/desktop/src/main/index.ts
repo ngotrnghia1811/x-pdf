@@ -12,6 +12,7 @@ import { defaultSettings, isHubAddress, loadSettings, saveSettings } from "./des
 import { FolderAgent } from "./folder-agent"
 import { hostConfig, hubHost } from "./hub-address"
 import { HubController } from "./hub-controller"
+import { isWindowColor, loadWindowColor, saveWindowColor } from "./window-color"
 
 // The x-pdf Mac app: one window with the editor page, the hub inside the app
 // on the MacBook, and the PDF folder link (P17).
@@ -121,6 +122,14 @@ async function showInFinder(relative: string): Promise<void> {
   }
 }
 
+// The page sends the area color of its theme. The window takes it now, and
+// the next start takes it from the file (window-color.ts).
+function setWindowColor(color: string): void {
+  if (!isWindowColor(color)) throw new Error(`"${color}" is not a window color.`)
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(color)
+  saveWindowColor(paths.windowColorFile, color)
+}
+
 async function openFiles(): Promise<void> {
   const options: Electron.OpenDialogOptions = { title: "Open PDF", properties: ["openFile", "multiSelections"], filters: [{ name: "PDF", extensions: ["pdf"] }] }
   const answer = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
@@ -146,6 +155,7 @@ function registerIpc(): void {
   handle(CHANNELS.readFolderFile, (relative: string) => agent.readFile(relative))
   handle(CHANNELS.writeInkCopy, (relative: string, bytes: Uint8Array) => agent.writeInkCopy(relative, bytes))
   handle(CHANNELS.showInFinder, (relative: string) => showInFinder(relative))
+  handle(CHANNELS.setWindowColor, (color: string) => setWindowColor(color))
 }
 
 // WHY only the first window: a later window comes from a click of the user
@@ -155,7 +165,7 @@ let firstWindow = true
 function openWindow(): void {
   const inactive = paths.background || (firstWindow && paths.noFocusStart)
   firstWindow = false
-  mainWindow = createWindow(paths.preload, paths.background, inactive)
+  mainWindow = createWindow(paths.preload, paths.background, inactive, loadWindowColor(paths.windowColorFile))
   mainWindow.on("closed", () => {
     mainWindow = null
   })

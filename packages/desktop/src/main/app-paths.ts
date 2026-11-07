@@ -20,6 +20,7 @@ import { hubDataDir } from "../../../hub/src/data-dir"
 export interface AppPaths {
   userData: string
   settingsFile: string
+  windowColorFile: string
   manifestFile: string
   tlsDir: string
   hubData: string
@@ -47,6 +48,7 @@ export function appPaths(): AppPaths {
   return {
     userData,
     settingsFile: path.join(userData, "settings.json"),
+    windowColorFile: path.join(userData, "window-color.json"),
     manifestFile: path.join(userData, "folder-manifest.json"),
     tlsDir: process.env["X_PDF_TLS_DIR"] || path.join(userData, "tls"),
     hubData: hubDataDir(),

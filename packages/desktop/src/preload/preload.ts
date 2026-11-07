@@ -16,6 +16,7 @@ const xPdfHost: XPdfHost = {
   readFolderFile: (path) => ipcRenderer.invoke(CHANNELS.readFolderFile, path),
   writeInkCopy: (pdfPath, bytes) => ipcRenderer.invoke(CHANNELS.writeInkCopy, pdfPath, bytes),
   showInFinder: (path) => ipcRenderer.invoke(CHANNELS.showInFinder, path),
+  setWindowColor: (color) => ipcRenderer.invoke(CHANNELS.setWindowColor, color),
   onFolderChange: (listener) => {
     ipcRenderer.on(CHANNELS.folderChanged, () => listener())
   },

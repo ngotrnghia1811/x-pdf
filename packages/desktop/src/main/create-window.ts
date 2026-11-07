@@ -11,7 +11,9 @@ export function isAppPage(url: string): boolean {
 
 // background: the check mode (X_PDF_BACKGROUND=1). inactive: show the window
 // without the focus (the check mode, or the first window after an install).
-export function createWindow(preload: string, background: boolean, inactive: boolean): BrowserWindow {
+// color: the area color of the last theme (window-color.ts). The window shows
+// it until the page paints.
+export function createWindow(preload: string, background: boolean, inactive: boolean, color: string): BrowserWindow {
   const window = new BrowserWindow({
     width: 1200,
     height: 860,
@@ -19,6 +21,7 @@ export function createWindow(preload: string, background: boolean, inactive: boo
     minHeight: 420,
     title: "x-pdf",
     show: false,
+    backgroundColor: color,
     webPreferences: {
       preload,
       contextIsolation: true,
