@@ -1,5 +1,5 @@
 import type * as Y from "yjs"
-import type { Library } from "../library/library-model"
+import type { FileInfo, Library } from "../library/library-model"
 import { deletePdfBytes, getPdfBytes, listPdfKeys, putPdfBytes, sha256Hex } from "../storage/pdf-bytes"
 import { deleteInkDoc, inkDbName, listInkIds, openStoredDoc } from "../storage/yjs-stores"
 import { RoomLink, type LinkOptions } from "./room-link"
@@ -19,6 +19,8 @@ import { SyncStatus, syncState } from "./sync-status"
 //   and the bytes that no library entry names (Empty Trash on another device).
 //   The library holds the merged entries of this device and the hub then, so
 //   an entry that only this device knows is never lost.
+// - An entry names its own bytes and its sources: the bytes of the other PDFs
+//   whose pages it uses (unit 1.5). The device keeps and syncs both.
 
 const INK_ROOMS_AT_ONCE = 2
 const ROOM_SYNC_TIMEOUT_MS = 20_000
@@ -43,6 +45,11 @@ function readSignal(states: Map<number, Record<string, unknown>>): HubSignal | n
     if (hub && typeof hub.boot === "string" && typeof hub.files === "number" && typeof hub.ink === "object" && hub.ink !== null) return hub as HubSignal
   }
   return null
+}
+
+// The bytes that an entry names: its own PDF and its sources.
+function namedBytes(file: FileInfo): string[] {
+  return [file.sha256, ...file.sources]
 }
 
 function reason(error: unknown): string {
@@ -92,8 +99,9 @@ export class HubSync {
               this.scheduleSweep()
             }
           }
-        } else if ((event as Y.YMapEvent<unknown>).keysChanged?.has("sha256")) {
+        } else if ((event as Y.YMapEvent<unknown>).keysChanged?.has("sha256") || (event as Y.YMapEvent<unknown>).keysChanged?.has("sources")) {
           // WHY: the PDF folder of a Mac can give an entry new bytes (unit 1.3).
+          // A joined page can name the bytes of another PDF (unit 1.5).
           const fileId = event.path[0]
           if (typeof fileId === "string") {
             this.bytesQueue.add(fileId)
@@ -197,7 +205,7 @@ export class HubSync {
     }
     if (signal.files !== this.hubFiles) {
       this.hubFiles = signal.files
-      for (const file of this.library.allFiles()) if (!this.localBytes.has(file.sha256)) this.bytesQueue.add(file.id)
+      for (const file of this.library.allFiles()) if (namedBytes(file).some((sha) => !this.localBytes.has(sha))) this.bytesQueue.add(file.id)
     }
     this.pump()
   }
@@ -254,15 +262,19 @@ export class HubSync {
   private async syncBytes(fileId: string): Promise<void> {
     const file = this.library.file(fileId)
     if (!file) return
-    const url = `${this.options.filesBase ?? ""}/files/${file.sha256}`
-    const upload = this.localBytes.has(file.sha256)
+    for (const sha256 of namedBytes(file)) await this.syncOneBytes(fileId, file.name, sha256)
+  }
+
+  private async syncOneBytes(fileId: string, name: string, sha256: string): Promise<void> {
+    const url = `${this.options.filesBase ?? ""}/files/${sha256}`
+    const upload = this.localBytes.has(sha256)
     try {
       if (upload) {
         const head = await fetch(url, { method: "HEAD", cache: "no-store" })
         if (head.ok) return
         if (head.status !== 404) throw new Error(`the hub answered ${head.status}`)
-        const bytes = await getPdfBytes(file.sha256)
-        if (!bytes) return void this.localBytes.delete(file.sha256)
+        const bytes = await getPdfBytes(sha256)
+        if (!bytes) return void this.localBytes.delete(sha256)
         const put = await fetch(url, { method: "PUT", body: bytes as Uint8Array<ArrayBuffer>, headers: { "content-type": "application/pdf" } })
         if (!put.ok) throw new Error((await put.text()).trim() || `the hub answered ${put.status}`)
       } else {
@@ -272,19 +284,19 @@ export class HubSync {
         if (res.status === 404) return
         if (!res.ok) throw new Error(`the hub answered ${res.status}`)
         const bytes = new Uint8Array(await res.arrayBuffer())
-        if ((await sha256Hex(bytes)) !== file.sha256) throw new Error("the bytes that arrived are damaged")
+        if ((await sha256Hex(bytes)) !== sha256) throw new Error("the bytes that arrived are damaged")
         if (!this.library.file(fileId)) return
-        await putPdfBytes(file.sha256, bytes)
-        this.localBytes.add(file.sha256)
+        await putPdfBytes(sha256, bytes)
+        this.localBytes.add(sha256)
         this.events.bytesChanged()
       }
-      this.reported.delete(file.sha256)
+      this.reported.delete(sha256)
     } catch (error) {
       // WHY no message offline: the next sync tries again.
-      if (!this.libraryLink.connected || this.reported.has(file.sha256)) return
-      this.reported.add(file.sha256)
+      if (!this.libraryLink.connected || this.reported.has(sha256)) return
+      this.reported.add(sha256)
       const what = upload ? "upload" : "download"
-      this.events.message(`Could not ${what} "${file.name}": ${reason(error)}. x-pdf tries again at the next sync.`)
+      this.events.message(`Could not ${what} "${name}": ${reason(error)}. x-pdf tries again at the next sync.`)
     }
   }
 
@@ -301,7 +313,7 @@ export class HubSync {
     if (!this.libraryLink.synced) return
     const files = this.library.allFiles()
     const ids = new Set(files.map((file) => file.id))
-    const named = new Set(files.map((file) => file.sha256))
+    const named = new Set(files.flatMap(namedBytes))
     for (const sha256 of await listPdfKeys()) {
       if (named.has(sha256) || this.adding.has(sha256)) continue
       await deletePdfBytes(sha256)

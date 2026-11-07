@@ -2,8 +2,11 @@ import { HIGHLIGHTER_ALPHA } from "../app/presets"
 import type { FlatPoints } from "../ink/point-codec"
 import { strokeOutline } from "../ink/stroke-outline"
 import { strokePoints, type StrokeItem } from "../ink/stroke-model"
+import type { Matrix } from "../pages/rotation"
 
 // Draws strokes on a canvas.
+
+const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 
 // The curve code is the one in the README of perfect-freehand.
 export function outlinePath(outline: number[][]): Path2D {
@@ -36,12 +39,16 @@ function strokePath(stroke: StrokeItem): Path2D {
 // Draws all the strokes of a page. The canvas has `pixelsPerUnit` device
 // pixels for each page unit. Highlighter strokes go below pen strokes, so
 // they never cover the pen.
-export function paintStrokes(canvas: HTMLCanvasElement, strokes: StrokeItem[], pixelsPerUnit: number): void {
+//
+// WHY the matrix: the strokes sit in the coordinates of the unrotated page
+// (Q-A 10.2). The matrix of pages/rotation.ts turns them to the page as shown.
+export function paintStrokes(canvas: HTMLCanvasElement, strokes: StrokeItem[], pixelsPerUnit: number, matrix: Matrix = IDENTITY): void {
   const ctx = canvas.getContext("2d")
   if (!ctx) return
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, canvas.width, canvas.height)
-  ctx.setTransform(pixelsPerUnit, 0, 0, pixelsPerUnit, 0, 0)
+  const [a, b, c, d, e, f] = matrix
+  ctx.setTransform(a * pixelsPerUnit, b * pixelsPerUnit, c * pixelsPerUnit, d * pixelsPerUnit, e * pixelsPerUnit, f * pixelsPerUnit)
   ctx.globalAlpha = HIGHLIGHTER_ALPHA
   for (const stroke of strokes) {
     if (stroke.tool !== "highlighter") continue

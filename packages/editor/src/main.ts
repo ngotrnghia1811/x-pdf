@@ -8,6 +8,7 @@ import { ChangeStamp } from "./library/change-stamp"
 import { Library } from "./library/library-model"
 import { pdfBaseName } from "./library/names"
 import { FileList, settingsButton } from "./list/file-list"
+import { PageList } from "./pages/page-list"
 import { SettingsDialog } from "./settings/settings-dialog"
 import { settingsSections } from "./settings/settings-sections"
 import { deletePdfBytes, getPdfBytes, hasPdfBytes, putPdfBytes, sha256Hex } from "./storage/pdf-bytes"
@@ -18,6 +19,7 @@ import { HubSync } from "./sync/hub-sync"
 import { LiveShare } from "./sync/live-share"
 import { syncServerUrl } from "./sync/room-link"
 import { countPages, openPdf, type OpenPdf } from "./viewer/pdf-document"
+import { PdfPool } from "./viewer/pdf-pool"
 import { PdfView } from "./viewer/pdf-view"
 
 // The start of the editor page. Two screens: the file list and the PDF view.
@@ -49,6 +51,7 @@ interface OpenView {
   ink: InkDoc
   store: StoredDoc
   pdf: OpenPdf
+  pool: PdfPool
   share: LiveShare
   stopStatus: () => void
 }
@@ -92,6 +95,7 @@ async function boot(): Promise<void> {
       bytesChanged: () => {
         list.render()
         folder?.request()
+        current?.view.bytesArrived()
         const file = pendingOpen ? library.file(pendingOpen) : null
         if (file && hub.hasBytes(file.sha256) && !current) {
           pendingOpen = null
@@ -247,6 +251,7 @@ async function boot(): Promise<void> {
     open.stopStatus()
     open.view.destroy()
     open.view.element.remove()
+    open.pool.destroy()
     open.ink.destroy()
     await hub.unlinkOpenFile()
     await open.store.close()
@@ -287,6 +292,13 @@ async function boot(): Promise<void> {
       return
     }
     const ink = new InkDoc(store.doc, pdf.pageCount)
+    const pageList = new PageList(ink, pdf.sizes)
+    const pool = new PdfPool(file.sha256, pdf, getPdfBytes)
+    // WHY: the file entry names the PDFs of joined pages, so every device
+    // keeps their bytes (Q-A 10.2). This also repairs an entry that lacks them.
+    const keepSources = (): void => library.addSources(fileId, pageList.sources())
+    keepSources()
+    const stopSources = pageList.onChange(keepSources)
     const status = hub.status.element()
     const barEnd = document.createElement("span")
     barEnd.className = "bar-end"
@@ -294,8 +306,9 @@ async function boot(): Promise<void> {
     const view = new PdfView({
       fileId,
       title: file.name,
-      pdf,
       ink,
+      pageList,
+      pool,
       device,
       tools: loadToolPrefs(),
       viewState: loadViewState(),
@@ -312,7 +325,7 @@ async function boot(): Promise<void> {
     const link = hub.linkOpenFile(fileId, store.doc)
     const share = new LiveShare(link.awareness, view.liveStroke, ink, () => view.repaintLive())
     view.setRemoteLive(share)
-    current = { fileId, view, ink, store, pdf, share, stopStatus: status.stop }
+    current = { fileId, view, ink, store, pdf, pool, share, stopStatus: () => (status.stop(), stopSources()) }
   }
 
   async function route(): Promise<void> {

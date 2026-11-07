@@ -5,13 +5,21 @@ import { cleanTags, type TagColor } from "./tags"
 // The library: the PDFs and the groups, in one Yjs document.
 //
 // - Map "files": file id to a Y.Map with name, sha256, groupId, size,
-//   pageCount, addedAt, trashedAt, and from unit 1.4 changedAt and tags.
+//   pageCount, addedAt, trashedAt, and from unit 1.4 changedAt and tags, and
+//   from unit 1.5 sources.
 // - Map "groups": group id to a Y.Map with name, parentId and tags.
 //
 // WHY tags as a plain array value: a nested Y.Array under the key "tags"
 // that two devices make at the same time loses the tags of one device. A
 // plain value is one write. Two devices that change the tags of the same item
 // at the same time keep one side, which is accepted (Q-A 8.4).
+//
+// WHY "sources": a plain array of SHA-256 strings. They name the bytes of
+// other PDFs whose pages this PDF uses (joined pages, unit 1.5). The hub and
+// every device keep the bytes of a source while any entry names it, also
+// after the PDF that owned them goes to the Trash and the Trash is emptied.
+// The array is written whole, for the same reason as the tags. The page list
+// holds the truth, and the page view writes any missing source again.
 //
 // WHY random ids and one Y.Map per entry: one device makes each entry, so two
 // devices never make the same nested map at the same time. Two devices can
@@ -36,6 +44,8 @@ export interface FileInfo {
   // The time of the last ink change, null when the PDF has no ink change.
   changedAt: number | null
   tags: TagColor[]
+  // The SHA-256 of the other PDFs whose pages this PDF uses.
+  sources: string[]
 }
 
 export interface GroupInfo {
@@ -88,6 +98,11 @@ function idOrNull(entry: Entry, key: string): string | null {
 function num(entry: Entry, key: string): number {
   const value = entry.get(key)
   return typeof value === "number" ? value : 0
+}
+
+// The sources of an entry. Anything else than a list of SHA-256 strings is dropped.
+function cleanSources(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) : []
 }
 
 export function randomEntryId(): string {
@@ -155,6 +170,7 @@ export class Library {
       trashedAt: typeof trashedAt === "number" ? trashedAt : null,
       changedAt: typeof changedAt === "number" ? changedAt : null,
       tags: cleanTags(entry.get("tags")),
+      sources: cleanSources(entry.get("sources")),
     }
   }
 
@@ -417,6 +433,17 @@ export class Library {
     entry.set("changedAt", time)
   }
 
+  // Adds the SHA-256 of PDFs whose pages this PDF uses. Writes only when a
+  // value is new.
+  addSources(id: string, sha256: readonly string[]): void {
+    const entry = this.files.get(id)
+    if (!entry) return
+    const old = cleanSources(entry.get("sources"))
+    const next = [...new Set([...old, ...sha256])].sort()
+    if (next.length === old.length) return
+    entry.set("sources", next)
+  }
+
   // ---- Changes from the PDF folder of a Mac (unit 1.3) -------------------
   //
   // WHY no refusal: a change in Finder already happened on the disk. The
@@ -484,7 +511,7 @@ export class Library {
     this.doc.transact(() => {
       for (const id of fileIds) this.files.delete(id)
     })
-    const stillUsed = new Set(this.allFiles().map((file) => file.sha256))
+    const stillUsed = new Set(this.allFiles().flatMap((file) => [file.sha256, ...file.sources]))
     const unusedSha256 = [...new Set(trashed.map((file) => file.sha256))].filter((sha) => !stillUsed.has(sha))
     return { fileIds, unusedSha256 }
   }

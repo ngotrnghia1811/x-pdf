@@ -1,6 +1,9 @@
 import * as pdfjs from "pdfjs-dist"
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist"
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
+import type { OutlineItem } from "../pages/outline-map"
+import type { Matrix } from "../pages/rotation"
+import type { TextItemLite } from "../search/page-text"
 import type { PageSize } from "./layout"
 
 // Opens a PDF with pdf.js 6.5.438 and renders its pages.
@@ -19,11 +22,35 @@ const DATA_FOLDERS = {
   verbosity: pdfjs.VerbosityLevel.ERRORS,
 }
 
+// The most outline entries that the Contents tab reads. WHY a limit: a PDF
+// can hold tens of thousands of entries, and each one needs a lookup.
+const MAX_OUTLINE_ITEMS = 3000
+
+export interface RenderOptions {
+  // The turn that the user set, on top of the rotation of the PDF page.
+  rotation?: number
+  // Renders with the same slot cancel each other. WHY: the view and the
+  // pictures of the side panel render the same page at the same time.
+  slot?: string
+}
+
 export interface OpenPdf {
   pageCount: number
   sizes: PageSize[] // page units: pdf.js at scale 1, with the page rotation
-  renderPage(index: number, canvas: HTMLCanvasElement, pixelsPerUnit: number): Promise<boolean>
+  // Draws page `index` (from 0). The canvas must have the size of the page as
+  // shown, after the turn. Returns false when a newer render cancelled this one.
+  renderPage(index: number, canvas: HTMLCanvasElement, pixelsPerUnit: number, options?: RenderOptions): Promise<boolean>
+  // The table of contents of the PDF, with PDF page numbers.
+  outline(): Promise<OutlineItem[]>
+  // The text items of page `index` (from 0), for the search.
+  textItems(index: number): Promise<TextItemLite[]>
+  // The transform of the viewport at scale 1: PDF space to the page as shown.
+  viewTransform(index: number, turn: number): Matrix | null
   destroy(): Promise<void>
+}
+
+function viewRotation(page: PDFPageProxy, turn: number): number {
+  return (((page.rotate + turn) % 360) + 360) % 360
 }
 
 export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
@@ -39,31 +66,74 @@ export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
     const viewport = page.getViewport({ scale: 1 })
     return { width: viewport.width, height: viewport.height }
   })
-  const running = new Map<number, RenderTask>()
+  const running = new Map<string, RenderTask>()
+
+  // The PDF page number of an outline destination, or null.
+  async function pageNumberOf(dest: string | unknown[] | null): Promise<number | null> {
+    try {
+      const target = typeof dest === "string" ? await doc.getDestination(dest) : dest
+      const first: unknown = Array.isArray(target) ? target[0] : null
+      if (typeof first === "number" && Number.isInteger(first)) return first + 1
+      if (typeof first === "object" && first !== null) return (await doc.getPageIndex(first as { num: number; gen: number })) + 1
+    } catch {
+      // A broken destination gives an entry with no page.
+    }
+    return null
+  }
 
   return {
     pageCount: doc.numPages,
     sizes,
-    // Returns false when a newer render of the same page cancelled this one.
-    async renderPage(index, canvas, pixelsPerUnit) {
+    async renderPage(index, canvas, pixelsPerUnit, options = {}) {
       const page = pages[index]
       if (!page) return false
-      running.get(index)?.cancel()
-      const viewport = page.getViewport({ scale: pixelsPerUnit })
-      const task = page.render({ canvas, viewport, background: "#ffffff" })
-      running.set(index, task)
+      const slot = `${options.slot ?? "view"}:${index}`
+      running.get(slot)?.cancel()
+      const viewport = page.getViewport({ scale: pixelsPerUnit, rotation: viewRotation(page, options.rotation ?? 0) })
+      const render = page.render({ canvas, viewport, background: "#ffffff" })
+      running.set(slot, render)
       try {
-        await task.promise
+        await render.promise
         return true
       } catch (error) {
         if ((error as { name?: string }).name === "RenderingCancelledException") return false
         throw error
       } finally {
-        if (running.get(index) === task) running.delete(index)
+        if (running.get(slot) === render) running.delete(slot)
       }
     },
+    async outline() {
+      const roots = await doc.getOutline()
+      if (!roots) return []
+      let budget = MAX_OUTLINE_ITEMS
+      const walk = async (list: typeof roots): Promise<OutlineItem[]> => {
+        const result: OutlineItem[] = []
+        for (const node of list) {
+          if (budget <= 0) break
+          budget -= 1
+          result.push({ title: node.title, pageNumber: await pageNumberOf(node.dest), items: await walk(node.items) })
+        }
+        return result
+      }
+      return walk(roots)
+    },
+    async textItems(index) {
+      const page = pages[index]
+      if (!page) return []
+      const content = await page.getTextContent()
+      const items: TextItemLite[] = []
+      for (const item of content.items) {
+        if ("str" in item) items.push({ str: item.str, hasEOL: item.hasEOL, transform: item.transform, width: item.width })
+      }
+      return items
+    },
+    viewTransform(index, turn) {
+      const page = pages[index]
+      if (!page) return null
+      return page.getViewport({ scale: 1, rotation: viewRotation(page, turn) }).transform as Matrix
+    },
     async destroy() {
-      for (const task of running.values()) task.cancel()
+      for (const render of running.values()) render.cancel()
       await task.destroy()
     },
   }

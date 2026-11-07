@@ -6,6 +6,10 @@ import { fileIdOfRoom } from "./room-name"
 // the ink room and the bytes of every named entry. It deletes the ink room
 // and the bytes that no entry names.
 //
+// An entry names the bytes of its PDF and the bytes of its sources (the other
+// PDFs whose pages it uses, unit 1.5). WHY: the joined pages of a PDF must
+// still open after the source PDF leaves the Trash.
+//
 // WHY the two cases:
 // - Gone: the hub saw the entry leave the library (Empty Trash). Its ink room
 //   and its bytes go at once.
@@ -14,10 +18,11 @@ import { fileIdOfRoom } from "./room-name"
 //   change arrives, so these go only when they are older than `graceMs`.
 
 export interface CleanupInput {
-  // The file id and the SHA-256 of every entry in the library now.
-  entries: ReadonlyMap<string, string>
-  // The entries that left the library, with their SHA-256.
-  gone: ReadonlyMap<string, string>
+  // The file id of every entry in the library now, with the SHA-256 of the
+  // bytes that it names: its own bytes first, then its sources.
+  entries: ReadonlyMap<string, readonly string[]>
+  // The entries that left the library, with the SHA-256 that they named.
+  gone: ReadonlyMap<string, readonly string[]>
   rooms: readonly { name: string; mtimeMs: number }[]
   files: readonly { sha256: string; mtimeMs: number }[]
   now: number
@@ -30,8 +35,8 @@ export interface CleanupPlan {
 }
 
 export function planCleanup(input: CleanupInput): CleanupPlan {
-  const named = new Set(input.entries.values())
-  const goneSha = new Set(input.gone.values())
+  const named = new Set([...input.entries.values()].flat())
+  const goneSha = new Set([...input.gone.values()].flat())
   const old = (mtimeMs: number): boolean => input.now - mtimeMs > input.graceMs
   const rooms = input.rooms
     .filter((room) => {
@@ -47,8 +52,8 @@ export function planCleanup(input: CleanupInput): CleanupPlan {
 }
 
 // The entries of the library that left it, from two lists of entries.
-export function goneEntries(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): Map<string, string> {
-  const gone = new Map<string, string>()
+export function goneEntries(before: ReadonlyMap<string, readonly string[]>, after: ReadonlyMap<string, readonly string[]>): Map<string, readonly string[]> {
+  const gone = new Map<string, readonly string[]>()
   for (const [id, sha256] of before) if (!after.has(id)) gone.set(id, sha256)
   return gone
 }

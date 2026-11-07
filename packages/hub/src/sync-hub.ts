@@ -104,14 +104,18 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-// The file id and the SHA-256 of each entry of a library document.
+// The file id of each entry of a library document, with the SHA-256 that the
+// entry names: its own bytes first, then its sources.
 // The shape is the one of packages/editor/src/library/library-model.ts.
-export function libraryEntries(doc: Y.Doc): Map<string, string> {
-  const entries = new Map<string, string>()
+export function libraryEntries(doc: Y.Doc): Map<string, string[]> {
+  const entries = new Map<string, string[]>()
   doc.getMap<unknown>("files").forEach((value, id) => {
     if (!(value instanceof Y.Map)) return
     const sha256 = value.get("sha256")
-    entries.set(id, typeof sha256 === "string" ? sha256 : "")
+    const sources: unknown = value.get("sources")
+    const named = [typeof sha256 === "string" ? sha256 : ""]
+    if (Array.isArray(sources)) for (const source of sources) if (typeof source === "string") named.push(source)
+    entries.set(id, named)
   })
   return entries
 }
@@ -340,7 +344,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   }
 
   // The cleanup (cleanup.ts). One run at a time.
-  let known = new Map<string, string>()
+  let known = new Map<string, string[]>()
   let cleanupTimer: ReturnType<typeof setTimeout> | null = null
   let cleanupRun: Promise<void> = Promise.resolve()
 

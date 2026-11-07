@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { RemoteLiveStrokes, liveMessage, readLiveMessage } from "../src/sync/live-message"
 import { syncState } from "../src/sync/sync-status"
 
-const stroke = { id: "s1", page: 2, tool: "pen" as const, color: "#1f4fbf", width: 2 }
+const stroke = { id: "s1", page: "page-2", tool: "pen" as const, color: "#1f4fbf", width: 2 }
 
 describe("live message", () => {
   it("rounds the points to 0.01 page units", () => {
@@ -10,12 +10,22 @@ describe("live message", () => {
   })
 
   it("reads only a valid live field", () => {
-    expect(readLiveMessage({ live: liveMessage(stroke, 0, [1, 2]) })).toMatchObject({ id: "s1", page: 2 })
+    expect(readLiveMessage({ live: liveMessage(stroke, 0, [1, 2]) })).toMatchObject({ id: "s1", page: "page-2" })
     expect(readLiveMessage({})).toBeNull()
     expect(readLiveMessage({ live: null })).toBeNull()
     expect(readLiveMessage({ live: { ...liveMessage(stroke, 0, [1, 2]), tool: "laser" } })).toBeNull()
     expect(readLiveMessage({ live: { ...liveMessage(stroke, 0, [1]) } })).toBeNull()
     expect(readLiveMessage({ live: { ...liveMessage(stroke, 0, [1, 2]), page: 0 } })).toBeNull()
+    expect(readLiveMessage({ live: { ...liveMessage(stroke, 0, [1, 2]), page: "../x" } })).toBeNull()
+  })
+
+  it("names the page by its key, also for an added page", () => {
+    const added = { ...stroke, page: "page-qwertyuiopas" }
+    expect(readLiveMessage({ live: liveMessage(added, 0, [1, 2]) })?.page).toBe("page-qwertyuiopas")
+  })
+
+  it("reads the page number of x-pdf before unit 1.5", () => {
+    expect(readLiveMessage({ live: { ...liveMessage(stroke, 0, [1, 2]), page: 3 } })?.page).toBe("page-3")
   })
 })
 

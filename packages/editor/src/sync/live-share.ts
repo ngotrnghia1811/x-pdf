@@ -112,7 +112,7 @@ export class LiveShare implements LiveStrokeListener {
     if (this.remote.removeSaved((stroke) => this.isSaved(stroke))) this.changed()
   }
 
-  private isSaved(stroke: { id: string; page: number }): boolean {
+  private isSaved(stroke: { id: string; page: string }): boolean {
     return this.ink.strokes(stroke.page).some((saved) => saved.id === stroke.id)
   }
 

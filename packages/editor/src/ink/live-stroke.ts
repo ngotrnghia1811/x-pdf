@@ -9,7 +9,7 @@ import type { InkTool } from "./stroke-model"
 
 export interface LiveStrokeStart {
   id: string // the id of the saved stroke, so another device can match it
-  page: number // page number, from 1
+  page: string // the key of the page array, for example "page-3"
   tool: InkTool
   color: string
   width: number

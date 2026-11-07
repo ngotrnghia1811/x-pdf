@@ -1,0 +1,201 @@
+import * as Y from "yjs"
+import { LOCAL_ORIGIN, type InkDoc } from "../ink/ink-doc"
+import type { PageSize } from "../viewer/layout"
+import { keyForSlot } from "./order-key"
+import { randomPageId } from "./page-id"
+import { buildPages, joinedSources, type PageEntry, type PageInfo, type RawPageMaps, type TemplateKind } from "./page-model"
+import { turn } from "./rotation"
+
+// The page list of one PDF in its ink document (Q-A 10.2).
+//
+// Five top-level Y.Maps, all keyed by page id:
+// - "pages-info": the added pages. A plain value that never changes.
+// - "pages-order": the order key of a page that was added or moved.
+// - "pages-rotation": 0, 90, 180 or 270.
+// - "pages-deleted": true. A delete keeps the ink, so Undo can bring it back.
+// - "pages-bookmarks": true. Unmark deletes the key.
+//
+// WHY separate maps and no nested map per page: a nested shared type that
+// two devices make at the same time loses one side (unit 1.1). Here two
+// devices that change different fields of one page both win. Two devices that
+// move or rotate the same page keep one change, which is accepted.
+//
+// WHY the names "pages-...": the ink arrays are "page-<key>". A page id
+// can never make a key that clashes with a map name (page-id.ts).
+//
+// Each change is one undo step of this device, with the origin of local ink.
+
+const A4: PageSize = { width: 595, height: 842 }
+
+export interface NewJoinedPage {
+  n: number
+  width: number
+  height: number
+}
+
+export class PageList {
+  private readonly info: Y.Map<unknown>
+  private readonly order: Y.Map<unknown>
+  private readonly rotation: Y.Map<unknown>
+  private readonly deleted: Y.Map<unknown>
+  private readonly bookmarks: Y.Map<unknown>
+  private cache: PageEntry[] | null = null
+  private readonly listeners = new Set<() => void>()
+  private scheduled = false
+
+  constructor(
+    private readonly ink: InkDoc,
+    private readonly ownSizes: readonly PageSize[],
+  ) {
+    const doc = ink.doc
+    this.info = doc.getMap("pages-info")
+    this.order = doc.getMap("pages-order")
+    this.rotation = doc.getMap("pages-rotation")
+    this.deleted = doc.getMap("pages-deleted")
+    this.bookmarks = doc.getMap("pages-bookmarks")
+    const maps = [this.info, this.order, this.rotation, this.deleted, this.bookmarks]
+    ink.undoManager.addToScope(maps)
+    for (const map of maps) map.observe(() => this.changed())
+  }
+
+  // ---- Reading ----------------------------------------------------------
+
+  // The visible pages in view order.
+  entries(): PageEntry[] {
+    if (!this.cache) {
+      const raw: RawPageMaps = {
+        info: new Map(this.info.entries()),
+        order: new Map(this.order.entries()),
+        rotation: new Map(this.rotation.entries()),
+        deleted: new Map(this.deleted.entries()),
+        bookmarks: new Map(this.bookmarks.entries()),
+      }
+      this.cache = buildPages(this.ownSizes, raw)
+    }
+    return this.cache
+  }
+
+  entry(id: string): PageEntry | null {
+    return this.entries().find((entry) => entry.id === id) ?? null
+  }
+
+  bookmarked(): PageEntry[] {
+    return this.entries().filter((entry) => entry.bookmarked)
+  }
+
+  // The SHA-256 of every other PDF that this document uses.
+  sources(): string[] {
+    return joinedSources(new Map(this.info.entries()))
+  }
+
+  // Calls `listener` after any change of the page list, also a remote one.
+  // WHY a microtask: one transaction can change several maps.
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private changed(): void {
+    this.cache = null
+    if (this.scheduled) return
+    this.scheduled = true
+    queueMicrotask(() => {
+      this.scheduled = false
+      for (const listener of [...this.listeners]) listener()
+    })
+  }
+
+  // ---- Changes ----------------------------------------------------------
+
+  private step(change: () => void): void {
+    this.ink.endStep()
+    this.ink.doc.transact(change, LOCAL_ORIGIN)
+    this.ink.endStep()
+  }
+
+  // The size of the unrotated page that a new page copies.
+  private referenceSize(afterId: string | null): PageSize {
+    const entries = this.entries()
+    const ref = (afterId === null ? null : this.entry(afterId)) ?? entries[entries.length - 1]
+    return ref ? { width: ref.width, height: ref.height } : A4
+  }
+
+  // The index at which a page goes when it comes after `afterId`, or at the end.
+  private slotAfter(afterId: string | null): number {
+    const entries = this.entries()
+    const index = afterId === null ? -1 : entries.findIndex((entry) => entry.id === afterId)
+    return index < 0 ? entries.length : index + 1
+  }
+
+  // Adds a blank, lined or grid page. It has the size of the page before it.
+  // Returns the id of the new page.
+  addTemplate(afterId: string | null, template: TemplateKind): string {
+    const id = randomPageId()
+    const size = this.referenceSize(afterId)
+    const keys = this.entries().map((entry) => entry.orderKey)
+    const key = keyForSlot(keys, this.slotAfter(afterId))
+    const info: PageInfo = { k: template, w: size.width, h: size.height }
+    this.step(() => {
+      this.info.set(id, info)
+      this.order.set(id, key)
+    })
+    return id
+  }
+
+  // Adds the given pages of another PDF, in order, after a page.
+  // Returns the ids of the new pages.
+  addJoined(afterId: string | null, sha256: string, pages: readonly NewJoinedPage[]): string[] {
+    if (pages.length === 0) return []
+    const keys = this.entries().map((entry) => entry.orderKey)
+    let slot = this.slotAfter(afterId)
+    const added = pages.map((page) => {
+      const key = keyForSlot(keys, slot)
+      keys.splice(slot, 0, key)
+      slot += 1
+      return { id: randomPageId(), key, info: { k: "pdf", sha: sha256, n: page.n, w: page.width, h: page.height } satisfies PageInfo }
+    })
+    this.step(() => {
+      for (const page of added) {
+        this.info.set(page.id, page.info)
+        this.order.set(page.id, page.key)
+      }
+    })
+    return added.map((page) => page.id)
+  }
+
+  // Deletes a page from the view. The ink stays. The last page stays.
+  remove(id: string): boolean {
+    if (this.entries().length <= 1 || !this.entry(id)) return false
+    this.step(() => this.deleted.set(id, true))
+    return true
+  }
+
+  rotate(id: string, quarterTurns: number): void {
+    const entry = this.entry(id)
+    if (!entry) return
+    this.step(() => this.rotation.set(id, turn(entry.rotation, quarterTurns)))
+  }
+
+  toggleBookmark(id: string): void {
+    const entry = this.entry(id)
+    if (!entry) return
+    this.step(() => {
+      if (entry.bookmarked) this.bookmarks.delete(id)
+      else this.bookmarks.set(id, true)
+    })
+  }
+
+  // Moves a page to `slot` in the list of the other pages (0 is the first
+  // place). Returns false when the page stays where it is.
+  move(id: string, slot: number): boolean {
+    const entries = this.entries()
+    const from = entries.findIndex((entry) => entry.id === id)
+    if (from < 0) return false
+    const target = Math.max(0, Math.min(entries.length - 1, slot))
+    if (target === from) return false
+    const keys = entries.filter((entry) => entry.id !== id).map((entry) => entry.orderKey)
+    const key = keyForSlot(keys, target)
+    this.step(() => this.order.set(id, key))
+    return true
+  }
+}

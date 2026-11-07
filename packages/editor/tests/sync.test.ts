@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import WebSocket from "ws"
 import * as Y from "yjs"
 import { createHub, type Hub } from "../../hub/src/sync-hub"
-import { InkDoc } from "../src/ink/ink-doc"
+import { InkDoc, pageKey } from "../src/ink/ink-doc"
 import { makeStroke } from "../src/ink/stroke-model"
 import { Library } from "../src/library/library-model"
 import { RoomLink } from "../src/sync/room-link"
@@ -68,14 +68,14 @@ function device(port: number, name: string, pages = 2): { ink: InkDoc; link: Roo
 function draw(d: { ink: InkDoc; name: string }, page: number, y: number): string {
   const stroke = makeStroke({ tool: "pen", color: "#000000", width: 2, points: [10, y, 100, y], device: d.name, time: Date.now() })
   d.ink.endStep()
-  d.ink.addStroke(page, stroke)
+  d.ink.addStroke(pageKey(page), stroke)
   d.ink.endStep()
   return stroke.id
 }
 
 const ids = (ink: InkDoc, page: number): string[] =>
   ink
-    .strokes(page)
+    .strokes(pageKey(page))
     .map((s) => s.id)
     .sort()
 
@@ -125,7 +125,7 @@ describe("sync through the hub", () => {
 
     b.link.provider.disconnect()
     // A erases the old stroke. B draws a new stroke over it, offline.
-    a.ink.eraseWhole(1, { ax: 50, ay: 10, bx: 50, by: 10, radius: 4 })
+    a.ink.eraseWhole(pageKey(1), { ax: 50, ay: 10, bx: 50, by: 10, radius: 4 })
     const fresh = draw(b, 1, 10)
     expect(ids(a.ink, 1)).toEqual([])
     b.link.provider.connect()

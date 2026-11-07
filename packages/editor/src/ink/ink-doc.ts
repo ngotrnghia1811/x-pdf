@@ -2,26 +2,33 @@ import * as Y from "yjs"
 import type { EraserSweep } from "./eraser"
 import { pointBounds, splitStroke, sweepHitsStroke } from "./eraser"
 import { isStrokeItem, strokePiece, strokePoints, type StrokeItem } from "./stroke-model"
+import { inkKey, ownPageId } from "../pages/page-id"
 
 // The ink of one PDF: one Yjs document per file.
 //
 // WHY one top-level Y.Array per page ("page-1", "page-2", ...): top-level
 // types merge by name when two devices sync. A nested array under a map key
 // that two devices make at the same time loses the strokes of one device.
+// Unit 1.5 adds pages with random ids ("page-<id>") and five top-level maps
+// for the page list (pages/page-list.ts). The same rule holds for them.
 //
 // WHY the local origin: the UndoManager tracks only the changes of this
 // device. A stroke that comes from another device (unit 1.2) has another
 // origin, so undo never removes it (Q-A 5.3 line 5).
+//
+// Every method that takes `key` takes the key of the page array, which is
+// `inkKey(pageId)` or `pageKey(pageNumber)`.
 
 export const LOCAL_ORIGIN = Symbol("x-pdf local ink change")
 
+// The key of page `pageNumber` of the own PDF.
 export function pageKey(pageNumber: number): string {
-  return `page-${pageNumber}`
+  return inkKey(ownPageId(pageNumber))
 }
 
 export class InkDoc {
   readonly undoManager: Y.UndoManager
-  private readonly pages = new Map<number, Y.Array<StrokeItem>>()
+  private readonly pages = new Map<string, Y.Array<StrokeItem>>()
 
   constructor(
     readonly doc: Y.Doc,
@@ -32,22 +39,22 @@ export class InkDoc {
     // caller ends each step with endStep(). A timeout of 0 would make each
     // touched stroke a step of its own.
     this.undoManager = new Y.UndoManager([], { doc, trackedOrigins: new Set([LOCAL_ORIGIN]), captureTimeout: 24 * 60 * 60 * 1000 })
-    for (let n = 1; n <= pageCount; n++) this.page(n)
+    for (let n = 1; n <= pageCount; n++) this.page(pageKey(n))
   }
 
   // The array of a page. It also joins the undo scope.
-  page(pageNumber: number): Y.Array<StrokeItem> {
-    let array = this.pages.get(pageNumber)
+  page(key: string): Y.Array<StrokeItem> {
+    let array = this.pages.get(key)
     if (!array) {
-      array = this.doc.getArray<StrokeItem>(pageKey(pageNumber))
-      this.pages.set(pageNumber, array)
+      array = this.doc.getArray<StrokeItem>(key)
+      this.pages.set(key, array)
       this.undoManager.addToScope(array)
     }
     return array
   }
 
-  strokes(pageNumber: number): StrokeItem[] {
-    return this.page(pageNumber).toArray().filter(isStrokeItem)
+  strokes(key: string): StrokeItem[] {
+    return this.page(key).toArray().filter(isStrokeItem)
   }
 
   // Call this at the start and at the end of each user action (a stroke or
@@ -56,13 +63,13 @@ export class InkDoc {
     this.undoManager.stopCapturing()
   }
 
-  addStroke(pageNumber: number, stroke: StrokeItem): void {
-    this.doc.transact(() => this.page(pageNumber).push([stroke]), LOCAL_ORIGIN)
+  addStroke(key: string, stroke: StrokeItem): void {
+    this.doc.transact(() => this.page(key).push([stroke]), LOCAL_ORIGIN)
   }
 
   // Removes the strokes that the sweep touches. Returns the count.
-  eraseWhole(pageNumber: number, sweep: EraserSweep): number {
-    const array = this.page(pageNumber)
+  eraseWhole(key: string, sweep: EraserSweep): number {
+    const array = this.page(key)
     const hits: number[] = []
     array.toArray().forEach((item, index) => {
       if (isStrokeItem(item) && nearSweep(item, sweep) && sweepHitsStroke(strokePoints(item), item.width, sweep)) hits.push(index)
@@ -77,8 +84,8 @@ export class InkDoc {
   // Cuts the strokes that the sweep touches. Each cut stroke goes, and its
   // pieces take its place in the same transaction. Returns the count of cut
   // strokes.
-  erasePart(pageNumber: number, sweep: EraserSweep): number {
-    const array = this.page(pageNumber)
+  erasePart(key: string, sweep: EraserSweep): number {
+    const array = this.page(key)
     const cuts: { index: number; pieces: StrokeItem[] }[] = []
     array.toArray().forEach((item, index) => {
       if (!isStrokeItem(item) || !nearSweep(item, sweep)) return

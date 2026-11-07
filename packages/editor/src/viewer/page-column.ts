@@ -1,0 +1,381 @@
+import { loadViewPrefs, saveViewPrefs } from "../app/prefs"
+import type { InkDoc } from "../ink/ink-doc"
+import { entryShownSize, type PageEntry } from "../pages/page-model"
+import type { PageList } from "../pages/page-list"
+import { unrotatePoint } from "../pages/rotation"
+import { canvasScale, clampZoom, fitWidthScale, layoutPages, pageAt, pagesToRender, PAGE_MARGIN, type Layout } from "./layout"
+import { PageSurface } from "./page-surface"
+import type { PdfPool } from "./pdf-pool"
+
+// The column of pages in the PDF view: the scroll box, one surface for each
+// page of the page list, the layout, the zoom and the rendering.
+//
+// WHY it follows the page list by page id: a page that another device adds,
+// moves, rotates or deletes changes the column at once. A page that stays keeps
+// its canvases. The view stays at the same page, not at the same scroll offset.
+//
+// Only the visible pages and one page before and after have canvases.
+
+// A stroke starts only on a page or this close to it, in CSS pixels.
+const PAGE_EDGE_PX = 24
+
+export interface ColumnEvents {
+  // The zoom or the scale changed.
+  zoomed(zoom: number, scale: number): void
+  // The scroll box scrolled or the layout changed: the live canvas moves.
+  moved(): void
+  // The layout or the size of the view changed.
+  resized(): void
+  // The page at the reading line of the view changed.
+  position(index: number): void
+  // The saved ink of a page changed (a local or a remote change).
+  inkChanged(surface: PageSurface): void
+  // The page list changed.
+  pagesChanged(): void
+  error(message: string): void
+}
+
+export interface ColumnOptions {
+  fileId: string
+  ink: InkDoc
+  pageList: PageList
+  pool: PdfPool
+  events: ColumnEvents
+}
+
+// A point on a page, in the coordinates of the unrotated page.
+export interface PagePoint {
+  index: number
+  key: string
+  x: number
+  y: number
+  inside: boolean
+}
+
+export class PageColumn {
+  readonly scroller: HTMLElement
+  private readonly content: HTMLElement
+  private surfaces: PageSurface[] = []
+  private readonly byId = new Map<string, PageSurface>()
+  private layoutValue: Layout = { scale: 1, contentWidth: 0, contentHeight: 0, pages: [] }
+  private zoomValue = 1
+  private zooming = false
+  private updateFrame = 0
+  private saveTimer = 0
+  private renderErrorShown = false
+  private lastIndex = -1
+  private readonly cleanups: (() => void)[] = []
+
+  constructor(private readonly options: ColumnOptions) {
+    this.scroller = document.createElement("div")
+    this.scroller.className = "scroller"
+    this.content = document.createElement("div")
+    this.content.className = "content"
+    this.scroller.append(this.content)
+    this.cleanups.push(options.pageList.onChange(() => this.reconcile()))
+    const onScroll = (): void => {
+      this.scheduleUpdate()
+      this.scheduleSave()
+      this.checkPosition()
+      options.events.moved()
+    }
+    this.scroller.addEventListener("scroll", onScroll, { passive: true })
+    this.cleanups.push(() => this.scroller.removeEventListener("scroll", onScroll))
+    const resize = new ResizeObserver(() => this.onResize())
+    resize.observe(this.scroller)
+    this.cleanups.push(() => resize.disconnect())
+  }
+
+  // Call after the element is in the document.
+  start(): void {
+    const saved = loadViewPrefs(this.options.fileId)
+    this.zoomValue = clampZoom(saved?.zoom ?? 1)
+    this.reconcile(false)
+    this.restorePosition(saved?.page ?? 0, saved?.offset ?? 0)
+    this.options.events.zoomed(this.zoomValue, this.layoutValue.scale)
+    this.scheduleUpdate()
+    this.checkPosition()
+  }
+
+  destroy(): void {
+    this.savePosition()
+    for (const cleanup of this.cleanups) cleanup()
+    cancelAnimationFrame(this.updateFrame)
+    clearTimeout(this.saveTimer)
+    for (const surface of this.surfaces) surface.destroy()
+  }
+
+  // ---- Reading ------------------------------------------------------------------
+
+  get layout(): Layout {
+    return this.layoutValue
+  }
+
+  get zoom(): number {
+    return this.zoomValue
+  }
+
+  entries(): PageEntry[] {
+    return this.surfaces.map((surface) => surface.entry)
+  }
+
+  surfaceAt(index: number): PageSurface | null {
+    return this.surfaces[index] ?? null
+  }
+
+  surfaceById(id: string): PageSurface | null {
+    return this.byId.get(id) ?? null
+  }
+
+  indexOfKey(key: string): number {
+    return this.surfaces.findIndex((surface) => surface.entry.inkKey === key)
+  }
+
+  indexOfId(id: string): number {
+    return this.surfaces.findIndex((surface) => surface.entry.id === id)
+  }
+
+  // ---- The page list --------------------------------------------------------------
+
+  private reconcile(keepPlace = true): void {
+    const anchor = keepPlace ? this.position() : null
+    const entries = this.options.pageList.entries()
+    const next: PageSurface[] = []
+    const seen = new Set<string>()
+    for (const entry of entries) {
+      let surface = this.byId.get(entry.id)
+      if (surface) {
+        surface.setEntry(entry)
+      } else {
+        surface = new PageSurface(entry, this.options.ink, (changed) => this.options.events.inkChanged(changed))
+        this.byId.set(entry.id, surface)
+        this.content.append(surface.el)
+      }
+      next.push(surface)
+      seen.add(entry.id)
+    }
+    for (const [id, surface] of this.byId) {
+      if (seen.has(id)) continue
+      surface.destroy()
+      surface.el.remove()
+      this.byId.delete(id)
+    }
+    this.surfaces = next
+    next.forEach((surface, index) => {
+      surface.el.dataset["page"] = String(index + 1)
+    })
+    this.applyLayout()
+    if (anchor) this.restoreAnchor(anchor)
+    this.scheduleUpdate()
+    this.lastIndex = -1
+    this.checkPosition()
+    this.options.events.pagesChanged()
+  }
+
+  // ---- Layout and zoom ----------------------------------------------------------------
+
+  private viewWidth(): number {
+    return Math.max(1, this.scroller.clientWidth)
+  }
+
+  private sizes(): { width: number; height: number }[] {
+    return this.surfaces.map((surface) => entryShownSize(surface.entry))
+  }
+
+  private applyLayout(): void {
+    const sizes = this.sizes()
+    const scale = fitWidthScale(sizes, this.viewWidth()) * this.zoomValue
+    this.layoutValue = layoutPages(sizes, scale, this.viewWidth())
+    this.content.style.width = `${this.layoutValue.contentWidth}px`
+    this.content.style.height = `${this.layoutValue.contentHeight}px`
+    this.layoutValue.pages.forEach((rect, index) => {
+      const style = (this.surfaces[index] as PageSurface).el.style
+      style.left = `${rect.x}px`
+      style.top = `${rect.y}px`
+      style.width = `${rect.width}px`
+      style.height = `${rect.height}px`
+    })
+    this.options.events.zoomed(this.zoomValue, scale)
+    this.options.events.resized()
+  }
+
+  // Zooms so that the point under the client position stays in place.
+  zoomTo(zoom: number, clientX: number, clientY: number): void {
+    const next = clampZoom(zoom)
+    if (Math.abs(next - this.zoomValue) < 1e-4) return
+    const box = this.scroller.getBoundingClientRect()
+    const vx = clientX - box.left
+    const vy = clientY - box.top
+    const cx = this.scroller.scrollLeft + vx
+    const cy = this.scroller.scrollTop + vy
+    const index = pageAt(this.layoutValue, cx, cy)
+    const before = this.layoutValue.pages[index]
+    if (!before) return
+    const u = (cx - before.x) / this.layoutValue.scale
+    const v = (cy - before.y) / this.layoutValue.scale
+    this.zoomValue = next
+    this.zooming = true
+    this.applyLayout()
+    const after = this.layoutValue.pages[index] as { x: number; y: number }
+    this.scroller.scrollLeft = after.x + u * this.layoutValue.scale - vx
+    this.scroller.scrollTop = after.y + v * this.layoutValue.scale - vy
+    this.scheduleUpdate()
+  }
+
+  // The end of a pinch or a wheel zoom: render the pages at the new scale.
+  zoomEnd(): void {
+    this.zooming = false
+    this.scheduleUpdate()
+    this.scheduleSave()
+  }
+
+  fitWidth(): void {
+    const place = this.position()
+    this.zoomValue = 1
+    this.applyLayout()
+    this.restoreAnchor(place)
+    this.scheduleUpdate()
+    this.scheduleSave()
+  }
+
+  private onResize(): void {
+    const place = this.position()
+    this.applyLayout()
+    this.restoreAnchor(place)
+    this.scheduleUpdate()
+  }
+
+  // ---- Place in the column -------------------------------------------------------------
+
+  // The page at the top of the view, and how far the view is into it.
+  private position(): { index: number; id: string | null; offset: number } {
+    const top = this.scroller.scrollTop
+    const index = Math.max(
+      0,
+      this.layoutValue.pages.findIndex((rect) => rect.y + rect.height > top),
+    )
+    const rect = this.layoutValue.pages[index]
+    if (!rect) return { index: 0, id: null, offset: 0 }
+    return { index, id: this.surfaces[index]?.entry.id ?? null, offset: Math.min(1, Math.max(0, (top - rect.y) / rect.height)) }
+  }
+
+  private restoreAnchor(place: { index: number; id: string | null; offset: number }): void {
+    const byId = place.id === null ? -1 : this.indexOfId(place.id)
+    this.restorePosition(byId >= 0 ? byId : place.index, place.offset)
+  }
+
+  private restorePosition(index: number, offset: number): void {
+    const rect = this.layoutValue.pages[Math.min(index, this.layoutValue.pages.length - 1)]
+    if (!rect) return
+    this.scroller.scrollTop = offset > 0 ? rect.y + offset * rect.height : this.pageTop(rect.y)
+    this.scroller.scrollLeft = (this.layoutValue.contentWidth - this.scroller.clientWidth) / 2
+  }
+
+  private pageTop(y: number): number {
+    return Math.max(0, y - PAGE_MARGIN * this.layoutValue.scale)
+  }
+
+  // Scrolls so that the page is at the top. Returns false for an unknown page.
+  goTo(id: string): boolean {
+    const index = this.indexOfId(id)
+    const rect = this.layoutValue.pages[index]
+    if (!rect) return false
+    this.scroller.scrollTop = this.pageTop(rect.y)
+    return true
+  }
+
+  // Scrolls a box on a page, in page units as shown, into the middle of the view.
+  // WHY: the search shows the current match.
+  revealBox(id: string, x: number, y: number): void {
+    const index = this.indexOfId(id)
+    const rect = this.layoutValue.pages[index]
+    if (!rect) return
+    const scale = this.layoutValue.scale
+    this.scroller.scrollTop = Math.max(0, rect.y + y * scale - this.scroller.clientHeight * 0.35)
+    const left = rect.x + x * scale
+    if (left < this.scroller.scrollLeft || left > this.scroller.scrollLeft + this.scroller.clientWidth - 40) this.scroller.scrollLeft = Math.max(0, left - this.scroller.clientWidth * 0.3)
+  }
+
+  // The index of the page at the reading line: 30 % down the view.
+  currentIndex(): number {
+    const y = this.scroller.scrollTop + this.scroller.clientHeight * 0.3
+    const rects = this.layoutValue.pages
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i] as { y: number; height: number }
+      if (y < rect.y + rect.height + (12 * this.layoutValue.scale) / 2) return i
+    }
+    return Math.max(0, rects.length - 1)
+  }
+
+  private checkPosition(): void {
+    const index = this.currentIndex()
+    if (index === this.lastIndex) return
+    this.lastIndex = index
+    this.options.events.position(index)
+  }
+
+  private scheduleSave(): void {
+    clearTimeout(this.saveTimer)
+    this.saveTimer = window.setTimeout(() => this.savePosition(), 300)
+  }
+
+  private savePosition(): void {
+    if (this.layoutValue.pages.length === 0) return
+    const place = this.position()
+    saveViewPrefs(this.options.fileId, { page: place.index, offset: place.offset, zoom: this.zoomValue })
+  }
+
+  // ---- Pointer -----------------------------------------------------------------------------
+
+  // The page under a client point, and the point in the coordinates of the
+  // unrotated page. `index` fixes the page, for a stroke that stays on one page.
+  pagePoint(clientX: number, clientY: number, index?: number): PagePoint | null {
+    const box = this.scroller.getBoundingClientRect()
+    const cx = this.scroller.scrollLeft + clientX - box.left
+    const cy = this.scroller.scrollTop + clientY - box.top
+    const at = index ?? pageAt(this.layoutValue, cx, cy)
+    const rect = this.layoutValue.pages[at]
+    const surface = this.surfaces[at]
+    if (!rect || !surface) return null
+    const inside = cx >= rect.x - PAGE_EDGE_PX && cx <= rect.x + rect.width + PAGE_EDGE_PX && cy >= rect.y - PAGE_EDGE_PX && cy <= rect.y + rect.height + PAGE_EDGE_PX
+    const entry = surface.entry
+    const shown = { x: (cx - rect.x) / this.layoutValue.scale, y: (cy - rect.y) / this.layoutValue.scale }
+    const p = unrotatePoint(entry.rotation, { width: entry.width, height: entry.height }, shown)
+    return { index: at, key: entry.inkKey, x: p.x, y: p.y, inside }
+  }
+
+  // ---- Rendering -----------------------------------------------------------------------------
+
+  scheduleUpdate(): void {
+    if (this.updateFrame) return
+    this.updateFrame = requestAnimationFrame(() => {
+      this.updateFrame = 0
+      this.update()
+    })
+  }
+
+  // The bytes of a PDF arrived: pages that waited for them render now.
+  retryMissing(): void {
+    for (const surface of this.surfaces) surface.retryMissing()
+    this.scheduleUpdate()
+  }
+
+  private update(): void {
+    const top = this.scroller.scrollTop
+    const wanted = new Set(pagesToRender(this.layoutValue, top, top + this.scroller.clientHeight))
+    this.surfaces.forEach((surface, index) => {
+      if (!wanted.has(index)) {
+        surface.free()
+        return
+      }
+      if (this.zooming || surface.waiting) return
+      const pixelsPerUnit = canvasScale(entryShownSize(surface.entry), this.layoutValue.scale, window.devicePixelRatio || 1)
+      if (Math.abs(pixelsPerUnit - surface.pixelsPerUnit) <= 1e-3) return
+      surface.render(this.options.pool, pixelsPerUnit).catch((error: unknown) => {
+        if (this.renderErrorShown) return
+        this.renderErrorShown = true
+        this.options.events.error(`Page ${index + 1} did not render: ${error instanceof Error ? error.message : String(error)}`)
+      })
+    })
+  }
+}

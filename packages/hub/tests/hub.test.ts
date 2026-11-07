@@ -85,7 +85,7 @@ describe("cleanup rules", () => {
   it("keeps the ink and the bytes of every entry, also of a trashed entry", () => {
     // The library holds trashed entries too. Only Empty Trash removes one.
     const plan = planCleanup({
-      entries: new Map([[idA, shaA]]),
+      entries: new Map([[idA, [shaA]]]),
       gone: new Map(),
       rooms: [{ name: `ink-${idA}`, mtimeMs: 0 }, { name: "library", mtimeMs: 0 }],
       files: [{ sha256: shaA, mtimeMs: 0 }],
@@ -97,8 +97,8 @@ describe("cleanup rules", () => {
 
   it("deletes the ink and the bytes of a gone entry at once", () => {
     const plan = planCleanup({
-      entries: new Map([[idA, shaA]]),
-      gone: new Map([[idB, shaB]]),
+      entries: new Map([[idA, [shaA]]]),
+      gone: new Map([[idB, [shaB]]]),
       rooms: [{ name: `ink-${idB}`, mtimeMs: now }],
       files: [{ sha256: shaB, mtimeMs: now }],
       now,
@@ -108,12 +108,12 @@ describe("cleanup rules", () => {
   })
 
   it("keeps bytes that another entry still names", () => {
-    const plan = planCleanup({ entries: new Map([[idA, shaA]]), gone: new Map([[idB, shaA]]), rooms: [], files: [{ sha256: shaA, mtimeMs: now }], now, graceMs: grace })
+    const plan = planCleanup({ entries: new Map([[idA, [shaA]]]), gone: new Map([[idB, [shaA]]]), rooms: [], files: [{ sha256: shaA, mtimeMs: now }], now, graceMs: grace })
     expect(plan.files).toEqual([])
   })
 
   it("deletes unknown rooms and files only after the grace", () => {
-    const input = { entries: new Map<string, string>(), gone: new Map<string, string>(), now, graceMs: grace }
+    const input = { entries: new Map<string, string[]>(), gone: new Map<string, string[]>(), now, graceMs: grace }
     const young = planCleanup({ ...input, rooms: [{ name: `ink-${idC}`, mtimeMs: now - 1000 }], files: [{ sha256: shaC, mtimeMs: now - 1000 }] })
     expect(young).toEqual({ rooms: [], files: [] })
     const old = planCleanup({ ...input, rooms: [{ name: `ink-${idC}`, mtimeMs: now - grace - 1 }], files: [{ sha256: shaC, mtimeMs: now - grace - 1 }] })
@@ -123,7 +123,28 @@ describe("cleanup rules", () => {
   })
 
   it("finds the entries that left", () => {
-    expect([...goneEntries(new Map([[idA, shaA], [idB, shaB]]), new Map([[idA, shaA]]))]).toEqual([[idB, shaB]])
+    expect([...goneEntries(new Map([[idA, [shaA]], [idB, [shaB]]]), new Map([[idA, [shaA]]]))]).toEqual([[idB, [shaB]]])
+  })
+
+  it("keeps the bytes that an entry names as a source, also after the source entry is gone", () => {
+    // The entry A uses pages of the PDF with bytes shaB. The entry B left the library.
+    const plan = planCleanup({
+      entries: new Map([[idA, [shaA, shaB]]]),
+      gone: new Map([[idB, [shaB]]]),
+      rooms: [{ name: `ink-${idB}`, mtimeMs: now }],
+      files: [{ sha256: shaA, mtimeMs: 0 }, { sha256: shaB, mtimeMs: 0 }],
+      now,
+      graceMs: grace,
+    })
+    expect(plan).toEqual({ rooms: [`ink-${idB}`], files: [] })
+  })
+
+  it("keeps the source bytes of a trashed entry and deletes them with the last entry", () => {
+    const base = { gone: new Map<string, string[]>(), rooms: [], files: [{ sha256: shaB, mtimeMs: 0 }], now, graceMs: grace }
+    // A trashed entry stays in the library, so it still names its source.
+    expect(planCleanup({ ...base, entries: new Map([[idA, [shaA, shaB]]]) }).files).toEqual([])
+    // After Empty Trash of A, nothing names shaB. The hub deletes it at once.
+    expect(planCleanup({ ...base, entries: new Map(), gone: new Map([[idA, [shaA, shaB]]]) }).files).toEqual([shaB])
   })
 })
 
@@ -329,5 +350,39 @@ describe("rooms on disk", () => {
       ws.on("close", (c) => resolve(c))
     })
     expect(code).toBe(4404)
+  })
+
+  it("keeps the bytes of a source PDF after its entry leaves the library", async () => {
+    const dir = await tempDir()
+    const running = await startHub(dir)
+    cleanups.push(() => stopHub(running))
+    const bytesA = new TextEncoder().encode("pdf with joined pages")
+    const bytesB = new TextEncoder().encode("pdf that gave the pages")
+    const idA = "a".repeat(20)
+    const idB = "b".repeat(20)
+    await request(running.port, "PUT", `/files/${sha(bytesA)}`, bytesA)
+    await request(running.port, "PUT", `/files/${sha(bytesB)}`, bytesB)
+
+    const library = new Y.Doc()
+    await synced(connect(running.port, "library", library))
+    const files = library.getMap<Y.Map<unknown>>("files")
+    const entryA = new Y.Map<unknown>()
+    entryA.set("sha256", sha(bytesA))
+    entryA.set("sources", [sha(bytesB)])
+    const entryB = new Y.Map<unknown>()
+    entryB.set("sha256", sha(bytesB))
+    files.set(idA, entryA)
+    files.set(idB, entryB)
+    await new Promise((resolve) => setTimeout(resolve, 700))
+
+    // Empty Trash removes B. A still names the bytes of B as a source.
+    files.delete(idB)
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    expect(existsSync(path.join(dir, "files", `${sha(bytesB)}.pdf`))).toBe(true)
+    expect(existsSync(path.join(dir, "files", `${sha(bytesA)}.pdf`))).toBe(true)
+
+    // When A leaves too, nothing names the bytes of B, and they go.
+    files.delete(idA)
+    await until(() => !existsSync(path.join(dir, "files", `${sha(bytesB)}.pdf`)) && !existsSync(path.join(dir, "files", `${sha(bytesA)}.pdf`)))
   })
 })

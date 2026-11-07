@@ -14,7 +14,10 @@ import type { InkTool } from "../ink/stroke-model"
 
 export interface LiveMessage {
   id: string // the id of the saved stroke at pen up
-  page: number
+  // The key of the page array (pages/page-id.ts), for example "page-3".
+  // WHY the key and not a page number: an added page has no number, and two
+  // devices can show the pages in another order for a moment (unit 1.5).
+  page: string
   tool: InkTool
   color: string
   width: number
@@ -24,7 +27,7 @@ export interface LiveMessage {
 
 const round = (value: number): number => Math.round(value / POINT_STEP) * POINT_STEP
 
-export function liveMessage(stroke: { id: string; page: number; tool: InkTool; color: string; width: number }, n: number, pts: FlatPoints): LiveMessage {
+export function liveMessage(stroke: { id: string; page: string; tool: InkTool; color: string; width: number }, n: number, pts: FlatPoints): LiveMessage {
   return { id: stroke.id, page: stroke.page, tool: stroke.tool, color: stroke.color, width: stroke.width, n, pts: pts.map((v) => Number(round(v).toFixed(2))) }
 }
 
@@ -37,17 +40,21 @@ export function readLiveMessage(state: unknown): LiveMessage | null {
   const v = m as Partial<LiveMessage>
   if (typeof v.id !== "string" || typeof v.color !== "string") return null
   if (v.tool !== "pen" && v.tool !== "highlighter") return null
-  if (!Number.isInteger(v.page) || (v.page as number) < 1) return null
+  // WHY a number is also valid: x-pdf before unit 1.5 sends the page number.
+  // The number N is the key "page-N".
+  const rawPage: unknown = v.page
+  const page = typeof rawPage === "number" && Number.isInteger(rawPage) && rawPage >= 1 ? `page-${rawPage}` : rawPage
+  if (typeof page !== "string" || !/^page-[0-9a-z]+$/.test(page)) return null
   if (typeof v.width !== "number" || !(v.width > 0)) return null
   if (!Number.isInteger(v.n) || (v.n as number) < 0) return null
   if (!Array.isArray(v.pts) || v.pts.length % 2 !== 0 || !v.pts.every((p) => typeof p === "number" && Number.isFinite(p))) return null
-  return v as LiveMessage
+  return { ...(v as LiveMessage), page }
 }
 
 export interface RemoteLiveStroke {
   client: number
   id: string
-  page: number
+  page: string
   tool: InkTool
   color: string
   width: number
