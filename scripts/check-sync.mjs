@@ -16,6 +16,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
+import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -150,12 +151,13 @@ async function answerAsk(page, value = null) {
   await page.waitForSelector(".ask-dialog", { state: "detached" })
 }
 
-// The pointer of a pen on page 1. The points are fractions of the page.
+// The pointer of a pen on page 1, or on the page with the id `id`. The points
+// are fractions of the page as shown.
 // WHY three parts: step 2 looks at B while the pen of A is still down.
-const penDown = (page, at, pointerId) =>
+const penDown = (page, at, pointerId, id = null) =>
   page.evaluate(
-    ({ at, pointerId }) => {
-      const rect = document.querySelector('.page[data-page="1"]').getBoundingClientRect()
+    ({ at, pointerId, id }) => {
+      const rect = document.querySelector(id ? `.page[data-page-id="${id}"]` : '.page[data-page="1"]').getBoundingClientRect()
       window.penPoint = (f) => [rect.left + rect.width * f[0], rect.top + rect.height * f[1]]
       window.penFire = (type, f) => {
         const [x, y] = window.penPoint(f)
@@ -165,7 +167,7 @@ const penDown = (page, at, pointerId) =>
       }
       window.penFire("pointerdown", at)
     },
-    { at, pointerId },
+    { at, pointerId, id },
   )
 
 const penMoves = (page, from, to, steps = 30) =>
@@ -187,8 +189,8 @@ const penUp = (page, at) =>
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   }, at)
 
-async function stroke(page, y, pointerId) {
-  await penDown(page, [0.2, y], pointerId)
+async function stroke(page, y, pointerId, id = null) {
+  await penDown(page, [0.2, y], pointerId, id)
   await penMoves(page, [0.2, y], [0.8, y], 12)
   await penUp(page, [0.8, y])
 }
@@ -214,6 +216,90 @@ const liveState = (page) => page.evaluate(() => {
 })
 
 const fileIdOf = (page, name) => page.evaluate((name) => document.querySelector(`.row.file[data-name="${name}"]`)?.dataset.fileId ?? null, name)
+
+
+// ---- Unit 1.5 helpers ------------------------------------------------------------
+
+const pageIds = (page) => page.$$eval(".content .page", (nodes) => nodes.sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page)).map((n) => n.dataset.pageId))
+const pageData = (page, id, key) => page.evaluate(([id, key]) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset[key] ?? null, [id, key])
+
+// Opens the side panel on the Pages tab. The viewport is wide, so it stays open.
+async function openPages(page) {
+  const open = await page.evaluate(() => (document.querySelector(".side-panel")?.getClientRects().length ?? 0) > 0)
+  if (!open) await page.click('[data-action="side-panel"]')
+  await page.waitForSelector(".side-panel", { state: "visible" })
+  await page.click('.tab-button[data-tab="pages"]')
+  await page.waitForSelector(".pages-tab .thumb-item")
+}
+
+async function thumbMenu(page, id, item) {
+  await openPages(page)
+  await page.click(`.pages-tab .thumb-item[data-page-id="${id}"] [data-action="page-menu"]`)
+  await page.click(`.menu [data-item="${item}"]`)
+}
+
+async function goToNumber(page, number) {
+  await page.click(".page-number")
+  await page.fill(".page-input", String(number))
+  await page.press(".page-input", "Enter")
+  await page.waitForFunction((n) => document.querySelector(".page-number")?.dataset.number === String(n), number, { timeout: 3000 })
+  await page.waitForTimeout(250)
+}
+
+// The center of the live ink on the live canvas, as fractions of the page `id`.
+const liveCenter = (page, id) =>
+  page.evaluate((id) => {
+    const canvas = document.querySelector("canvas.live-ink")
+    const data = window.readPixels(canvas)
+    let n = 0
+    let sx = 0
+    let sy = 0
+    for (let y = 0; y < canvas.height; y++)
+      for (let x = 0; x < canvas.width; x++)
+        if (data[(y * canvas.width + x) * 4 + 3] > 0) {
+          n += 1
+          sx += x
+          sy += y
+        }
+    if (n === 0) return null
+    const box = canvas.getBoundingClientRect()
+    const rect = document.querySelector(`.page[data-page-id="${id}"]`).getBoundingClientRect()
+    const dpr = canvas.width / box.width
+    return { fx: (box.left + sx / n / dpr - rect.left) / rect.width, fy: (box.top + sy / n / dpr - rect.top) / rect.height, pixels: n }
+  }, id)
+
+// The alpha of the saved ink of a page at a page fraction.
+const inkAlphaAt = (page, id, [fx, fy]) =>
+  page.evaluate(
+    ([id, fx, fy]) => {
+      const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-ink`)
+      if (!canvas || canvas.width === 0) return -1
+      const data = window.readPixels(canvas)
+      const cx = Math.round(fx * canvas.width)
+      const cy = Math.round(fy * canvas.height)
+      let best = 0
+      for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) if (x >= 0 && y >= 0 && x < canvas.width && y < canvas.height) best = Math.max(best, data[(y * canvas.width + x) * 4 + 3])
+      return best
+    },
+    [id, fx, fy],
+  )
+
+// A drag with the real mouse between two pictures of the Pages tab. The mouse
+// path of the drag works the same in both browsers. check-editor.mjs covers
+// the long press path of the iPad.
+async function mouseDragThumb(page, fromId, toId) {
+  const from = await page.locator(`.pages-tab .thumb-item[data-page-id="${fromId}"]`).boundingBox()
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 - 10, { steps: 3 })
+  const to = await page.locator(`.pages-tab .thumb-item[data-page-id="${toId}"]`).boundingBox()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height * 0.25, { steps: 12 })
+  await page.mouse.up()
+  await page.waitForTimeout(200)
+}
+
+// True when the hub folder has the bytes of a PDF.
+const hubHasBytes = (dir, sha) => existsSync(path.join(dir, "files", `${sha}.pdf`))
 
 // ---- One browser -----------------------------------------------------------------
 
@@ -433,9 +519,133 @@ async function checkBrowser(name, launcher, launchOptions) {
     const locked10 = await b.evaluate(() => document.querySelector(".pdf-view")?.dataset.locked)
     expect(locked10 === "true" && b10b === b10 + 1, `${name}: 10 with Lock on B a stroke of A still shows on B`, `locked ${locked10}, strokes on B ${b10} -> ${b10b}`)
 
+
+    // ---- Unit 1.5 ---------------------------------------------------------------
+
+    // WHY a wide view: the side panel then sits beside the page and stays open.
+    await b.click('[data-action="lock"]')
+    for (const page of [a, b]) await page.setViewportSize({ width: 1180, height: 820 })
+    await a.waitForTimeout(300)
+    for (const page of [a, b]) await openPages(page)
+
+    // 11. A adds a lined page and draws on it. B shows the page, the live stroke at the
+    // right place, and the saved ink.
+    await thumbMenu(a, "p1", "add-lined")
+    await a.waitForFunction(() => document.querySelectorAll(".content .page").length === 5)
+    const idsA = await pageIds(a)
+    const added = idsA[1]
+    await b.waitForFunction((n) => document.querySelectorAll(".content .page").length === n, 5, { timeout: 10_000 }).catch(() => undefined)
+    const idsB = await pageIds(b)
+    const kindB = await pageData(b, added, "kind")
+    expect(idsA.join(",") === idsB.join(",") && kindB === "lined" && idsA[0] === "p1", `${name}: 11a a lined page added on A shows on B in the same place`, `A ${idsA.join(",")}, B ${idsB.join(",")}, kind on B ${kindB}`)
+    await goToNumber(a, 2)
+    await goToNumber(b, 2)
+    await b.waitForSelector(`.page[data-page-id="${added}"][data-rendered="1"]`, { timeout: 10_000 })
+    await watchLive(b)
+    await penDown(a, [0.3, 0.4], 20, added)
+    await penMoves(a, [0.3, 0.4], [0.7, 0.4])
+    await b.waitForFunction(() => window.firstLiveAt > 0, null, { timeout: 5000 }).catch(() => undefined)
+    const live11 = await liveCenter(b, added)
+    await penUp(a, [0.7, 0.4])
+    const saved11 = await b.waitForFunction((id) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset.strokes === "1", added, { timeout: 5000 }).then(() => true).catch(() => false)
+    const ink11 = await inkAlphaAt(b, added, [0.5, 0.4])
+    expect(live11 !== null && Math.abs(live11.fx - 0.5) < 0.03 && Math.abs(live11.fy - 0.4) < 0.03 && saved11 && ink11 > 200, `${name}: 11b B shows the live stroke on the added page at the right place, then the saved ink`, `live center (${live11?.fx.toFixed(3)}, ${live11?.fy.toFixed(3)}), saved ${saved11}, ink alpha ${ink11}`)
+
+    // 12. A rotates the page. B shows it turned, with its ink.
+    await thumbMenu(a, added, "rotate-right")
+    const rotated = await b.waitForFunction((id) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset.rotation === "90", added, { timeout: 10_000 }).then(() => true).catch(() => false)
+    const ratioB = await b.evaluate((id) => { const r = document.querySelector(`.page[data-page-id="${id}"]`).getBoundingClientRect(); return r.width / r.height }, added)
+    await b.waitForSelector(`.page[data-page-id="${added}"][data-rendered="1"]`, { timeout: 10_000 })
+    // The stroke at (0.5, 0.4) of the page turns to (0.6, 0.5) of the turned page.
+    const turned = await inkAlphaAt(b, added, [0.6, 0.5])
+    expect(rotated && ratioB > 1.3 && turned > 200, `${name}: 12 a page that A rotates shows turned on B, with its ink`, `rotation ${rotated}, ratio ${ratioB.toFixed(2)}, ink alpha at the turned place ${turned}`)
+
+    // 13. A bookmarks the page. B shows the bookmark.
+    await thumbMenu(a, added, "bookmark")
+    const marked = await b.waitForFunction((id) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset.bookmarked === "true", added, { timeout: 10_000 }).then(() => true).catch(() => false)
+    await b.click('.tab-button[data-tab="bookmarks"]')
+    const listedB = await b.$$eval(".bookmarks-tab .bookmark-item", (nodes) => nodes.map((n) => n.dataset.pageId).join(","))
+    expect(marked && listedB === added, `${name}: 13 a bookmark made on A shows on B`, `marked ${marked}, Bookmarks tab on B ${listedB}`)
+
+    // 14. A draws on the rotated page. B shows the live stroke at the right place.
+    await b.waitForSelector(`.page[data-page-id="${added}"][data-rendered="1"]`)
+    await watchLive(b)
+    await penDown(a, [0.3, 0.6], 21, added)
+    await penMoves(a, [0.3, 0.6], [0.7, 0.6])
+    await b.waitForFunction(() => window.firstLiveAt > 0, null, { timeout: 5000 }).catch(() => undefined)
+    const live14 = await liveCenter(b, added)
+    await penUp(a, [0.7, 0.6])
+    const saved14 = await b.waitForFunction((id) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset.strokes === "2", added, { timeout: 5000 }).then(() => true).catch(() => false)
+    const ink14 = await inkAlphaAt(b, added, [0.5, 0.6])
+    await shot(b, "B-rotated-page-with-ink")
+    expect(live14 !== null && Math.abs(live14.fx - 0.5) < 0.03 && Math.abs(live14.fy - 0.6) < 0.03 && saved14 && ink14 > 200, `${name}: 14 B shows the live stroke on the rotated page at the right place, then the saved ink`, `live center (${live14?.fx.toFixed(3)}, ${live14?.fy.toFixed(3)}), saved ${saved14}, ink alpha ${ink14}`)
+
+    // 15. Offline merge: B moves a page while A adds a page. Both survive in the same order.
+    cut.on = true
+    for (const ws of cut.sockets) await ws.close({ code: 1000, reason: "cut off" })
+    const offline15 = await waitStatus(b, "offline", ".pdf-view", 5000)
+    await b.click('.tab-button[data-tab="pages"]')
+    await thumbMenu(a, "p3", "add-blank")
+    await a.waitForFunction(() => document.querySelectorAll(".content .page").length === 6)
+    await mouseDragThumb(b, "p2", "p1")
+    await b.waitForFunction(() => document.querySelector(".pages-tab .thumb-item")?.dataset.pageId === "p2", null, { timeout: 3000 }).catch(() => undefined)
+    const apartA = (await pageIds(a)).join(",")
+    const apartB = (await pageIds(b)).join(",")
+    cut.on = false
+    const same15 = await a.waitForFunction(async () => document.querySelectorAll(".content .page").length === 6, null, { timeout: 20_000 }).then(() => true).catch(() => false)
+    await b.waitForFunction(() => document.querySelectorAll(".content .page").length === 6, null, { timeout: 20_000 }).catch(() => undefined)
+    await waitStatus(b, "synced", ".pdf-view", 20_000)
+    await a.waitForFunction(() => document.querySelector(".content .page")?.dataset.pageId === "p2", null, { timeout: 20_000 }).catch(() => undefined)
+    const endA = await pageIds(a)
+    const endB = await pageIds(b)
+    const blankA = endA.find((id) => !["p1", "p2", "p3", "p4", added].includes(id))
+    expect(offline15 && same15 && endA.join(",") === endB.join(",") && endA.length === 6 && endA[0] === "p2" && endA.indexOf(blankA) === endA.indexOf("p3") + 1, `${name}: 15 a page added on A and a page moved on B while B is offline both survive, in the same order`, `apart A ${apartA}, B ${apartB}, after A ${endA.join(",")}, B ${endB.join(",")}`)
+
+    // 16. Joined pages survive Empty Trash of their source PDF. B still shows them. The hub keeps their bytes.
+    const sourcePdf = makeTestPdf({ pages: [{ lines: ["Source one"] }, { lines: ["Source two"] }, { lines: ["Source three"] }] })
+    const shaSource = createHash("sha256").update(sourcePdf).digest("hex")
+    await a.click('[data-action="back"]')
+    await a.setInputFiles("input.file-input", { name: "join-source.pdf", mimeType: "application/pdf", buffer: sourcePdf })
+    const rowSource = '.row.file[data-name="join-source"]'
+    await a.waitForSelector(rowSource, { timeout: 15_000 })
+    await a.click(`${fileRow} .row-main`)
+    await a.waitForSelector('.page[data-rendered="1"]', { timeout: 20_000 })
+    await thumbMenu(a, "p1", "join")
+    await a.waitForSelector(".join-dialog[open]")
+    await a.click('.join-dialog .join-item:has-text("join-source")')
+    await a.waitForFunction(() => document.querySelectorAll(".content .page").length === 9, null, { timeout: 5000 })
+    const joinedIds = (await pageIds(a)).filter((id) => !["p1", "p2", "p3", "p4", added, blankA].includes(id))
+    await b.waitForFunction((n) => document.querySelectorAll(".content .page").length === n, 9, { timeout: 10_000 }).catch(() => undefined)
+    const joinedKinds = await Promise.all(joinedIds.map((id) => pageData(b, id, "kind")))
+    // B downloads the bytes of the source PDF. Then the joined pages render on B.
+    await goToNumber(b, 1 + (await pageIds(b)).indexOf(joinedIds[0]))
+    const shownBefore = await b.waitForSelector(`.page[data-page-id="${joinedIds[0]}"][data-rendered="1"]`, { timeout: 20_000 }).then(() => true).catch(() => false)
+    const hubBefore = hubHasBytes(dataDir, shaSource)
+    await a.click('[data-action="back"]')
+    await rowMenu(a, rowSource, "Delete")
+    // WHY the test: step 8 left the Trash open, and a click on Trash toggles it.
+    if (!(await a.locator('[data-action="empty-trash"]').isVisible())) await a.click('[data-action="trash"]')
+    await a.click('[data-action="empty-trash"]')
+    await answerAsk(a)
+    await a.waitForSelector('.row.trashed[data-name="join-source"]', { state: "detached" })
+    // WHY the wait: the hub cleans up after the library change. Step 8 shows it removes bytes in this time.
+    await a.waitForTimeout(3000)
+    const hubAfter = hubHasBytes(dataDir, shaSource)
+    await b.reload()
+    await b.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
+    await b.waitForSelector('.page[data-rendered="1"]', { timeout: 20_000 })
+    await goToNumber(b, 1 + (await pageIds(b)).indexOf(joinedIds[1]))
+    const shownAfter = await b.waitForSelector(`.page[data-page-id="${joinedIds[1]}"][data-rendered="1"]`, { timeout: 20_000 }).then(() => true).catch(() => false)
+    const missingB = await pageData(b, joinedIds[1], "missing")
+    await a.click(`${fileRow} .row-main`)
+    await a.waitForSelector('.page[data-rendered="1"]', { timeout: 20_000 })
+    await goToNumber(a, 1 + (await pageIds(a)).indexOf(joinedIds[2]))
+    const shownA = await a.waitForSelector(`.page[data-page-id="${joinedIds[2]}"][data-rendered="1"]`, { timeout: 20_000 }).then(() => true).catch(() => false)
+    expect(joinedIds.length === 3 && joinedKinds.every((k) => k === "joined") && shownBefore && hubBefore && hubAfter && shownAfter && missingB === null && shownA, `${name}: 16 after Empty Trash of the source PDF the joined pages still show on A and on B, and the hub keeps their bytes`, `joined ${joinedKinds.join(",")}, hub bytes before ${hubBefore}, after ${hubAfter}, B after a reload ${shownAfter}, A ${shownA}`)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
-    report("FAIL", `${name}: the steps could not finish`, error instanceof Error ? error.message.split("\n")[0] : String(error))
+    report("FAIL", `${name}: the steps could not finish`, error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error))
   } finally {
     await browser.close()
     await stopServer()

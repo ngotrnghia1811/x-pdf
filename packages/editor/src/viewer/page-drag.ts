@@ -127,7 +127,12 @@ export function attachPageDrag(host: PageDragHost): () => void {
       return
     }
     if (press.phase === "armed") {
-      if (distance > PRESS_SLOP_PX && host.canMove()) startDrag()
+      // WHY finish with Lock on: a move after the hold is a try to drag, not a
+      // request for the menu.
+      if (distance > PRESS_SLOP_PX) {
+        if (host.canMove()) startDrag()
+        else finish()
+      }
       return
     }
     updateTarget()

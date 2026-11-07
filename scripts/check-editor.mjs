@@ -23,6 +23,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
+import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -347,6 +348,646 @@ const parentOf = (page, selector) =>
 
 const fileRow = '.row.file[data-name="sample-4-pages"]'
 const depthOf = (page, selector) => page.evaluate((s) => document.querySelector(s)?.style.getPropertyValue("--depth") ?? null, selector)
+
+// ---- Unit 1.5 helpers ------------------------------------------------------------
+
+// The page ids in page order, and in the order of the Pages tab.
+const pageIds = (page) => page.$$eval(".content .page", (nodes) => nodes.sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page)).map((n) => n.dataset.pageId))
+const thumbIds = (page) => page.$$eval(".pages-tab .thumb-item", (nodes) => nodes.map((n) => n.dataset.pageId))
+const pageData = (page, id, key) => page.evaluate(([id, key]) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset[key] ?? null, [id, key])
+const strokesOf = async (page, id) => Number((await pageData(page, id, "strokes")) ?? -1)
+const positionLabel = async (page) => ((await page.textContent(".page-number")) ?? "").trim()
+const waitPageRendered = (page, id) => page.waitForSelector(`.page[data-page-id="${id}"][data-rendered="1"]`, { timeout: 20_000 })
+
+// The page number box: a tap opens the field, a number and Enter jump.
+// `shown` is the number that the box shows after the jump. It differs from
+// `number` when the number is larger than the page count.
+async function goToNumber(page, number, shown = number) {
+  await page.click(".page-number")
+  await page.fill(".page-input", String(number))
+  await page.press(".page-input", "Enter")
+  await page.waitForFunction((n) => document.querySelector(".page-number")?.dataset.number === String(n), shown, { timeout: 3000 })
+  await page.waitForTimeout(200)
+}
+
+// A synthetic drag on a page of the column, in fractions of the page as shown.
+const dragPage = (page, id, { pointerType = "pen", pointerId = 61, from, to, steps = 12 }) =>
+  page.evaluate(
+    async ({ id, pointerType, pointerId, from, to, steps }) => {
+      const scroller = document.querySelector(".scroller")
+      const rect = document.querySelector(`.page[data-page-id="${id}"]`).getBoundingClientRect()
+      const at = (f) => [rect.left + rect.width * f[0], rect.top + rect.height * f[1]]
+      const fire = (type, [x, y]) =>
+        scroller.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType, isPrimary: true, clientX: x, clientY: y, width: 1, height: 1, button: 0, buttons: type === "pointerup" ? 0 : 1, pressure: type === "pointerup" ? 0 : 0.5 }))
+      fire("pointerdown", at(from))
+      for (let i = 1; i <= steps; i++) {
+        await new Promise((r) => setTimeout(r, 8))
+        fire("pointermove", at([from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps]))
+      }
+      fire("pointerup", at(to))
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    },
+    { id, pointerType, pointerId, from, to, steps },
+  )
+
+// The ink of a page: the count of ink pixels, the ink center as a fraction of
+// the page, and the alpha at some page fractions.
+const inkOf = (page, id, probes = []) =>
+  page.evaluate(
+    ({ id, probes }) => {
+      const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-ink`)
+      if (!canvas || canvas.width === 0) return { pixels: 0, cx: 0, cy: 0, probes: probes.map(() => 0) }
+      const data = window.readPixels(canvas)
+      let pixels = 0
+      let sx = 0
+      let sy = 0
+      for (let y = 0; y < canvas.height; y++)
+        for (let x = 0; x < canvas.width; x++)
+          if (data[(y * canvas.width + x) * 4 + 3] > 0) {
+            pixels += 1
+            sx += x
+            sy += y
+          }
+      const alphaAt = ([fx, fy]) => {
+        const cx = Math.round(fx * canvas.width)
+        const cy = Math.round(fy * canvas.height)
+        let best = 0
+        for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) if (x >= 0 && y >= 0 && x < canvas.width && y < canvas.height) best = Math.max(best, data[(y * canvas.width + x) * 4 + 3])
+        return best
+      }
+      return { pixels, cx: pixels ? sx / pixels / canvas.width : 0, cy: pixels ? sy / pixels / canvas.height : 0, probes: probes.map(alphaAt) }
+    },
+    { id, probes },
+  )
+
+// The count of pixels on the PDF canvas of a page that are not white.
+const pdfNonWhite = (page, id) =>
+  page.evaluate((id) => {
+    const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-pdf`)
+    if (!canvas || canvas.width === 0) return -1
+    const data = window.readPixels(canvas)
+    let count = 0
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 0 && (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245)) count += 1
+    return count
+  }, id)
+
+// Opens the side panel on the Pages tab. At 768 px a pick closes the panel.
+async function ensureSide(page) {
+  const open = await page.evaluate(() => {
+    const panel = document.querySelector(".side-panel")
+    return !!panel && panel.getClientRects().length > 0
+  })
+  if (!open) await page.click('[data-action="side-panel"]')
+  await page.waitForSelector(".side-panel", { state: "visible" })
+  await page.click('.tab-button[data-tab="pages"]')
+  await page.waitForSelector(".pages-tab .thumb-item")
+}
+
+// The page menu of a picture in the Pages tab. With `item` it picks an entry.
+async function thumbMenu(page, id, item = null) {
+  await ensureSide(page)
+  await page.click(`.pages-tab .thumb-item[data-page-id="${id}"] [data-action="page-menu"]`)
+  await page.waitForSelector(".menu")
+  if (item) await page.click(`.menu [data-item="${item}"]`)
+}
+
+// True when the picture of a page in the Pages tab has ink pixels.
+const thumbHasInk = (page, id) =>
+  page.evaluate((id) => {
+    const canvas = document.querySelector(`.pages-tab .thumb-item[data-page-id="${id}"] .thumb-frame canvas:nth-child(2)`)
+    if (!canvas || canvas.width === 0) return false
+    const data = window.readPixels(canvas)
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true
+    return false
+  }, id)
+
+// Waits until every picture that shows on the screen has its canvas.
+const thumbsDrawn = (page) =>
+  page.waitForFunction(
+    () => {
+      const frames = [...document.querySelectorAll(".pages-tab .thumb-frame")].filter((f) => {
+        const box = f.getBoundingClientRect()
+        return box.bottom > 0 && box.top < innerHeight
+      })
+      return frames.length > 0 && frames.every((f) => (f.querySelector("canvas")?.width ?? 0) > 0)
+    },
+    null,
+    { timeout: 20_000 },
+  )
+
+// The rows of the toolbar: the count of different tops of its visible children.
+const toolbarRows = (page) =>
+  page.evaluate(() => {
+    const kids = [...document.querySelector(".view-bar").children].filter((c) => c.getClientRects().length > 0)
+    return new Set(kids.map((c) => Math.round(c.getBoundingClientRect().top))).size
+  })
+
+// A long press drag of touch Pointer Events between two elements of the Pages
+// tab, like a finger on the iPad. `edge` is the fraction of the target height
+// where the finger lifts (0.25 is the upper part).
+const touchDragThumb = (page, fromSelector, toSelector, { holdMs = 650, edge = 0.25 } = {}) =>
+  page.evaluate(
+    async ({ fromSelector, toSelector, holdMs, edge }) => {
+      const point = (selector, fy) => {
+        const box = document.querySelector(selector).getBoundingClientRect()
+        return [box.left + box.width / 2, box.top + box.height * fy]
+      }
+      const fire = (type, [x, y]) =>
+        (document.elementFromPoint(x, y) ?? document.body).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 71, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, width: 40, height: 40, button: 0, buttons: type === "pointerup" ? 0 : 1 }))
+      const from = point(fromSelector, 0.5)
+      fire("pointerdown", from)
+      await new Promise((r) => setTimeout(r, holdMs))
+      const to = point(toSelector, edge)
+      for (let i = 1; i <= 12; i++) {
+        fire("pointermove", [from[0] + ((to[0] - from[0]) * i) / 12, from[1] + ((to[1] - from[1]) * i) / 12])
+        await new Promise((r) => setTimeout(r, 16))
+      }
+      fire("pointerup", to)
+      await new Promise((r) => setTimeout(r, 150))
+    },
+    { fromSelector, toSelector, holdMs, edge },
+  )
+
+// The same drag with the real mouse, like on the Mac.
+async function mouseDragThumb(page, fromSelector, toSelector, { edge = 0.25 } = {}) {
+  const from = await page.locator(fromSelector).boundingBox()
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 - 10, { steps: 3 })
+  const to = await page.locator(toSelector).boundingBox()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height * edge, { steps: 12 })
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+}
+
+// ---- The steps of unit 1.5 ---------------------------------------------------------
+
+// The page starts at the file list. The steps add two small PDFs to the library.
+async function checkUnit15(name, page, shot) {
+  // WHY any page: a reload keeps the place in the PDF, so page 1 may stay off the screen.
+  const waitAnyRendered = () => page.waitForSelector('.page[data-rendered="1"]', { timeout: 20_000 })
+  const wide = name !== "webkit"
+  const home = wide ? { width: 1180, height: 820 } : { width: 768, height: 1024 }
+  const outlinePdf = makeTestPdf({
+    pages: [{ lines: ["Chapter One", "Café and cafe here"] }, { lines: ["Section One Point One", "CAFÉ again"] }, { lines: ["Chapter Two", "crème brûlée"] }],
+    outline: [
+      { title: "Chapter One", page: 1, children: [{ title: "Section 1.1", page: 2 }] },
+      { title: "Chapter Two", page: 3 },
+    ],
+  })
+  const noTextPdf = makeTestPdf({ pages: [{ lines: [] }] })
+  await page.setViewportSize(home)
+  await page.setInputFiles("input.file-input", { name: "outline-3-pages.pdf", mimeType: "application/pdf", buffer: outlinePdf })
+  await page.waitForSelector('.row.file[data-name="outline-3-pages"]')
+  await page.setInputFiles("input.file-input", { name: "no-text-1-page.pdf", mimeType: "application/pdf", buffer: noTextPdf })
+  await page.waitForSelector('.row.file[data-name="no-text-1-page"]')
+  const openFile = async (fileName) => {
+    await page.click(`.row.file[data-name="${fileName}"] .row-main`)
+    await waitAnyRendered()
+  }
+  const backToList = async () => {
+    await page.click('[data-action="back"]')
+    await page.waitForSelector(fileRow)
+  }
+  const reopen = async () => {
+    await page.reload()
+    await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
+    await waitAnyRendered()
+  }
+
+  // 21. The side panel. At 768 px it lies over the page and closes after a
+  // pick. At 1180 px it sits beside the page and stays open. The state stays
+  // after a reload.
+  await openFile("sample-4-pages")
+  const closed21 = !(await isShown(page, ".side-panel"))
+  await page.click('[data-action="side-panel"]')
+  await page.waitForSelector(".side-panel", { state: "visible" })
+  await page.waitForFunction(() => document.querySelectorAll(".pages-tab .thumb-item").length === 4)
+  const layout = (width, height) =>
+    page.setViewportSize({ width, height }).then(() => page.waitForTimeout(300)).then(() =>
+      page.evaluate(() => {
+        const panel = document.querySelector(".side-panel")
+        const stage = document.querySelector(".stage")
+        const body = document.querySelector(".view-body")
+        return { position: getComputedStyle(panel).position, stage: Math.round(stage.getBoundingClientRect().width), body: Math.round(body.getBoundingClientRect().width), panel: Math.round(panel.getBoundingClientRect().width) }
+      }),
+    )
+  const narrow21 = await layout(768, 1024)
+  await thumbsDrawn(page)
+  await shot(page, "11-pages-tab-768")
+  const wide21 = await layout(1180, 820)
+  await thumbsDrawn(page)
+  await shot(page, "12-pages-tab-1180")
+  expect(closed21 && narrow21.position === "absolute" && narrow21.stage === narrow21.body, `${name}: 21a the side panel starts closed and lies over the page at 768 px`, `closed ${closed21}, ${JSON.stringify(narrow21)}`)
+  expect(wide21.position !== "absolute" && wide21.stage + wide21.panel <= wide21.body + 1 && wide21.panel > 150, `${name}: 21b the side panel sits beside the page at 1180 px`, JSON.stringify(wide21))
+  await page.click('.pages-tab .thumb-item[data-page-id="p3"] .thumb-slot')
+  await page.waitForTimeout(300)
+  const stays21 = await isShown(page, ".side-panel")
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.waitForTimeout(300)
+  await page.click('.pages-tab .thumb-item[data-page-id="p2"] .thumb-slot')
+  await page.waitForTimeout(300)
+  const closes21 = !(await isShown(page, ".side-panel"))
+  expect(stays21 && closes21, `${name}: 21c a pick keeps the panel open at 1180 px and closes it at 768 px`, `1180 px open ${stays21}, 768 px closed ${closes21}`)
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await page.waitForTimeout(300)
+  await page.click('[data-action="side-panel"]')
+  await page.waitForSelector(".side-panel", { state: "visible" })
+  await reopen()
+  const openAfter = await isShown(page, ".side-panel")
+  await page.click('[data-action="side-panel"]')
+  await reopen()
+  const closedAfter = !(await isShown(page, ".side-panel"))
+  expect(openAfter && closedAfter, `${name}: 21d the open or closed side panel stays after a reload`, `open after reload ${openAfter}, closed after reload ${closedAfter}`)
+  await page.setViewportSize(home)
+  await page.waitForTimeout(300)
+
+  // 22. The Pages tab: a tap goes to the page, the current page has a frame, the
+  // page number shows "N / M", and a typed number jumps.
+  await ensureSide(page)
+  await page.waitForFunction(() => document.querySelectorAll(".pages-tab .thumb-item").length === 4)
+  await page.click('.pages-tab .thumb-item[data-page-id="p3"] .thumb-slot')
+  await page.waitForFunction(() => document.querySelector(".page-number")?.dataset.number === "3", null, { timeout: 3000 })
+  const frame22 = await page.$$eval(".pages-tab .thumb-item", (nodes) => nodes.filter((n) => n.dataset.current === "true").map((n) => n.dataset.pageId).join(","))
+  const label22 = await positionLabel(page)
+  await page.click(".page-number")
+  const input22 = await isShown(page, ".page-input")
+  await page.fill(".page-input", "2")
+  await page.press(".page-input", "Enter")
+  await page.waitForFunction(() => document.querySelector(".page-number")?.dataset.number === "2", null, { timeout: 3000 })
+  const label22b = await positionLabel(page)
+  await goToNumber(page, 99, 4)
+  const label22c = await positionLabel(page)
+  expect(frame22 === "p3" && label22 === "3 / 4" && input22 && label22b === "2 / 4" && label22c === "4 / 4", `${name}: 22 a tap goes to the page, the current page has a frame, and the page number "N / M" jumps`, `frame ${frame22}, ${label22}, typed 2: ${label22b}, typed 99: ${label22c}`)
+
+  // 23. Add a blank, a lined and a grid page after page 2. Draw on each. Reload.
+  await page.click('[data-tool="pen"]')
+  await goToNumber(page, 2)
+  await thumbMenu(page, "p2")
+  await shot(page, "13-page-menu")
+  await page.click('.menu [data-item="add-blank"]')
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 5)
+  let ids = await pageIds(page)
+  const blank = ids[2]
+  await thumbMenu(page, blank, "add-lined")
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 6)
+  ids = await pageIds(page)
+  const lined = ids[3]
+  await thumbMenu(page, lined, "add-grid")
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 7)
+  ids = await pageIds(page)
+  const grid = ids[4]
+  const kinds23 = [await pageData(page, blank, "kind"), await pageData(page, lined, "kind"), await pageData(page, grid, "kind")]
+  const order23 = ids.join(",")
+  expect(ids[0] === "p1" && ids[1] === "p2" && ids[5] === "p3" && ids[6] === "p4" && kinds23.join(",") === "blank,lined,grid", `${name}: 23a a blank, a lined and a grid page come after page 2`, `order ${order23}, kinds ${kinds23}`)
+  const white = []
+  const ink23 = []
+  for (const [position, id] of [[3, blank], [4, lined], [5, grid]]) {
+    await goToNumber(page, position)
+    await waitPageRendered(page, id)
+    await dragPage(page, id, { from: [0.2, 0.4], to: [0.8, 0.4] })
+    await page.waitForFunction(([id]) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset.strokes === "1", [id], { timeout: 3000 })
+    white.push(await pdfNonWhite(page, id))
+    ink23.push((await inkOf(page, id, [[0.5, 0.4]])).probes[0])
+    if (id === lined) await shot(page, "14-lined-page-with-ink")
+    if (id === grid) await shot(page, "15-grid-page-with-ink")
+  }
+  expect(white[0] === 0 && white[1] > 500 && white[2] > 500 && ink23.every((alpha) => alpha > 200), `${name}: 23b each template page shows its lines and takes ink`, `non-white pixels blank ${white[0]}, lined ${white[1]}, grid ${white[2]}, ink alpha ${ink23}`)
+  await page.waitForTimeout(500)
+  await reopen()
+  const after23 = await pageIds(page)
+  const strokes23 = [await strokesOf(page, blank), await strokesOf(page, lined), await strokesOf(page, grid)]
+  expect(after23.join(",") === order23 && strokes23.join(",") === "1,1,1" && (await pageData(page, lined, "kind")) === "lined", `${name}: 23c after a reload the pages, their order and their ink stay`, `order ${after23.join(",")}, strokes ${strokes23}`)
+  await ensureSide(page)
+  await page.evaluate(() => (document.querySelector(".pages-tab").scrollTop = 0))
+  const thumbInk = await page
+    .waitForFunction(() => document.querySelector('.pages-tab .thumb-item:nth-child(3) .thumb-frame canvas:nth-child(2)')?.width > 0, null, { timeout: 5000 })
+    .then(() => thumbHasInk(page, blank))
+  await page.waitForTimeout(1500)
+  expect(thumbInk || (await thumbHasInk(page, blank)), `${name}: 23d the picture of a page in the Pages tab shows its ink`, `blank page picture has ink ${await thumbHasInk(page, blank)}`)
+
+  // 24. Reorder by drag. WebKit: a long press and touch (the iPad). Chromium: the mouse (the Mac).
+  const first = (id) => `.pages-tab .thumb-item[data-page-id="${id}"]`
+  await ensureSide(page)
+  await page.evaluate(() => (document.querySelector(".pages-tab").scrollTop = 0))
+  await thumbsDrawn(page)
+  const before24 = await thumbIds(page)
+  if (name === "webkit") {
+    // A finger that moves at once scrolls the tab and moves nothing.
+    await touchDragThumb(page, first(blank), first("p1"), { holdMs: 0 })
+    const swipe = await thumbIds(page)
+    expect(swipe.join(",") === before24.join(",") && (await page.locator(".thumb-item.dragging, .thumb-item.armed").count()) === 0, `${name}: 24a a finger swipe with no long press moves nothing`, `order ${swipe.join(",")}`)
+    await touchDragThumb(page, first(blank), first("p1"))
+  } else {
+    await mouseDragThumb(page, first(blank), first("p1"))
+  }
+  await page.waitForFunction((id) => document.querySelector(".pages-tab .thumb-item")?.dataset.pageId === id, blank, { timeout: 3000 }).catch(() => undefined)
+  const moved = await thumbIds(page)
+  const columnMoved = await pageIds(page)
+  const want24 = [blank, "p1", "p2", lined, grid, "p3", "p4"]
+  expect(moved.join(",") === want24.join(",") && columnMoved.join(",") === want24.join(",") && (await strokesOf(page, blank)) === 1, `${name}: 24b a drag (${name === "webkit" ? "long press and touch" : "mouse"}) moves a page before another, with its ink`, `Pages tab ${moved.join(",")}, page column ${columnMoved.join(",")}`)
+  await reopen()
+  expect((await pageIds(page)).join(",") === want24.join(","), `${name}: 24c the new order stays after a reload`, (await pageIds(page)).join(","))
+
+  // 25. Rotate right turns the page and its ink. A stroke on the rotated page lands under the pointer.
+  await goToNumber(page, 2)
+  await waitPageRendered(page, "p1")
+  const ratioOf = (id) => page.evaluate((id) => { const b = document.querySelector(`.page[data-page-id="${id}"]`).getBoundingClientRect(); return b.width / b.height }, id)
+  const ratio0 = await ratioOf("p1")
+  const ink0 = await inkOf(page, "p1")
+  await thumbMenu(page, "p1", "rotate-right")
+  await page.waitForFunction(() => document.querySelector('.page[data-page-id="p1"]')?.dataset.rotation === "90" && document.querySelector('.page[data-page-id="p1"]')?.dataset.rendered === "1", null, { timeout: 10_000 })
+  const ratio1 = await ratioOf("p1")
+  const ink1 = await inkOf(page, "p1")
+  const content1 = await pdfNonWhite(page, "p1")
+  // A turn of 90 degrees to the right moves the point (x, y) to (1 - y, x).
+  expect(Math.abs(ratio0 - 0.707) < 0.02 && Math.abs(ratio1 - 1.414) < 0.03 && Math.abs(ink1.cx - (1 - ink0.cy)) < 0.02 && Math.abs(ink1.cy - ink0.cx) < 0.02 && content1 > 2000, `${name}: 25a Rotate right turns the page, its ink and its content together`, `ratio ${ratio0.toFixed(3)} -> ${ratio1.toFixed(3)}, ink center (${ink0.cx.toFixed(3)}, ${ink0.cy.toFixed(3)}) -> (${ink1.cx.toFixed(3)}, ${ink1.cy.toFixed(3)}), content pixels ${content1}`)
+  await goToNumber(page, 2)
+  const strokes25 = await strokesOf(page, "p1")
+  await dragPage(page, "p1", { from: [0.9, 0.1], to: [0.9, 0.3] })
+  await page.waitForFunction((want) => document.querySelector('.page[data-page-id="p1"]')?.dataset.strokes === String(want), strokes25 + 1, { timeout: 3000 })
+  const probe = await inkOf(page, "p1", [[0.9, 0.2], [0.5, 0.9]])
+  await shot(page, "16-rotated-page-with-ink")
+  await thumbMenu(page, "p1", "rotate-left")
+  await page.waitForFunction(() => document.querySelector('.page[data-page-id="p1"]')?.dataset.rotation === "0" && document.querySelector('.page[data-page-id="p1"]')?.dataset.rendered === "1", null, { timeout: 10_000 })
+  const back = await inkOf(page, "p1", [[0.2, 0.1]])
+  expect(probe.probes[0] > 200 && probe.probes[1] === 0 && back.probes[0] > 200 && back.pixels > ink0.pixels + 200, `${name}: 25b a stroke on the rotated page lands under the pointer, and Rotate left turns it back`, `alpha under the pointer ${probe.probes[0]}, blank ${probe.probes[1]}, after Rotate left: new stroke ${back.probes[0]}, ink pixels ${ink0.pixels} -> ${back.pixels}`)
+
+  // 26. Delete a page with ink. Undo brings it back with the ink.
+  await thumbMenu(page, grid, "delete")
+  await page.waitForSelector(".ask-dialog[open]")
+  const question = ((await page.textContent(".ask-dialog[open] .ask-text")) ?? "").trim()
+  await answerAsk(page)
+  await page.waitForFunction((id) => !document.querySelector(`.page[data-page-id="${id}"]`), grid, { timeout: 3000 })
+  const left = await pageIds(page)
+  const label26 = await positionLabel(page)
+  await page.click('[data-action="undo"]')
+  await page.waitForFunction((id) => !!document.querySelector(`.page[data-page-id="${id}"]`), grid, { timeout: 3000 })
+  const restored = await pageIds(page)
+  const strokes26 = await strokesOf(page, grid)
+  expect(question === "Delete page 5?" && left.length === 6 && !left.includes(grid) && label26.endsWith("/ 6") && restored.join(",") === want24.join(",") && strokes26 === 1, `${name}: 26 Delete asks first, hides the page with its ink, and Undo brings it back`, `question "${question}", pages ${left.length}, label ${label26}, after Undo ${restored.length} pages, strokes ${strokes26}`)
+
+  // 27. Join: add the pages of another PDF after page 3. They show the right content.
+  await thumbMenu(page, "p3", "join")
+  await page.waitForSelector(".join-dialog[open]")
+  const offered = await page.$$eval(".join-dialog .join-item", (nodes) => nodes.map((n) => n.dataset.id ?? "").length)
+  await page.fill(".join-search", "OUTLÍNE")
+  const filtered = await page.$$eval(".join-dialog .join-item", (nodes) => nodes.map((n) => n.textContent ?? ""))
+  await page.click(".join-dialog .join-item")
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 10, null, { timeout: 5000 })
+  const ids27 = await pageIds(page)
+  const joined = ids27.slice(6, 9)
+  const kinds27 = await Promise.all(joined.map((id) => pageData(page, id, "kind")))
+  await goToNumber(page, 7)
+  await waitPageRendered(page, joined[0])
+  const ratio27 = await page.evaluate((id) => { const b = document.querySelector(`.page[data-page-id="${id}"]`).getBoundingClientRect(); return b.width / b.height }, joined[0])
+  const content27 = await pdfNonWhite(page, joined[0])
+  const note27 = await page.evaluate((id) => document.querySelector(`.page[data-page-id="${id}"] .page-note`)?.hidden ?? true, joined[0])
+  expect(offered >= 2 && filtered.length === 1 && filtered[0].includes("outline-3-pages") && ids27[9] === "p4" && kinds27.every((k) => k === "joined") && Math.abs(ratio27 - 0.773) < 0.01 && content27 > 500 && note27, `${name}: 27a the pages of another PDF join after page 3 with the right content`, `offered ${offered}, filter shows ${filtered.length}, kinds ${kinds27}, Letter ratio ${ratio27.toFixed(3)}, content pixels ${content27}`)
+  await reopen()
+  await goToNumber(page, 8)
+  await waitPageRendered(page, joined[1])
+  expect((await pageIds(page)).slice(6, 9).join(",") === joined.join(",") && (await pdfNonWhite(page, joined[1])) > 500, `${name}: 27b the joined pages stay and render after a reload`, `${(await pageIds(page)).length} pages`)
+
+  // 28. Contents: a PDF with an outline lists its entries, nested entries fold, a tap goes to the page.
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="contents"]')
+  await page.waitForFunction(() => {
+    const tab = document.querySelector(".contents-tab")
+    return !!tab && (tab.querySelector(".contents-list") !== null || (tab.textContent ?? "").trim().length > 0) && !(tab.textContent ?? "").includes("Reading")
+  }, null, { timeout: 10_000 })
+  const none28 = ((await page.textContent(".contents-tab")) ?? "").trim()
+  await backToList()
+  await openFile("outline-3-pages")
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="contents"]')
+  await page.waitForSelector(".contents-tab .contents-row")
+  const rows = () => page.$$eval(".contents-tab .contents-row", (nodes) => nodes.map((n) => (n.querySelector(".contents-title")?.textContent ?? "").trim()))
+  const closed28 = await rows()
+  await page.click('.contents-tab .contents-fold')
+  const open28 = await rows()
+  await shot(page, "17-contents-tab")
+  await page.click('.contents-tab .contents-title:text-is("Section 1.1")')
+  await page.waitForFunction(() => document.querySelector(".page-number")?.dataset.number === "2", null, { timeout: 3000 })
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="contents"]')
+  await page.click('.contents-tab .contents-fold')
+  const folded28 = await rows()
+  expect(none28 === "This PDF has no table of contents." && closed28.join("|") === "Chapter One|Chapter Two" && open28.join("|") === "Chapter One|Section 1.1|Chapter Two" && folded28.length === 2, `${name}: 28a Contents lists the entries, folds nested ones, goes to the page, and shows a message for a PDF with none`, `no outline: "${none28}", closed ${closed28.join("|")}, open ${open28.join("|")}, page after the tap ${await positionLabel(page)}`)
+  const ids28 = await pageIds(page)
+  await thumbMenu(page, ids28[2], "delete")
+  await answerAsk(page)
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 2, null, { timeout: 3000 })
+  await page.click('.tab-button[data-tab="contents"]')
+  const deleted28 = await page.evaluate(() => {
+    const row = [...document.querySelectorAll(".contents-tab .contents-row")].find((r) => r.querySelector(".contents-title")?.textContent?.trim() === "Chapter Two")
+    return { grey: row?.classList.contains("deleted") ?? false, disabled: row?.querySelector(".contents-title")?.disabled ?? false }
+  })
+  await page.click('[data-action="undo"]')
+  await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 3, null, { timeout: 3000 })
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="contents"]')
+  const alive28 = await page.evaluate(() => {
+    const row = [...document.querySelectorAll(".contents-tab .contents-row")].find((r) => r.querySelector(".contents-title")?.textContent?.trim() === "Chapter Two")
+    return { grey: row?.classList.contains("deleted") ?? true, disabled: row?.querySelector(".contents-title")?.disabled ?? true }
+  })
+  expect(deleted28.grey && deleted28.disabled && !alive28.grey && !alive28.disabled, `${name}: 28b an entry of a deleted page is grey and does nothing, and Undo makes it work again`, `deleted ${JSON.stringify(deleted28)}, after Undo ${JSON.stringify(alive28)}`)
+  await backToList()
+
+  // 29. Bookmarks: mark two pages, the tab lists them, a tap goes there, unmark removes one.
+  await openFile("sample-4-pages")
+  const ids29 = await pageIds(page)
+  const bookmark = () => page.click('[data-action="bookmark"]')
+  const pressed = () => page.getAttribute('[data-action="bookmark"]', "aria-pressed")
+  await goToNumber(page, 2)
+  await bookmark()
+  await goToNumber(page, 5)
+  await bookmark()
+  const state29 = await pressed()
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="bookmarks"]')
+  await page.waitForSelector(".bookmarks-tab .bookmark-item")
+  const listed = await page.$$eval(".bookmarks-tab .bookmark-item", (nodes) => nodes.map((n) => n.dataset.pageId))
+  await page.evaluate(() => (document.querySelector(".bookmarks-tab").scrollTop = 0))
+  await thumbsDrawn(page).catch(() => undefined)
+  await shot(page, "18-bookmarks-tab")
+  await page.click(`.bookmarks-tab .bookmark-item[data-page-id="${ids29[1]}"]`)
+  await page.waitForFunction(() => document.querySelector(".page-number")?.dataset.number === "2", null, { timeout: 3000 })
+  const unpressed = await pressed()
+  await bookmark()
+  const after29 = await pressed()
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="bookmarks"]')
+  const left29 = await page.$$eval(".bookmarks-tab .bookmark-item", (nodes) => nodes.map((n) => n.dataset.pageId))
+  expect(state29 === "true" && listed.join(",") === [ids29[1], ids29[4]].join(",") && unpressed === "true" && after29 === "false" && left29.join(",") === ids29[4], `${name}: 29 two bookmarks list in the tab, a tap goes there, and the ribbon unmarks one`, `listed ${listed.length}, after the tap the ribbon is ${unpressed}, after unmark ${after29}, left ${left29.length}`)
+  await reopen()
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="bookmarks"]')
+  await page.waitForSelector(".bookmarks-tab .bookmark-item")
+  expect((await page.locator(".bookmarks-tab .bookmark-item").count()) === 1, `${name}: 29b the bookmarks stay after a reload`, `${await page.locator(".bookmarks-tab .bookmark-item").count()} bookmark`)
+
+  // 30. Search in a PDF: the tool panel at the right, the count, next and previous, marks.
+  const openTool = async () => {
+    if (!(await isShown(page, ".tool-panel"))) await page.click('[data-action="tool-panel"]')
+    await page.waitForSelector(".tool-panel", { state: "visible" })
+  }
+  const waitCount = (text) => page.waitForFunction((text) => document.querySelector(".search-count")?.textContent?.trim() === text, text, { timeout: 8000 }).then(() => true).catch(() => false)
+  const waitTotal = (total) => page.waitForFunction((total) => document.querySelector(".search-count")?.dataset.total === String(total), total, { timeout: 8000 }).then(() => true).catch(() => false)
+  const countNow = async () => ((await page.textContent(".search-count")) ?? "").trim()
+  await openTool()
+  const focus30 = await page.evaluate(() => document.activeElement?.className ?? "")
+  await page.fill(".search-field", "page")
+  const found30 = await waitCount("1 of 8")
+  await page.click('[data-action="search-next"]')
+  const next30 = await waitCount("2 of 8")
+  await page.click('[data-action="search-previous"]')
+  await page.click('[data-action="search-previous"]')
+  const wrap30 = await waitCount("8 of 8")
+  expect(focus30.includes("search-field") && found30 && next30 && wrap30, `${name}: 30a the search button opens the tool panel with the cursor in the field, and the count, next and previous work`, `focus "${focus30}", "page": ${await countNow()}`)
+  await page.fill(".search-field", "cafe")
+  const cafe = await waitCount("1 of 3")
+  await page.waitForFunction(() => document.querySelectorAll(".page[data-kind='joined'] .mark").length === 3, null, { timeout: 5000 }).catch(() => undefined)
+  const marks30 = await page.evaluate(() => {
+    const colors = (selector) => [...document.querySelectorAll(selector)].map((n) => getComputedStyle(n).backgroundColor)
+    return { joined: document.querySelectorAll(".page[data-kind='joined'] .mark").length, other: document.querySelectorAll(".page:not([data-kind='joined']) .mark").length, current: document.querySelectorAll(".mark.current").length, plain: colors(".mark:not(.current)")[0] ?? "", strong: colors(".mark.current")[0] ?? "" }
+  })
+  expect(cafe && marks30.joined === 3 && marks30.other === 0 && marks30.current === 1 && marks30.plain !== marks30.strong && marks30.plain.startsWith("rgba(255, 214, 0"), `${name}: 30b every match on a joined page has a yellow mark and the current match has a stronger one`, `count ${await countNow()}, marks ${JSON.stringify(marks30)}`)
+  await page.click('[data-action="search-next"]')
+  const second = await waitCount("2 of 3")
+  await page.click('[data-action="search-previous"]')
+  await page.click('[data-action="search-previous"]')
+  const third = await waitCount("3 of 3")
+  const place30 = await positionLabel(page)
+  await page.fill(".search-field", "CAFÉ")
+  const folded30 = await waitCount("1 of 3")
+  await page.fill(".search-field", "creme")
+  const accent30 = await waitCount("1 of 1")
+  await page.fill(".search-field", "sample")
+  const own30 = await waitCount("1 of 4")
+  expect(second && third && Number(place30.split(" ")[0]) >= 7 && folded30 && accent30 && own30, `${name}: 30c next and previous scroll to the match, case and accents do not count, and a joined page is searched`, `3 of 3 at page ${place30}, "CAFÉ" ${folded30}, "creme" ${accent30}, "sample" (own pages only, not the 3 template pages) ${own30}`)
+  await page.fill(".search-field", "cafe")
+  await waitCount("1 of 3")
+  await thumbMenu(page, joined[0], "delete")
+  await answerAsk(page)
+  await openTool()
+  const skipped30 = await waitTotal(1)
+  await page.click('[data-action="undo"]')
+  const back30 = await waitTotal(3)
+  expect(skipped30 && back30, `${name}: 30d a deleted page is not searched, and Undo brings its matches back`, `after Delete ${skipped30}, after Undo ${back30}`)
+  // WHY a new search: the cursor goes to the first match, so the marks show in the shot.
+  await page.fill(".search-field", "")
+  await page.fill(".search-field", "cafe")
+  await waitCount("1 of 3")
+  await openTool()
+  await page.waitForSelector(".page[data-kind='joined'][data-rendered='1']", { timeout: 10_000 })
+  await shot(page, name === "webkit" ? "19-search-768" : "20-search-1180")
+  const other = name === "webkit" ? { width: 1180, height: 820 } : { width: 768, height: 1024 }
+  await page.setViewportSize(other)
+  await page.waitForTimeout(800)
+  await page.waitForSelector(".page[data-kind='joined'][data-rendered='1']", { timeout: 10_000 })
+  await shot(page, name === "webkit" ? "20-search-1180" : "19-search-768")
+  await page.setViewportSize(home)
+  await page.waitForTimeout(300)
+  await page.focus(".search-field")
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(300)
+  const closed30 = !(await isShown(page, ".tool-panel")) && (await page.locator(".mark").count()) === 0
+  await page.keyboard.press("Meta+f")
+  await page.waitForTimeout(300)
+  const keyboard30 = (await isShown(page, ".tool-panel")) && (await page.evaluate(() => document.activeElement?.className ?? "")).includes("search-field")
+  expect(closed30 && keyboard30, `${name}: 30e Esc closes the tool panel and takes the marks away, and Cmd+F opens it with the cursor in the field`, `closed ${closed30}, Cmd+F opens ${keyboard30}`)
+  await page.keyboard.press("Escape")
+  await backToList()
+  await openFile("no-text-1-page")
+  await openTool()
+  await page.fill(".search-field", "a")
+  const message30 = await page
+    .waitForFunction(() => document.querySelector(".search-note")?.textContent === "This PDF has no searchable text.", null, { timeout: 8000 })
+    .then(() => true)
+    .catch(() => false)
+  expect(message30, `${name}: 30f a PDF with no text shows "This PDF has no searchable text."`, `note "${await page.textContent(".search-note")}"`)
+  await page.keyboard.press("Escape")
+  await backToList()
+
+  // 31. Lock: the page tools hide or do nothing. Navigation, Contents, Bookmarks and Search still work.
+  await openFile("sample-4-pages")
+  await page.click('[data-action="lock"]')
+  await ensureSide(page)
+  await page.evaluate(() => (document.querySelector(".pages-tab").scrollTop = 0))
+  const idsLock = await thumbIds(page)
+  const addShown = await isShown(page, ".thumb-add")
+  await thumbMenu(page, idsLock[1])
+  const items31 = await page.$$eval(".menu .menu-item", (nodes) => nodes.map((n) => n.dataset.item))
+  await page.keyboard.press("Escape")
+  await page.waitForSelector(".menu", { state: "detached" }).catch(() => undefined)
+  if (name === "webkit") await touchDragThumb(page, `.pages-tab .thumb-item[data-page-id="${idsLock[2]}"]`, `.pages-tab .thumb-item[data-page-id="${idsLock[0]}"]`)
+  else await mouseDragThumb(page, `.pages-tab .thumb-item[data-page-id="${idsLock[2]}"]`, `.pages-tab .thumb-item[data-page-id="${idsLock[0]}"]`)
+  const afterDrag = await thumbIds(page)
+  const menuAfter = await page.locator(".menu").count()
+  expect(!addShown && items31.join(",") === "bookmark" && afterDrag.join(",") === idsLock.join(",") && menuAfter === 0, `${name}: 31a with Lock the add button hides, the page menu has only Bookmark, and a drag moves nothing and opens no menu`, `add button shown ${addShown}, menu ${items31}, order kept ${afterDrag.join(",") === idsLock.join(",")}, menu after the drag ${menuAfter}`)
+  await page.click(`.pages-tab .thumb-item[data-page-id="${idsLock[3]}"] .thumb-slot`)
+  await page.waitForFunction(() => document.querySelector(".page-number")?.dataset.number === "4", null, { timeout: 3000 })
+  await page.click('[data-action="bookmark"]')
+  const marked31 = (await page.getAttribute('[data-action="bookmark"]', "aria-pressed")) === "true"
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="bookmarks"]')
+  const listed31 = await page.locator(".bookmarks-tab .bookmark-item").count()
+  await page.click('[data-action="bookmark"]')
+  await openTool()
+  await page.fill(".search-field", "sample")
+  const search31 = await waitCount("1 of 4")
+  await page.keyboard.press("Escape")
+  await backToList()
+  await openFile("outline-3-pages")
+  await ensureSide(page)
+  await page.click('.tab-button[data-tab="contents"]')
+  await page.waitForSelector(".contents-tab .contents-row")
+  await page.click('.contents-tab .contents-title:text-is("Chapter Two")')
+  await page.waitForFunction(() => document.querySelector(".page-number")?.dataset.number === "3", null, { timeout: 3000 })
+  expect(marked31 && listed31 === 2 && search31, `${name}: 31b with Lock a tap on a page, the bookmark button, the Bookmarks tab and Search still work`, `bookmark on ${marked31}, listed ${listed31}, search ${search31}`)
+  expect((await positionLabel(page)) === "3 / 3", `${name}: 31c with Lock Contents still goes to the page`, await positionLabel(page))
+  await page.click('[data-action="lock"]')
+  await backToList()
+
+  // 32. The toolbar at 768 px and the UI scale of 100% has at most 2 rows. Its buttons stay 44 px.
+  await openFile("sample-4-pages")
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.waitForTimeout(300)
+  const rows32 = await toolbarRows(page)
+  await page.click('[data-tool="eraser"]')
+  const rowsEraser = await toolbarRows(page)
+  await page.click('[data-tool="pen"]')
+  const small32 = await page.evaluate(() => [...document.querySelectorAll(".view-bar button")].filter((b) => b.getClientRects().length > 0).map((b) => ({ name: b.dataset.action ?? b.dataset.tool ?? b.className, w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height) })).filter((b) => b.w < 44 || b.h < 44))
+  await shot(page, "21-toolbar-768")
+  expect(rows32 <= 2 && rowsEraser <= 2 && small32.length === 0, `${name}: 32 the toolbar has at most 2 rows at 768 px, also with the eraser, and every button is at least 44 px`, `rows ${rows32}, with the eraser ${rowsEraser}, small buttons ${JSON.stringify(small32)}`)
+  await page.setViewportSize(home)
+  await page.waitForTimeout(300)
+
+  // 33. The bytes of every PDF stay the same after all page actions.
+  const stored = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("x-pdf-files")
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const store = db.transaction("pdfs", "readonly").objectStore("pdfs")
+    const ask = (request) => new Promise((resolve) => (request.onsuccess = () => resolve(request.result)))
+    // WHY: a transaction ends when the code waits for something else than a request.
+    const keys = await ask(store.getAllKeys())
+    const values = await Promise.all(keys.map((key) => ask(store.get(key))))
+    const result = []
+    for (const [index, value] of values.entries()) {
+      const bytes = value instanceof Uint8Array ? value : new Uint8Array(value)
+      const digest = await crypto.subtle.digest("SHA-256", bytes)
+      result.push({ key: keys[index], sha: Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("") })
+    }
+    return result
+  })
+  const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
+  const wanted = [sha(readFileSync(SAMPLE)), sha(outlinePdf), sha(noTextPdf)]
+  expect(stored.every((entry) => entry.key === entry.sha) && wanted.every((hash) => stored.some((entry) => entry.key === hash)), `${name}: 33 the stored PDF bytes keep their SHA-256 after all page actions`, `${stored.length} stored PDFs, each key equals the SHA-256 of its bytes, the 3 test PDFs match the files made by the check`)
+  await backToList()
+}
 
 // ---- One browser -----------------------------------------------------------------
 
@@ -825,6 +1466,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     const ink20 = await strokeCount(page)
     expect(ink20 > 0, `${name}: 20f the moved PDF opens with its ink`, `strokes ${ink20}`)
     await page.click('[data-action="back"]')
+
+    // ---- Unit 1.5 ---------------------------------------------------------------
+
+    await checkUnit15(name, page, shot)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
