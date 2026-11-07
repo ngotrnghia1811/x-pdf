@@ -1,5 +1,5 @@
-import { strokeOutline } from "../ink/stroke-outline"
-import { strokePoints, type StrokeItem } from "../ink/stroke-model"
+import { savedOutline } from "../ink/stroke-outline"
+import type { StrokeItem } from "../ink/stroke-model"
 import { LINE_COLOR, LINE_WIDTH, templateLines } from "../viewer/template-art"
 import type { TemplateKind } from "../pages/page-model"
 
@@ -54,7 +54,7 @@ export function outlineOperators(outline: readonly (readonly number[])[]): strin
 }
 
 function strokeOperators(stroke: StrokeItem): string {
-  const path = outlineOperators(strokeOutline(strokePoints(stroke), stroke.width, true))
+  const path = outlineOperators(savedOutline(stroke))
   return path === "" ? "" : `${colorOperands(stroke.color)} rg\n${path}`
 }
 

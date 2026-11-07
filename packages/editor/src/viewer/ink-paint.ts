@@ -1,7 +1,7 @@
 import { HIGHLIGHTER_ALPHA } from "../app/presets"
 import type { FlatPoints } from "../ink/point-codec"
-import { strokeOutline } from "../ink/stroke-outline"
-import { strokePoints, type StrokeItem } from "../ink/stroke-model"
+import { savedOutline, strokeOutline } from "../ink/stroke-outline"
+import type { ShapeKind, StrokeItem } from "../ink/stroke-model"
 import type { Matrix } from "../pages/rotation"
 
 // Draws strokes on a canvas.
@@ -30,7 +30,7 @@ const pathCache = new WeakMap<StrokeItem, Path2D>()
 function strokePath(stroke: StrokeItem): Path2D {
   let path = pathCache.get(stroke)
   if (!path) {
-    path = outlinePath(strokeOutline(strokePoints(stroke), stroke.width, true))
+    path = outlinePath(savedOutline(stroke))
     pathCache.set(stroke, path)
   }
   return path
@@ -65,10 +65,10 @@ export function paintStrokes(canvas: HTMLCanvasElement, strokes: StrokeItem[], p
 
 // Draws the stroke in progress. The transform maps page units to the pixels
 // of the live canvas.
-export function paintLive(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean): void {
+export function paintLive(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind): void {
   if (points.length < 2) return
   ctx.globalAlpha = highlighter ? HIGHLIGHTER_ALPHA : 1
   ctx.fillStyle = color
-  ctx.fill(outlinePath(strokeOutline(points, width, false)))
+  ctx.fill(outlinePath(strokeOutline(points, width, shape !== undefined, shape)))
   ctx.globalAlpha = 1
 }

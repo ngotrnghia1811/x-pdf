@@ -51,6 +51,12 @@ export class LiveShare implements LiveStrokeListener {
     this.schedule()
   }
 
+  // Hold to shape replaced the points. flush() then sends the whole shape.
+  reset(): void {
+    this.sent = 0
+    this.schedule()
+  }
+
   end(): void {
     this.stopSending()
   }
@@ -71,7 +77,9 @@ export class LiveShare implements LiveStrokeListener {
     const info = this.info
     if (!info) return
     const points = this.live.points
-    const message = liveMessage(info, this.sent / 2, points.slice(this.sent))
+    // WHY all points while a shape shows: see live-message.ts.
+    const shape = this.live.shape ?? undefined
+    const message = shape ? liveMessage(info, 0, points, shape) : liveMessage(info, this.sent / 2, points.slice(this.sent))
     this.sent = points.length
     this.awareness.setLocalStateField("live", message)
   }

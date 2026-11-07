@@ -1,11 +1,11 @@
 import type { FlatPoints } from "./point-codec"
-import type { InkTool } from "./stroke-model"
+import type { InkTool, ShapeKind } from "./stroke-model"
 
 // The stroke in progress (the live stroke).
 //
 // WHY a module of its own: the hub sends the live stroke to the other screen
 // while the user draws (Q-A 1.5). That code (sync/live-share.ts) listens
-// here, with the four events: start, points, end and cancel.
+// here, with the events: start, points, reset, end and cancel.
 
 export interface LiveStrokeStart {
   id: string // the id of the saved stroke, so another device can match it
@@ -18,6 +18,8 @@ export interface LiveStrokeStart {
 export interface LiveStrokeListener {
   start(info: LiveStrokeStart): void
   points(added: FlatPoints): void
+  // Hold to shape replaced all the points with a clean shape (unit 2.2).
+  reset(points: FlatPoints, shape: ShapeKind): void
   end(): void
   cancel(): void
 }
@@ -25,6 +27,9 @@ export interface LiveStrokeListener {
 export class LiveStroke {
   info: LiveStrokeStart | null = null
   readonly points: FlatPoints = []
+  // The clean shape after hold to shape, else null. The stroke then takes no
+  // more points.
+  shape: ShapeKind | null = null
   // Points that the browser predicts. The view draws them, and the next real
   // point replaces them. They are never saved.
   predicted: FlatPoints = []
@@ -43,11 +48,13 @@ export class LiveStroke {
     this.info = info
     this.points.length = 0
     this.predicted = []
+    this.shape = null
     for (const l of this.listeners) l.start(info)
   }
 
   add(added: FlatPoints): void {
-    if (!this.info || added.length === 0) return
+    // WHY: a shape is final. More pen movement before pen up does not change it.
+    if (!this.info || added.length === 0 || this.shape) return
     // WHY: a pen that rests gives the same point again. It adds nothing.
     const fresh: FlatPoints = []
     for (let i = 0; i + 1 < added.length; i += 2) {
@@ -63,16 +70,28 @@ export class LiveStroke {
     for (const l of this.listeners) l.points(fresh)
   }
 
+  // Replaces the points with a clean shape.
+  replace(points: FlatPoints, shape: ShapeKind): void {
+    if (!this.info || this.shape) return
+    this.points.length = 0
+    this.points.push(...points)
+    this.predicted = []
+    this.shape = shape
+    for (const l of this.listeners) l.reset(points, shape)
+  }
+
   // Ends the stroke and returns it, or null when no stroke was in progress.
-  end(): { info: LiveStrokeStart; points: FlatPoints } | null {
+  end(): { info: LiveStrokeStart; points: FlatPoints; shape: ShapeKind | null } | null {
     const info = this.info
     if (!info) return null
     const points = this.points.slice()
+    const shape = this.shape
     this.info = null
     this.points.length = 0
     this.predicted = []
+    this.shape = null
     for (const l of this.listeners) l.end()
-    return { info, points }
+    return { info, points, shape }
   }
 
   cancel(): void {
@@ -80,6 +99,7 @@ export class LiveStroke {
     this.info = null
     this.points.length = 0
     this.predicted = []
+    this.shape = null
     for (const l of this.listeners) l.cancel()
   }
 }

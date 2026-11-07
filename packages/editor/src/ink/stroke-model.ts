@@ -14,6 +14,15 @@ export const STROKE_FORMAT = 1
 
 export type InkTool = "pen" | "highlighter"
 
+// The clean shape that hold to shape made (unit 2.2). A circle is an "ellipse".
+export type ShapeKind = "line" | "box" | "ellipse"
+
+// WHY a check: another version can write another word. Then the stroke is a
+// normal stroke.
+export function readShape(value: unknown): ShapeKind | undefined {
+  return value === "line" || value === "box" || value === "ellipse" ? value : undefined
+}
+
 export interface StrokeItem {
   v: number // format version
   id: string
@@ -23,6 +32,10 @@ export interface StrokeItem {
   pts: Uint8Array // see point-codec.ts
   dev: string // the id of the device that drew the stroke
   t: number // the time of pen up, in ms since 1970
+  // Set when the points are a clean shape. The outline then keeps its sharp
+  // corners (stroke-outline.ts). WHY an optional field and not a new version:
+  // an older build ignores the field and draws the stroke as a normal stroke.
+  shape?: ShapeKind
 }
 
 export function randomId(): string {
@@ -31,14 +44,33 @@ export function randomId(): string {
 }
 
 // `id` is the id of the live stroke, when the view made one.
-export function makeStroke(input: { id?: string; tool: InkTool; color: string; width: number; points: FlatPoints; device: string; time: number }): StrokeItem {
-  return { v: STROKE_FORMAT, id: input.id ?? randomId(), tool: input.tool, color: input.color, width: input.width, pts: encodePoints(input.points), dev: input.device, t: input.time }
+export function makeStroke(input: { id?: string; tool: InkTool; color: string; width: number; points: FlatPoints; device: string; time: number; shape?: ShapeKind }): StrokeItem {
+  const stroke: StrokeItem = { v: STROKE_FORMAT, id: input.id ?? randomId(), tool: input.tool, color: input.color, width: input.width, pts: encodePoints(input.points), dev: input.device, t: input.time }
+  // WHY not `shape: undefined`: the document would store the empty field.
+  if (input.shape) stroke.shape = input.shape
+  return stroke
 }
 
 // A piece of a stroke after a part erase. It keeps the look and the device of
-// the stroke, and gets a new id.
+// the stroke, and gets a new id. WHY it keeps the shape: the pieces of a box
+// then keep the sharp corners that the box had.
 export function strokePiece(stroke: StrokeItem, points: FlatPoints): StrokeItem {
   return { ...stroke, id: randomId(), pts: encodePoints(points) }
+}
+
+// A copy of the stroke with other points, a new id and the same look. The
+// lasso uses it to move, scale and recolor (a stroke never changes in place).
+export function strokeCopy(stroke: StrokeItem, change: { points?: FlatPoints; width?: number; color?: string }): StrokeItem {
+  const copy: StrokeItem = { ...stroke, id: randomId() }
+  if (change.points) copy.pts = encodePoints(change.points)
+  if (change.width !== undefined) copy.width = change.width
+  if (change.color !== undefined) copy.color = change.color
+  return copy
+}
+
+// The shape of a stroke, or undefined for a normal stroke.
+export function strokeShape(stroke: StrokeItem): ShapeKind | undefined {
+  return readShape(stroke.shape)
 }
 
 // WHY the checks: a stroke can come from another device with a newer format.

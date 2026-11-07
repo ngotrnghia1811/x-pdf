@@ -3,10 +3,12 @@ import type { PinStore } from "../app/pins"
 import { saveToolPrefs, type ToolPrefs, type ViewState } from "../app/prefs"
 import type { ToolbarButtonId } from "../app/toolbar-buttons"
 import type { EraserSweep } from "../ink/eraser"
+import { HoldDetector } from "../ink/hold-detector"
 import type { InkDoc } from "../ink/ink-doc"
 import { LiveStroke } from "../ink/live-stroke"
 import type { FlatPoints } from "../ink/point-codec"
-import { makeStroke, randomId } from "../ink/stroke-model"
+import { detectShape } from "../ink/shape-detect"
+import { makeStroke, randomId, type ShapeKind } from "../ink/stroke-model"
 import type { OutlineItem } from "../pages/outline-map"
 import type { PageList } from "../pages/page-list"
 import type { TemplateKind } from "../pages/page-model"
@@ -82,6 +84,8 @@ export class PdfView implements ViewInputHost {
   private readonly liveCanvas: HTMLCanvasElement
   private readonly toolbar: Toolbar
   private readonly live = new LiveStroke()
+  // Hold to shape: the pen held still at the end of a stroke (unit 2.2).
+  private readonly hold = new HoldDetector(() => this.shapeLiveStroke())
   private readonly input: ViewInput
   private readonly cleanups: (() => void)[] = []
   private liveFrame = 0
@@ -376,6 +380,7 @@ export class PdfView implements ViewInputHost {
     const pick = prefs[prefs.tool]
     this.live.start({ id: randomId(), page: point.key, tool: prefs.tool, color: pick.color, width: pick.width })
     this.live.add([point.x, point.y])
+    this.hold.start(event.clientX, event.clientY)
     this.scheduleLivePaint()
     return true
   }
@@ -394,7 +399,8 @@ export class PdfView implements ViewInputHost {
       return
     }
     const info = this.live.info
-    if (!info) return
+    // WHY: a clean shape is final. More pen movement does not change it.
+    if (!info || this.live.shape) return
     // WHY: another device can delete the page during a stroke. The stroke
     // then keeps its points, and the ink array keeps the stroke.
     const index = this.column.indexOfKey(info.page)
@@ -411,17 +417,31 @@ export class PdfView implements ViewInputHost {
       if (point) ahead.push(point.x, point.y)
     }
     this.live.predicted = ahead
+    const lastEvent = events[events.length - 1]
+    if (lastEvent) this.hold.move(lastEvent.clientX, lastEvent.clientY)
+    this.scheduleLivePaint()
+  }
+
+  // The pen held still for 0.5 s: a line, a box or a circle replaces the stroke
+  // if the stroke is one. Else nothing changes (Q-A 14.4 lines 5 and 6).
+  private shapeLiveStroke(): void {
+    const info = this.live.info
+    if (!info || this.live.shape) return
+    const found = detectShape(this.live.points, this.column.layout.scale, info.tool)
+    if (!found) return
+    this.live.replace(found.points, found.kind)
     this.scheduleLivePaint()
   }
 
   drawEnd(event: PointerEvent | null): void {
+    this.hold.stop()
     if (this.eraserLast) {
       this.eraserLast = null
       this.options.ink.endStep()
       return
     }
     const info = this.live.info
-    if (info && event) {
+    if (info && event && !this.live.shape) {
       const index = this.column.indexOfKey(info.page)
       const point = index < 0 ? null : this.column.pagePoint(event.clientX, event.clientY, index)
       if (point) this.live.add([point.x, point.y])
@@ -429,13 +449,14 @@ export class PdfView implements ViewInputHost {
     const result = this.live.end()
     this.scheduleLivePaint()
     if (!result || result.points.length === 0) return
-    const { info: start, points } = result
-    this.options.ink.addStroke(start.page, makeStroke({ id: start.id, tool: start.tool, color: start.color, width: start.width, points, device: this.options.device, time: Date.now() }))
+    const { info: start, points, shape } = result
+    this.options.ink.addStroke(start.page, makeStroke({ id: start.id, tool: start.tool, color: start.color, width: start.width, points, device: this.options.device, time: Date.now(), ...(shape ? { shape } : {}) }))
     this.options.ink.endStep()
     this.options.onInkChange()
   }
 
   drawCancel(): void {
+    this.hold.stop()
     this.eraserLast = null
     this.live.cancel()
     this.options.ink.endStep()
@@ -489,7 +510,7 @@ export class PdfView implements ViewInputHost {
     const dpr = window.devicePixelRatio || 1
     const layout = this.column.layout
     const s = layout.scale * dpr
-    const paint = (key: string, points: FlatPoints, width: number, color: string, highlighter: boolean): void => {
+    const paint = (key: string, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind): void => {
       const index = this.column.indexOfKey(key)
       const rect = layout.pages[index]
       const entry = this.column.surfaceAt(index)?.entry
@@ -497,14 +518,14 @@ export class PdfView implements ViewInputHost {
       // The points are in the unrotated page. The matrix turns them to the page as shown.
       const [a, b, c, d, e, f] = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
       ctx.setTransform(s * a, s * b, s * c, s * d, s * e + (rect.x - this.scroller.scrollLeft) * dpr, s * f + (rect.y - this.scroller.scrollTop) * dpr)
-      paintLive(ctx, points, width, color, highlighter)
+      paintLive(ctx, points, width, color, highlighter, shape)
     }
     const remote = this.remoteLive?.strokes() ?? []
     // WHY the data field: the browser check reads it to find a remote stroke.
     this.liveCanvas.dataset["remote"] = String(remote.length)
-    for (const stroke of remote) paint(stroke.page, stroke.points, stroke.width, stroke.color, stroke.tool === "highlighter")
+    for (const stroke of remote) paint(stroke.page, stroke.points, stroke.width, stroke.color, stroke.tool === "highlighter", stroke.shape)
     const info = this.live.info
-    if (info) paint(info.page, [...this.live.points, ...this.live.predicted], info.width, info.color, info.tool === "highlighter")
+    if (info) paint(info.page, [...this.live.points, ...this.live.predicted], info.width, info.color, info.tool === "highlighter", this.live.shape ?? undefined)
   }
 
   // ---- Undo -------------------------------------------------------------------
