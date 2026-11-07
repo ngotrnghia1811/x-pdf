@@ -313,6 +313,14 @@ async function boot(): Promise<void> {
       tools: loadToolPrefs(),
       viewState: loadViewState(),
       statusElement: barEnd,
+      outline: () => pdf.outline(),
+      candidates: () =>
+        library
+          .allFiles()
+          .filter((other) => other.id !== fileId && other.trashedAt === null)
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((other) => ({ id: other.id, name: other.name, sha256: other.sha256, pageCount: other.pageCount, onDevice: hub.hasBytes(other.sha256) })),
+      keepSource: (sha256) => library.addSources(fileId, [sha256]),
       onBack: () => (location.hash = "#/"),
       onError: message,
       onViewState: saveViewState,

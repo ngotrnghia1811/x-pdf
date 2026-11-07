@@ -88,16 +88,21 @@ export function saveToolPrefs(prefs: ToolPrefs): void {
   writeJson(TOOLS_KEY, prefs)
 }
 
-// Lock and the hidden toolbar (Q-A 7.4 lines 2 and 3). One state for every
-// PDF on this device. Not synced.
+// Lock, the hidden toolbar (Q-A 7.4 lines 2 and 3) and the two panels
+// (Q-A 10.3 line 1, Q-A 10.4). One state for every PDF on this device. Not
+// synced. The panels are a view state, not a setting.
 export interface ViewState {
   locked: boolean
   toolbarHidden: boolean
+  // The side panel at the left: Pages, Contents, Bookmarks.
+  sidePanel: boolean
+  // The tool panel at the right: Search.
+  toolPanel: boolean
 }
 
 export function loadViewState(): ViewState {
   const v = readJson(VIEW_STATE_KEY) as Partial<ViewState> | null
-  return { locked: v?.locked === true, toolbarHidden: v?.toolbarHidden === true }
+  return { locked: v?.locked === true, toolbarHidden: v?.toolbarHidden === true, sidePanel: v?.sidePanel === true, toolPanel: v?.toolPanel === true }
 }
 
 export function saveViewState(state: ViewState): void {

@@ -4,12 +4,14 @@ import type { Tool, ToolPrefs } from "../app/prefs"
 import { SIZE_RANGES } from "../app/sizes"
 import { SizeSlider } from "./size-slider"
 
-// The top bar of the PDF view: Back, the three tools, the eraser mode, the
-// colors and the size of the current tool, Undo, Redo, the zoom, Lock, the
+// The top bar of the PDF view: the side panel button, Back, the three tools,
+// the eraser mode, the colors and the size of the current tool, Undo, Redo,
+// the zoom, the page number, the bookmark button, the search button, Lock, the
 // sync status, the cog, and the button that hides the bar.
 //
 // Lock (Q-A 7.4 line 2): the tools, the colors, the size, Undo and Redo hide.
-// The size, Lock and the hidden bar are tool states, not settings (Q-A 7.4).
+// The page number, the bookmark button and the search button stay: they do not
+// draw. The size, Lock and the hidden bar are tool states, not settings (Q-A 7.4).
 
 export interface ToolbarActions {
   back(): void
@@ -19,6 +21,11 @@ export interface ToolbarActions {
   fitWidth(): void
   lock(locked: boolean): void
   hide(): void
+  sidePanel(): void
+  toolPanel(): void
+  bookmark(): void
+  // The user typed a page number (from 1) in the page number field.
+  goToNumber(number: number): void
 }
 
 function button(label: string, className: string, title = label): HTMLButtonElement {
@@ -43,6 +50,13 @@ export class Toolbar {
   private readonly redoButton: HTMLButtonElement
   private readonly lockButton: HTMLButtonElement
   private readonly zoomLabel: HTMLElement
+  private readonly sideButton: HTMLButtonElement
+  private readonly searchButton: HTMLButtonElement
+  private readonly bookmarkButton: HTMLButtonElement
+  private readonly pageButton: HTMLButtonElement
+  private readonly pageInput: HTMLInputElement
+  private pageCount = 0
+  private pageNumber = 0
   private scale = 1 // CSS px per page unit, for the size preview
 
   constructor(
@@ -53,10 +67,14 @@ export class Toolbar {
   ) {
     const bar = document.createElement("header")
     bar.className = "view-bar"
+    this.sideButton = button("", "bar-button side-toggle", "Side panel: pages, contents, bookmarks")
+    this.sideButton.dataset["action"] = "side-panel"
+    this.sideButton.append(icon("sidebar"))
+    this.sideButton.addEventListener("click", () => actions.sidePanel())
     const back = button("‹ Files", "bar-button back", "Back to the files")
     back.dataset["action"] = "back"
     back.addEventListener("click", () => actions.back())
-    bar.append(back)
+    bar.append(this.sideButton, back)
 
     this.tools = document.createElement("div")
     this.tools.className = "bar-group"
@@ -99,6 +117,39 @@ export class Toolbar {
     this.zoomLabel.className = "zoom-label"
     zoom.append(fit, this.zoomLabel)
 
+    // The page number "12 / 240". A tap turns it into a field for a number.
+    const pages = document.createElement("div")
+    pages.className = "bar-group page-group"
+    this.pageButton = button("", "bar-button page-number", "Go to a page")
+    this.pageButton.dataset["action"] = "page-number"
+    this.pageButton.addEventListener("click", () => this.editPageNumber())
+    this.pageInput = document.createElement("input")
+    this.pageInput.type = "text"
+    this.pageInput.inputMode = "numeric"
+    this.pageInput.className = "page-input"
+    this.pageInput.setAttribute("aria-label", "Page number")
+    this.pageInput.hidden = true
+    this.pageInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        const number = Number.parseInt(this.pageInput.value, 10)
+        this.closePageInput()
+        if (Number.isFinite(number)) actions.goToNumber(number)
+      } else if (event.key === "Escape") {
+        event.stopPropagation()
+        this.closePageInput()
+      }
+    })
+    this.pageInput.addEventListener("blur", () => this.closePageInput())
+    this.bookmarkButton = button("", "bar-button bookmark", "Bookmark this page")
+    this.bookmarkButton.dataset["action"] = "bookmark"
+    this.bookmarkButton.addEventListener("click", () => actions.bookmark())
+    pages.append(this.pageButton, this.pageInput, this.bookmarkButton)
+
+    this.searchButton = button("", "bar-button search-toggle", "Search in this PDF")
+    this.searchButton.dataset["action"] = "tool-panel"
+    this.searchButton.append(icon("search"))
+    this.searchButton.addEventListener("click", () => actions.toolPanel())
+
     this.lockButton = button("", "bar-button lock")
     this.lockButton.dataset["action"] = "lock"
     this.lockButton.addEventListener("click", () => {
@@ -116,13 +167,13 @@ export class Toolbar {
     hide.addEventListener("click", () => actions.hide())
     end.append(hide)
 
-    bar.append(this.tools, this.swatches, this.slider.element, this.history, zoom, this.lockButton, end)
+    bar.append(this.tools, this.swatches, this.slider.element, this.history, zoom, pages, this.searchButton, this.lockButton, end)
 
     // WHY: a toolbar button must not keep the focus after a tap. The next
     // stylus contact on the page then starts from a clean state (Q-A 6.2).
     bar.addEventListener("click", () => {
       const focused = document.activeElement
-      if (focused instanceof HTMLElement && bar.contains(focused)) focused.blur()
+      if (focused instanceof HTMLButtonElement && bar.contains(focused)) focused.blur()
     })
     this.element = bar
     this.render()
@@ -139,6 +190,41 @@ export class Toolbar {
 
   setZoom(zoom: number): void {
     this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`
+  }
+
+  // The page at the reading line: its place from 1 and the count of pages.
+  setPosition(number: number, count: number): void {
+    this.pageNumber = number
+    this.pageCount = count
+    this.pageButton.textContent = `${number} / ${count}`
+    this.pageButton.dataset["number"] = String(number)
+    this.pageButton.dataset["count"] = String(count)
+  }
+
+  setBookmarked(bookmarked: boolean): void {
+    this.bookmarkButton.replaceChildren(icon(bookmarked ? "bookmarked" : "bookmark"))
+    this.bookmarkButton.setAttribute("aria-pressed", String(bookmarked))
+    this.bookmarkButton.title = bookmarked ? "Remove the bookmark of this page" : "Bookmark this page"
+    this.bookmarkButton.setAttribute("aria-label", this.bookmarkButton.title)
+  }
+
+  setPanels(side: boolean, tool: boolean): void {
+    this.sideButton.setAttribute("aria-pressed", String(side))
+    this.searchButton.setAttribute("aria-pressed", String(tool))
+  }
+
+  private editPageNumber(): void {
+    this.pageButton.hidden = true
+    this.pageInput.hidden = false
+    this.pageInput.value = String(this.pageNumber)
+    this.pageInput.focus()
+    this.pageInput.select()
+  }
+
+  private closePageInput(): void {
+    if (this.pageInput.hidden) return
+    this.pageInput.hidden = true
+    this.pageButton.hidden = false
   }
 
   // CSS px per page unit of the view now. The size preview uses it.

@@ -5,14 +5,22 @@ import type { InkDoc } from "../ink/ink-doc"
 import { LiveStroke } from "../ink/live-stroke"
 import type { FlatPoints } from "../ink/point-codec"
 import { makeStroke, randomId } from "../ink/stroke-model"
+import type { OutlineItem } from "../pages/outline-map"
 import type { PageList } from "../pages/page-list"
 import { rotationMatrix } from "../pages/rotation"
 import type { RemoteLiveStroke } from "../sync/live-message"
 import { paintLive } from "./ink-paint"
+import type { JoinCandidate } from "./join-picker"
+import { PageActions } from "./page-actions"
 import { PageColumn } from "./page-column"
 import type { PdfPool } from "./pdf-pool"
+import { SidePanel } from "./side-panel"
+import { ToolPanel } from "./tool-panel"
 import { Toolbar } from "./toolbar"
 import { ViewInput, type ViewInputHost } from "./view-input"
+
+// Below this width the panels lie over the page (Q-A 10.3 line 1).
+const NARROW_QUERY = "(max-width: 899px)"
 
 // The PDF view: the toolbar, the pages in one vertical scroll (page-column.ts),
 // the ink on each page, and the stroke in progress.
@@ -38,6 +46,12 @@ export interface PdfViewOptions {
   viewState: ViewState
   // The sync status, shown in the toolbar.
   statusElement?: HTMLElement
+  // The table of contents of the own PDF, with PDF page numbers.
+  outline(): Promise<OutlineItem[]>
+  // The other PDFs of the library that can join as pages.
+  candidates(): JoinCandidate[]
+  // Writes the SHA-256 of a joined PDF into the file entry (library.addSources).
+  keepSource(sha256: string): void
   onBack(): void
   onError(message: string): void
   onViewState(state: ViewState): void
@@ -61,12 +75,36 @@ export class PdfView implements ViewInputHost {
   private remoteLive: { strokes(): RemoteLiveStroke[] } | null = null
   private viewState: ViewState
   private readonly showBarButton: HTMLButtonElement
+  private readonly narrow = window.matchMedia(NARROW_QUERY)
+  private readonly actions: PageActions
+  private readonly sidePanel: SidePanel
+  private readonly toolPanel: ToolPanel
 
   constructor(private readonly options: PdfViewOptions) {
     const view = document.createElement("section")
     view.className = "pdf-view"
     view.dataset["fileId"] = options.fileId
-    this.viewState = { ...options.viewState }
+    this.viewState = this.fitPanels({ ...options.viewState })
+    this.actions = new PageActions({
+      pageList: options.pageList,
+      pool: options.pool,
+      locked: () => this.viewState.locked,
+      goTo: (id) => this.column.goTo(id),
+      changed: () => options.onInkChange(),
+      message: (text) => options.onError(text),
+      candidates: () => options.candidates(),
+      keepSource: (sha256) => options.keepSource(sha256),
+    })
+    this.sidePanel = new SidePanel({
+      pageList: options.pageList,
+      ink: options.ink,
+      pool: options.pool,
+      actions: this.actions,
+      loadOutline: () => options.outline(),
+      pick: (id) => this.pick(id),
+      locked: () => this.viewState.locked,
+    })
+    this.toolPanel = new ToolPanel()
     this.toolbar = new Toolbar(
       options.tools,
       this.viewState.locked,
@@ -78,6 +116,10 @@ export class PdfView implements ViewInputHost {
         fitWidth: () => this.column.fitWidth(),
         lock: (locked) => this.setViewState({ ...this.viewState, locked }),
         hide: () => this.setViewState({ ...this.viewState, toolbarHidden: true }),
+        sidePanel: () => this.togglePanel("sidePanel"),
+        toolPanel: () => this.togglePanel("toolPanel"),
+        bookmark: () => this.bookmarkCurrent(),
+        goToNumber: (number) => this.goToNumber(number),
       },
       options.statusElement,
     )
@@ -100,9 +142,13 @@ export class PdfView implements ViewInputHost {
           this.sizeLiveCanvas()
           this.scheduleLivePaint()
         },
-        position: () => undefined,
+        position: () => this.showPosition(),
         inkChanged: () => undefined,
-        pagesChanged: () => this.scheduleLivePaint(),
+        pagesChanged: () => {
+          this.sidePanel.pagesChanged()
+          this.showPosition()
+          this.scheduleLivePaint()
+        },
         error: (message) => options.onError(message),
       },
     })
@@ -125,9 +171,16 @@ export class PdfView implements ViewInputHost {
       this.setViewState({ ...this.viewState, toolbarHidden: false })
     })
     stage.append(this.scroller, this.liveCanvas, this.showBarButton)
-    view.append(this.toolbar.element, stage)
+    // The panels sit beside the stage. On a narrow screen they lie over it.
+    const body = document.createElement("div")
+    body.className = "view-body"
+    body.append(this.sidePanel.element, stage, this.toolPanel.element)
+    view.append(this.toolbar.element, body)
     this.element = view
     this.paintViewState()
+    const onNarrow = (): void => this.setViewState(this.fitPanels(this.viewState))
+    this.narrow.addEventListener("change", onNarrow)
+    this.cleanups.push(() => this.narrow.removeEventListener("change", onNarrow))
 
     const um = options.ink.undoManager
     const history = (): void => this.toolbar.setHistory(um.canUndo(), um.canRedo())
@@ -148,10 +201,12 @@ export class PdfView implements ViewInputHost {
   start(): void {
     this.column.start()
     this.sizeLiveCanvas()
+    this.showPosition()
   }
 
   destroy(): void {
     this.column.destroy()
+    this.sidePanel.destroy()
     this.input.destroy()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.liveFrame)
@@ -160,6 +215,49 @@ export class PdfView implements ViewInputHost {
   // The bytes of a PDF arrived: pages that waited for them render now.
   bytesArrived(): void {
     this.column.retryMissing()
+    this.sidePanel.bytesArrived()
+  }
+
+  // ---- Place and panels ---------------------------------------------------------
+
+  // The number and the bookmark of the page at the reading line.
+  private showPosition(): void {
+    const entries = this.column.entries()
+    const index = this.column.currentIndex()
+    const entry = entries[index]
+    if (!entry) return
+    this.toolbar.setPosition(index + 1, entries.length)
+    this.toolbar.setBookmarked(entry.bookmarked)
+    this.sidePanel.setCurrent(entry.id)
+    this.element.dataset["page"] = String(index + 1)
+  }
+
+  private bookmarkCurrent(): void {
+    const entry = this.column.entries()[this.column.currentIndex()]
+    if (entry) this.actions.toggleBookmark(entry.id)
+  }
+
+  private goToNumber(number: number): void {
+    const entries = this.column.entries()
+    const entry = entries[Math.max(1, Math.min(entries.length, number)) - 1]
+    if (entry) this.column.goTo(entry.id)
+  }
+
+  // WHY one panel at a time on a narrow screen: both would lie over the page.
+  private fitPanels(state: ViewState): ViewState {
+    return this.narrow.matches && state.sidePanel && state.toolPanel ? { ...state, toolPanel: false } : state
+  }
+
+  private togglePanel(which: "sidePanel" | "toolPanel"): void {
+    const open = !this.viewState[which]
+    const other = which === "sidePanel" ? "toolPanel" : "sidePanel"
+    this.setViewState(this.fitPanels({ ...this.viewState, [which]: open, ...(open && this.narrow.matches ? { [other]: false } : {}) }))
+  }
+
+  // A tap on a page picture or a contents entry. A panel over the page closes.
+  private pick(id: string): void {
+    this.column.goTo(id)
+    if (this.narrow.matches && this.viewState.sidePanel) this.setViewState({ ...this.viewState, sidePanel: false })
   }
 
   // ---- Lock and the hidden toolbar ------------------------------------------
@@ -176,10 +274,17 @@ export class PdfView implements ViewInputHost {
   }
 
   private paintViewState(): void {
-    this.element.dataset["locked"] = String(this.viewState.locked)
-    this.element.classList.toggle("bar-hidden", this.viewState.toolbarHidden)
-    this.toolbar.element.hidden = this.viewState.toolbarHidden
-    this.showBarButton.hidden = !this.viewState.toolbarHidden
+    const state = this.viewState
+    this.element.dataset["locked"] = String(state.locked)
+    this.element.dataset["sidePanel"] = String(state.sidePanel)
+    this.element.dataset["toolPanel"] = String(state.toolPanel)
+    this.element.classList.toggle("bar-hidden", state.toolbarHidden)
+    this.toolbar.element.hidden = state.toolbarHidden
+    this.showBarButton.hidden = !state.toolbarHidden
+    this.sidePanel.setOpen(state.sidePanel)
+    this.sidePanel.setLocked()
+    this.toolPanel.setOpen(state.toolPanel)
+    this.toolbar.setPanels(state.sidePanel, state.toolPanel)
   }
 
   // ---- Zoom ----------------------------------------------------------------
