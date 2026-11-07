@@ -13,6 +13,18 @@ export interface OriginRule {
   port: number
 }
 
+// The origin of the page in the Mac app. The app serves its own copy of the
+// editor under this scheme.
+export const APP_ORIGIN = "x-pdf://app"
+
+// The rule of the plain HTTP port.
+// WHY only the app: the Macs do not trust the mkcert CA, so the Mac app uses
+// the plain port. A web page on this port has no certificate check, so no
+// web origin gets in. Requests with no Origin header pass, as on HTTPS.
+export function isAllowedPlainOrigin(origin: string | undefined): boolean {
+  return origin === undefined || origin === APP_ORIGIN
+}
+
 export function isAllowedOrigin(origin: string | undefined, rule: OriginRule): boolean {
   if (origin === undefined) return true
   let url: URL

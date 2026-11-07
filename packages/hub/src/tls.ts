@@ -12,17 +12,19 @@ export interface TlsFiles {
   ca: string
 }
 
-export function tlsPath(name: "cert.pem" | "key.pem" | "ca.pem"): string {
-  return path.join(TLS_DIR, name)
+export function tlsPath(name: "cert.pem" | "key.pem" | "ca.pem", dir = TLS_DIR): string {
+  return path.join(dir, name)
 }
 
 // Returns null when one of the three files is missing.
-export function readTls(): TlsFiles | null {
-  if (!(["cert.pem", "key.pem", "ca.pem"] as const).every((name) => existsSync(tlsPath(name)))) return null
+// WHY a folder parameter: the installed Mac app keeps a copy of the files in
+// its own data folder, because it has no repository folder.
+export function readTls(dir = TLS_DIR): TlsFiles | null {
+  if (!(["cert.pem", "key.pem", "ca.pem"] as const).every((name) => existsSync(tlsPath(name, dir)))) return null
   return {
-    cert: readFileSync(tlsPath("cert.pem"), "utf-8"),
-    key: readFileSync(tlsPath("key.pem"), "utf-8"),
-    ca: readFileSync(tlsPath("ca.pem"), "utf-8"),
+    cert: readFileSync(tlsPath("cert.pem", dir), "utf-8"),
+    key: readFileSync(tlsPath("key.pem", dir), "utf-8"),
+    ca: readFileSync(tlsPath("ca.pem", dir), "utf-8"),
   }
 }
 

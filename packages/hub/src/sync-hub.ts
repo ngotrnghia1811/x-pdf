@@ -60,11 +60,15 @@ export interface HubOptions {
   log?: (line: string) => void
 }
 
+export type OriginCheck = (origin: string | undefined) => boolean
+
 export interface Hub {
   // Answers /files/<sha256>. Returns false for another path.
-  handleRequest(req: IncomingMessage, res: ServerResponse): boolean
+  // WHY an origin check per call: the HTTPS port and the plain port of the
+  // Mac apps accept different page origins.
+  handleRequest(req: IncomingMessage, res: ServerResponse, allowOrigin?: OriginCheck): boolean
   // Adds the /sync/<room> socket to a server.
-  attach(server: HttpServer | HttpsServer): void
+  attach(server: HttpServer | HttpsServer, allowOrigin?: OriginCheck): void
   loadedRooms(): string[]
   close(): Promise<void>
 }
@@ -391,10 +395,10 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   const sweepTimer = setInterval(scheduleCleanup, sweepIntervalMs)
   sweepTimer.unref()
 
-  function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, wss: WebSocketServer): void {
+  function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, wss: WebSocketServer, allowOrigin: OriginCheck): void {
     const pathname = new URL(req.url ?? "/", "http://x").pathname
     if (!pathname.startsWith("/sync/")) return void socket.destroy()
-    if (!options.allowOrigin(req.headers.origin)) {
+    if (!allowOrigin(req.headers.origin)) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
       return
     }
@@ -408,10 +412,10 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   }
 
   return {
-    handleRequest(req, res) {
+    handleRequest(req, res, allowOrigin = options.allowOrigin) {
       const pathname = new URL(req.url ?? "/", "http://x").pathname
       if (!pathname.startsWith("/files/")) return false
-      if (!options.allowOrigin(req.headers.origin)) {
+      if (!allowOrigin(req.headers.origin)) {
         req.resume()
         res.writeHead(403, { "content-type": "text/plain; charset=utf-8" })
         res.end("Forbidden\n")
@@ -422,10 +426,10 @@ export async function createHub(options: HubOptions): Promise<Hub> {
         publishSignal()
       })
     },
-    attach(server) {
+    attach(server, allowOrigin = options.allowOrigin) {
       const wss = new WebSocketServer({ noServer: true })
       servers.push(wss)
-      server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => handleUpgrade(req, socket, head, wss))
+      server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => handleUpgrade(req, socket, head, wss, allowOrigin))
     },
     loadedRooms() {
       return [...rooms.keys()]

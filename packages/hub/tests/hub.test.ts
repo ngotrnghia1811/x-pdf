@@ -11,7 +11,7 @@ import { WebsocketProvider } from "y-websocket"
 import * as Y from "yjs"
 import { goneEntries, planCleanup } from "../src/cleanup"
 import { hubDataDir } from "../src/data-dir"
-import { isAllowedOrigin } from "../src/origin-policy"
+import { APP_ORIGIN, isAllowedOrigin, isAllowedPlainOrigin } from "../src/origin-policy"
 import { fileIdOfRoom, isRoomName, isSha256Name } from "../src/room-name"
 import { createHub, type Hub } from "../src/sync-hub"
 
@@ -49,6 +49,19 @@ describe("origin policy", () => {
     expect(isAllowedOrigin("https://localhost:17018", rule)).toBe(false)
     expect(isAllowedOrigin("http://localhost:17028", rule)).toBe(false)
     expect(isAllowedOrigin("null", rule)).toBe(false)
+    expect(isAllowedOrigin(APP_ORIGIN, rule)).toBe(false)
+  })
+})
+
+describe("origin policy of the plain port", () => {
+  it("allows the page of the Mac app and requests with no origin", () => {
+    expect(isAllowedPlainOrigin(APP_ORIGIN)).toBe(true)
+    expect(isAllowedPlainOrigin(undefined)).toBe(true)
+  })
+  it("refuses every web origin, also the hub's own HTTPS page", () => {
+    for (const origin of ["http://my-mac.local:17027", "http://192.0.2.20:17027", "https://my-mac.local:17028", "http://localhost:17027", "null", "x-pdf://other", "x-pdf://app.evil", ""]) {
+      expect(isAllowedPlainOrigin(origin)).toBe(false)
+    }
   })
 })
 
