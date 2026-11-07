@@ -38,3 +38,4 @@
 
 - `README.md`: pen test, certificate, iPad steps, report lines, checks, files. Code: `packages/pen-test`, `scripts/check-pen-test.mjs`.
 - `README.md`: the editor (start, iPad steps, use, offline), checks, files. Code: `packages/editor`, `packages/hub`, `scripts/check-editor.mjs`.
+- `README.md`: the Mac app (install, hub switch, folder link, Settings), checks, files. Code: `packages/desktop`, `scripts/check-desktop.mjs`, `scripts/install-macs.mjs`.

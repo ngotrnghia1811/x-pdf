@@ -70,10 +70,73 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 - Offline work:
   - You can draw, add, rename, move and delete with no hub. The device sends the changes when it reaches the hub again.
   - Strokes of two devices on the same page merge. An erase on one device never removes a new stroke of the other device.
-  - After a merge, two PDFs in one group can have the same name. Unit 1.3 resolves this.
+  - After a merge, two PDFs in one group can have the same name. The Mac app renames the newer one with " 2", " 3", and the new name syncs to every device. Two groups with the same name get the same rule.
   - The device tries again after a short delay. The delay doubles each time, up to 30 s. It tries at once when the page shows again or the network comes back.
 - Empty Trash on one device deletes the PDF and its ink on every device and on the hub. A PDF in Trash keeps its bytes and its ink.
 - The status in the file list and in the PDF view shows `Synced`, `Syncing` or `Offline`.
+
+## The Mac app
+
+The Mac app (`packages/desktop`) is the editor in an Electron window. It runs on the MacBook my-mac and on the my-mini. It links the library with a PDF folder in Finder.
+
+### Install the Mac app
+
+1. Commit the changes that you want in the app. The build uses the current commit, not the working tree.
+2. Run `pnpm install-macs` on the MacBook. It builds and installs `/Applications/x-pdf.app` on this Mac and on `my-mini`.
+3. Read the lines. Each phase prints one `PASS`, `FAIL` or `SKIP` line per Mac.
+
+- Options:
+  - `--host this` or `--host my-mini`: install on one Mac only.
+  - `--dest <folder>`: install into `<folder>` and not into `/Applications`. Use it for a test install.
+  - `--restart`: quit the running app first, and start it again after the install.
+- The script keeps one backup of the replaced app, `x-pdf.app.previous`, next to the new app.
+- The app has no code signing and no auto-update. The first start can need a right-click on the app and Open.
+- On the MacBook, the script copies the TLS files of `.tls/` into `~/Library/Application Support/x-pdf/tls`. The hub inside the app needs them for the iPads.
+
+### The hub inside the app
+
+- Settings, Sync has the switch "Run the hub on this Mac". It is on by default on my-mac and off on any other Mac.
+- With the switch on, the app serves the iPad web app on port 17028 (HTTPS) and the Mac apps on port 17027 (HTTP).
+  - The hub data stays in `~/Library/Application Support/x-pdf/hub`, the same folder as `pnpm editor`. `X_PDF_DATA_DIR` changes it.
+- With the switch off, the app uses the hub at the address in Settings, Sync. The default is `my-mac.local`.
+- The Mac app reaches the hub over plain HTTP and WebSocket on port 17027. The Macs do not trust the mkcert CA, and the plain port needs no certificate.
+  - The plain port accepts only the page of the Mac app (origin `x-pdf://app`) and clients with no origin.
+- If the port is busy, for example because `pnpm editor` runs, the app works as a client of that hub. Settings, Sync shows the reason.
+- The app opens and works with no hub. The page and its data are inside the app and in its own storage.
+- A close of the window keeps the app and the hub open. Cmd+Q quits.
+
+### The PDF folder
+
+The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested like the groups. Each PDF is the file `<name>.pdf` in the folder of its group. The files hold the original bytes. The ink stays in x-pdf.
+
+- What a change in Finder does in x-pdf:
+  - Copy a PDF into the folder: x-pdf adds it in the group of its subfolder, on every device.
+  - Make a folder: x-pdf makes a group.
+  - Rename or move a PDF: x-pdf renames or moves it. The ink stays.
+  - Rename or move a folder: x-pdf renames or moves the group.
+  - Delete a PDF, or move it to the Trash or out of the folder: x-pdf moves it to the x-pdf Trash.
+  - Delete a folder: x-pdf deletes the group and moves its PDFs to the x-pdf Trash.
+  - Save new bytes into a PDF with another app: x-pdf uses the new bytes. The ink stays on the same page numbers.
+- What a change in x-pdf does in the folder (from this Mac or from any other device):
+  - Add, rename and move a PDF or a group: the file or the folder changes the same way.
+  - Delete a group: its PDFs and subgroups move to the folder above it. An empty folder goes.
+  - Trash a PDF: its file goes to the macOS Trash. Restore writes the file again.
+  - Empty Trash changes nothing in the folder.
+  - A PDF from another device gets its file when its bytes arrive.
+- x-pdf leaves alone every file that is not a PDF, and every hidden file. A folder that holds such a file stays.
+- A change while the app is closed shows at the next start. x-pdf compares the folder with what it saw last.
+  - At the first start, and in a new folder, x-pdf moves nothing to Trash. It adds the files and writes the missing ones.
+- Change the folder in Settings, Folder with "Change...". x-pdf writes the library into the new folder. The old folder stays as it is.
+- If the folder is missing, for example on a drive that is not there, x-pdf changes nothing. Settings, Folder shows the error.
+- Right-click a PDF or a group in the file list and choose Show in Finder.
+- Each Mac links its own folder. A change in Finder on one Mac reaches the folder of the other Mac through sync.
+
+### Settings
+
+- Click the cog button in the file list or in the PDF view. Close with Close or Esc.
+- Folder (Macs only): the path, "Change...", "Show in Finder", and the state of the link or its error.
+- Sync: the state (`Synced`, `Syncing` or `Offline`) and the hub address. On the Macs also the hub switch, the hub state and the address of the hub on another Mac.
+- Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`.
 
 ## The pen test
 
@@ -152,7 +215,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
 ## Checks
 
 - `pnpm typecheck` checks the types.
-- `pnpm test` runs the unit tests of the pen test analysis, the editor and the hub.
+- `pnpm test` runs the unit tests of the pen test analysis, the editor, the hub and the Mac app.
+  - The folder link tests run two Macs on in-memory folders: Finder changes, changes while closed, a first run, a missing folder and name clashes.
   - The sync tests start the real hub in the test process and connect two Yjs clients over WebSocket.
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -162,6 +226,12 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The steps: a new PDF from A on B, the live stroke on B before pen up (with its delay), the saved stroke, a stroke from B on A, offline strokes on both sides, undo per device, a hub restart, and Empty Trash.
   - The check cuts only the WebSocket of B for the offline step.
   - The screenshots go to `check-logs/sync-*.png`.
+- `pnpm check:desktop` builds the editor and the Mac app, and starts two apps with Playwright Electron. It prints `PASS` at the end when no step failed.
+  - App A runs the hub on test ports 17078 and 17077. App B is a second Mac with the hub off.
+  - Each app has its own temp app data, PDF folder and test Trash (`X_PDF_TEST_TRASH_DIR`). The check never touches your folders or your Trash.
+  - The steps: Settings, Finder add, Add PDF, groups as folders, rename and move both ways, delete and Restore, Trash, the second Mac, the iPad path, changes while closed, a name clash, a missing folder, other files, Show in Finder, and `install-macs --host this --dest <temp>`.
+  - The install step builds the last commit. Commit first.
+  - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
 
 Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for those steps. Playwright WebKit cannot go offline with a service worker. The editor check stops the server instead for that step.
@@ -196,6 +266,23 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/hub/src/make-cert.ts`, `tls.ts`, `setup-page.ts`: the certificate and the setup page. The pen test uses them too.
 - `scripts/check-editor.mjs`: the browser check of the editor.
 - `scripts/check-sync.mjs`: the browser check of sync between two devices.
+- `packages/editor/src/folder/`: the PDF folder link (P17).
+  - `folder-plan.ts`: compares the library, the manifest and the folder scan, and gives the changes. Pure code.
+  - `folder-manifest.ts`, `folder-types.ts`: what the link last saw, and the types. Pure code.
+  - `folder-link.ts`: runs the plan in rounds, changes the library, and asks the Mac app for the disk changes.
+- `packages/editor/src/host/host-api.ts`: the API of the Mac app for the page. A browser has none.
+- `packages/editor/src/settings/`: the Settings window and its sections.
+- `packages/editor/src/list/ask-dialog.ts`: the name and yes dialogs of the page.
+- `packages/hub/src/hub-server.ts`: starts the HTTPS and the plain HTTP server of the hub. `server.ts` and the Mac app use it.
+- `packages/desktop/src/main/`: the main process of the Mac app.
+  - `index.ts`: the start, the IPC, Show in Finder and the Trash.
+  - `folder-agent.ts`: scans the PDF folder, watches it, makes the disk changes and keeps the manifest.
+  - `hub-controller.ts`, `hub-address.ts`: the hub inside the app, and the hub address of the page.
+  - `desktop-settings.ts`: the settings file. The reader never throws.
+  - `app-protocol.ts`, `create-window.ts`, `app-menu.ts`, `app-paths.ts`: the page address `x-pdf://app/`, the window, the menus and the folders.
+- `packages/desktop/src/preload/preload.ts`: the narrow API `window.xPdfHost`.
+- `scripts/check-desktop.mjs`: the check of the Mac app.
+- `scripts/install-macs.mjs`: builds and installs the Mac app on this Mac and the my-mini.
 
 ## License
 

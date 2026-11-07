@@ -15,7 +15,9 @@
     "pen-test:report": "node --import tsx packages/pen-test/server/report.ts",
     "check:pen-test": "node scripts/check-pen-test.mjs",
     "check:editor": "node scripts/check-editor.mjs",
-    "check:sync": "node scripts/check-sync.mjs"
+    "check:sync": "node scripts/check-sync.mjs",
+    "check:desktop": "node scripts/check-desktop.mjs",
+    "install-macs": "node scripts/install-macs.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.5.1",

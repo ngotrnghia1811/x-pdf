@@ -1,0 +1,584 @@
+#!/usr/bin/env node
+// The check of the Mac app (card check "desktop" of unit 1.3).
+//
+// It builds the editor and the Mac app, then starts two apps with Playwright
+// _electron. App A runs the hub on test ports. App B is a second Mac with
+// the hub off. Each app has its own temp app data, PDF folder and test
+// Trash, so the check never touches the folders or the Trash of the user.
+//
+// It prints one PASS, FAIL or SKIP line per step. It prints PASS at the end
+// only when no step failed. Screenshots and logs go to check-logs/.
+
+import { execFileSync } from "node:child_process"
+import { createHash, X509Certificate } from "node:crypto"
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { _electron, chromium } from "playwright"
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const LOG_DIR = path.join(ROOT, "check-logs")
+const DESKTOP_DIR = path.join(ROOT, "packages", "desktop")
+const TLS_DIR = path.join(ROOT, ".tls")
+// WHY these ports: the server of the user runs on 17028 and 17027. The other
+// checks use 17048, 17047, 17058 and 17057.
+const HTTPS_PORT = 17078
+const HTTP_PORT = 17077
+const HUB = `127.0.0.1:${HTTP_PORT}`
+const WAIT_MS = 30_000
+
+const failures = []
+const skips = []
+
+function report(status, name, detail = "") {
+  console.log(`${status.padEnd(5)} ${name}${detail ? ` - ${detail}` : ""}`)
+  if (status === "FAIL") failures.push(name)
+  if (status === "SKIP") skips.push(name)
+}
+
+function expect(condition, name, detail = "") {
+  report(condition ? "PASS" : "FAIL", name, detail)
+  return condition
+}
+
+function run(command, args, options = {}) {
+  return execFileSync(command, args, { cwd: ROOT, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], ...options })
+}
+
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const probe = net.createServer()
+    probe.once("error", () => resolve(false))
+    probe.listen(port, "0.0.0.0", () => probe.close(() => resolve(true)))
+  })
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// Waits until test() gives a true value. Returns the last value.
+async function until(test, timeout = WAIT_MS) {
+  const deadline = Date.now() + timeout
+  let value
+  while (Date.now() < deadline) {
+    value = await test()
+    if (value) return value
+    await sleep(250)
+  }
+  return value
+}
+
+const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex")
+
+// ---- Sample PDFs -----------------------------------------------------------------
+
+const require = createRequire(path.join(ROOT, "packages", "editor", "package.json"))
+const pdfLib = await import(pathToFileURL(require.resolve("@cantoo/pdf-lib")).href)
+
+// A small PDF with its own text, so each sample has its own SHA-256.
+async function makePdf(file, text, pages = 2) {
+  const doc = await pdfLib.PDFDocument.create()
+  const font = await doc.embedFont(pdfLib.StandardFonts.Helvetica)
+  for (let n = 1; n <= pages; n++) {
+    const page = doc.addPage([595.28, 841.89])
+    page.drawText(`${text} - page ${n}`, { x: 56, y: 770, size: 24, font })
+  }
+  writeFileSync(file, await doc.save({ useObjectStreams: false }))
+  return file
+}
+
+// ---- Folders ---------------------------------------------------------------------
+
+// The tree of a folder: "dir/" for a folder, "path.pdf:<sha 8>" for a PDF,
+// "path (other)" for any other file. Hidden files show only with all.
+function tree(root, all = false) {
+  const out = []
+  const walk = (dir, prefix) => {
+    for (const name of readdirSync(dir).sort()) {
+      if (!all && name.startsWith(".")) continue
+      const full = path.join(dir, name)
+      const relative = prefix ? `${prefix}/${name}` : name
+      const info = statSync(full)
+      if (info.isDirectory()) {
+        out.push(`${relative}/`)
+        walk(full, relative)
+      } else if (/\.pdf$/i.test(name)) out.push(`${relative}:${sha256(full).slice(0, 8)}`)
+      else out.push(`${relative} (other)`)
+    }
+  }
+  walk(root, "")
+  return out
+}
+
+const pdfTree = (root) => tree(root).filter((line) => !line.endsWith(" (other)"))
+
+// ---- The apps --------------------------------------------------------------------
+
+function electronPath() {
+  const fromDesktop = createRequire(path.join(DESKTOP_DIR, "package.json"))
+  try {
+    return fromDesktop("electron")
+  } catch {
+    // WHY: pnpm can skip the download of the Electron binary at install.
+    run("pnpm", ["--filter", "@x-pdf/desktop", "exec", "install-electron"])
+    return fromDesktop("electron")
+  }
+}
+
+const isExpectedLog = (text) =>
+  /^WebSocket connection to 'ws:\/\/[^']+\/sync\/[^']+' failed/.test(text) ||
+  /^Failed to load resource: (the server responded with a status of 404|net::ERR_CONNECTION_REFUSED)/.test(text)
+
+// One Mac: its app data, PDF folder, test Trash and settings.
+function makeMac(label, base, settings) {
+  const dir = path.join(base, label)
+  const mac = {
+    label,
+    userData: path.join(dir, "app-data"),
+    folder: path.join(dir, "PDF folder"),
+    trash: path.join(dir, "test Trash"),
+    hubData: path.join(dir, "hub data"),
+    log: path.join(LOG_DIR, `desktop-${label}-main.log`),
+    app: null,
+    page: null,
+    problems: [],
+  }
+  for (const folder of [mac.userData, mac.folder, mac.trash, mac.hubData]) mkdirSync(folder, { recursive: true })
+  writeFileSync(path.join(mac.userData, "settings.json"), JSON.stringify({ ...settings, folderPath: mac.folder }))
+  writeFileSync(mac.log, "")
+  return mac
+}
+
+async function startMac(mac, executable, args = [DESKTOP_DIR]) {
+  const env = {
+    ...process.env,
+    X_PDF_USER_DATA_DIR: mac.userData,
+    X_PDF_DATA_DIR: mac.hubData,
+    X_PDF_TLS_DIR: TLS_DIR,
+    X_PDF_TEST_TRASH_DIR: mac.trash,
+    X_PDF_TEST: "1",
+    X_PDF_HTTPS_PORT: String(HTTPS_PORT),
+    X_PDF_HTTP_PORT: String(HTTP_PORT),
+  }
+  mac.app = await _electron.launch({ executablePath: executable, args, env, cwd: ROOT, timeout: 60_000 })
+  mac.app.process().stdout.on("data", (d) => appendFileSync(mac.log, d))
+  mac.app.process().stderr.on("data", (d) => appendFileSync(mac.log, d))
+  mac.page = await mac.app.firstWindow()
+  mac.page.on("pageerror", (error) => mac.problems.push(`${mac.label} pageerror: ${error.message}`))
+  mac.page.on("console", (message) => {
+    if (isExpectedLog(message.text())) return
+    if (message.type() === "error" || message.type() === "warning") mac.problems.push(`${mac.label} console ${message.type()}: ${message.text()}`)
+  })
+  await mac.page.waitForSelector("body[data-ready='1']", { timeout: 30_000 })
+}
+
+async function stopMac(mac) {
+  if (!mac?.app) return
+  const app = mac.app
+  mac.app = null
+  mac.page = null
+  // WHY the process first: Playwright cannot give it after the close.
+  const child = app.process()
+  await Promise.race([app.close(), sleep(10_000)])
+  if (child.exitCode === null) child.kill("SIGKILL")
+}
+
+// ---- Page helpers ----------------------------------------------------------------
+
+async function rowMenu(page, rowSelector, label) {
+  await page.click(`${rowSelector} .row-menu`)
+  await page.click(`.menu .menu-item:text-is("${label}")`)
+}
+
+async function answerAsk(page, value = null) {
+  await page.waitForSelector(".ask-dialog[open]")
+  if (value !== null) await page.fill(".ask-dialog[open] .ask-input", value)
+  await page.click('.ask-dialog[open] [data-action="ok"]')
+  await page.waitForSelector(".ask-dialog", { state: "detached" })
+}
+
+// The library as the file list shows it, with every group open:
+// "Group/" for a group, "Group/name" for a PDF.
+async function library(page) {
+  if (await page.locator(".pdf-view").count()) {
+    await page.click('[data-action="back"]')
+    await page.waitForSelector(".list-bar")
+  }
+  for (let i = 0; i < 30; i++) {
+    const closed = page.locator('.row.group .row-main[aria-expanded="false"]')
+    if ((await closed.count()) === 0) break
+    await closed.first().click()
+  }
+  return page.evaluate(() => {
+    const out = []
+    const stack = []
+    for (const row of document.querySelectorAll(".row.group, .row.file")) {
+      const depth = Number(row.style.getPropertyValue("--depth") || 0)
+      stack.length = depth
+      const prefix = stack.length ? `${stack.join("/")}/` : ""
+      if (row.classList.contains("group")) {
+        out.push(`${prefix}${row.dataset.name}/`)
+        stack.push(row.dataset.name)
+      } else out.push(`${prefix}${row.dataset.name}`)
+    }
+    return out.sort()
+  })
+}
+
+// WHY a check first: a tap on the selected group closes it and selects none.
+async function selectGroup(page, name) {
+  if ((await page.locator(`.row.group.selected[data-name="${name}"]`).count()) === 0) await page.click(`.row.group[data-name="${name}"] .row-main`)
+}
+
+async function trashNames(page) {
+  if (!(await page.locator(".row.trashed").count()) && !(await page.locator('[data-action="empty-trash"], .trash .empty').count())) await page.click('[data-action="trash"]')
+  return page.evaluate(() => [...document.querySelectorAll(".row.trashed")].map((row) => row.dataset.name).sort())
+}
+
+async function closeTrash(page) {
+  if (await page.locator('[data-action="empty-trash"], .trash .empty').count()) await page.click('[data-action="trash"]')
+}
+
+async function hasEntries(page, wanted) {
+  const list = await library(page)
+  return wanted.every((item) => list.includes(item)) ? list : false
+}
+
+async function lacksEntries(page, unwanted) {
+  const list = await library(page)
+  return unwanted.every((item) => !list.includes(item)) ? list : false
+}
+
+// Opens a PDF by its name. The groups must be open (library()).
+async function openPdf(page, name) {
+  await library(page)
+  await page.click(`.row.file[data-name="${name}"] .row-main`)
+  await page.waitForSelector('.page[data-page="1"][data-rendered="1"]', { timeout: 20_000 })
+}
+
+const strokeCount = (page) => page.evaluate(() => Number(document.querySelector('.page[data-page="1"]')?.dataset.strokes ?? -1))
+
+async function waitStrokes(page, wanted, timeout = 15_000) {
+  await page.waitForFunction((w) => document.querySelector('.page[data-page="1"]')?.dataset.strokes === String(w), wanted, { timeout }).catch(() => undefined)
+  return strokeCount(page)
+}
+
+// A pen stroke across page 1 at the height y (a fraction of the page).
+async function stroke(page, y, pointerId = 2) {
+  await page.evaluate(
+    async ({ y, pointerId }) => {
+      const rect = document.querySelector('.page[data-page="1"]').getBoundingClientRect()
+      const fire = (type, f) =>
+        document.querySelector(".scroller").dispatchEvent(
+          new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: "pen", isPrimary: true, clientX: rect.left + rect.width * f, clientY: rect.top + rect.height * y, button: 0, buttons: type === "pointerup" ? 0 : 1, pressure: 0.5 }),
+        )
+      fire("pointerdown", 0.2)
+      for (let i = 1; i <= 12; i++) {
+        await new Promise((r) => setTimeout(r, 16))
+        fire("pointermove", 0.2 + (0.6 * i) / 12)
+      }
+      fire("pointerup", 0.8)
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    },
+    { y, pointerId },
+  )
+}
+
+async function openSettings(page) {
+  await page.click('[data-action="settings"]')
+  await page.waitForSelector(".settings-dialog[open]")
+}
+
+async function closeSettings(page) {
+  await page.click('[data-action="close-settings"]')
+  await page.waitForSelector(".settings-dialog[open]", { state: "detached" }).catch(() => undefined)
+}
+
+async function settingsText(page, section, line) {
+  await page.click(`.settings-tab[data-section="${section}"]`)
+  return page.textContent(`.settings-body[data-section="${section}"] [data-line="${line}"] .settings-value, .settings-body[data-section="${section}"] [data-line="${line}"] .sync-status`)
+}
+
+const shot = (page, label) => page.screenshot({ path: path.join(LOG_DIR, `desktop-${label}.png`) })
+
+function certSpkiHash() {
+  const der = new X509Certificate(readFileSync(path.join(TLS_DIR, "cert.pem"))).publicKey.export({ type: "spki", format: "der" })
+  return createHash("sha256").update(der).digest("base64")
+}
+
+// ---- The steps -------------------------------------------------------------------
+
+const base = mkdtempSync(path.join(os.tmpdir(), "x-pdf-check-desktop-"))
+let A = null
+let B = null
+let browser = null
+const samples = {}
+
+async function main() {
+  mkdirSync(LOG_DIR, { recursive: true })
+  console.log("--- setup ---")
+  run("node", ["--import", "tsx", "packages/hub/src/make-cert.ts", "--ensure"])
+  run("pnpm", ["--filter", "@x-pdf/editor", "build"])
+  run("pnpm", ["--filter", "@x-pdf/desktop", "build"])
+  const electron = electronPath()
+  report("PASS", "editor and Mac app build", path.relative(ROOT, electron))
+  for (const name of ["inbox", "added", "work", "second", "closed", "clash-a", "clash-b"]) samples[name] = await makePdf(path.join(base, `${name}.pdf`), `x-pdf desktop check ${name}`)
+  for (const port of [HTTPS_PORT, HTTP_PORT]) {
+    if (!expect(await portIsFree(port), `port ${port} is free`)) throw new Error(`Port ${port} is in use. Stop the other program first.`)
+  }
+
+  A = makeMac("A", base, { runHub: true, hubAddress: "my-mac.local" })
+  B = makeMac("B", base, { runHub: false, hubAddress: HUB })
+  // Step 13 needs files that x-pdf must leave alone, from the start.
+  writeFileSync(path.join(A.folder, "notes.txt"), "not a PDF")
+  writeFileSync(path.join(A.folder, ".hidden-file"), "hidden")
+  const keep = { [path.join(A.folder, "notes.txt")]: "not a PDF", [path.join(A.folder, ".hidden-file")]: "hidden" }
+
+  // 1. A starts with the hub on.
+  console.log("\n--- app A ---")
+  await startMac(A, electron)
+  const a = A.page
+  await openSettings(a)
+  const folderPath = await settingsText(a, "folder", "folder-path")
+  const folderState = await settingsText(a, "folder", "folder-state")
+  await a.click('.settings-tab[data-section="sync"]')
+  await a.waitForSelector('.settings-body[data-section="sync"] .sync-status[data-state="synced"]', { timeout: 15_000 }).catch(() => undefined)
+  const syncState = await settingsText(a, "sync", "sync-state")
+  const hubState = await settingsText(a, "sync", "hub-state")
+  await shot(a, "A-settings")
+  await closeSettings(a)
+  expect(
+    (await a.locator('.list-bar [data-action="settings"]').count()) === 1 && folderPath === A.folder && folderState === "Linked" && syncState === "Synced" && hubState === "Running on this Mac",
+    "1 app A starts with the hub on. Settings shows Folder and Sync",
+    `folder "${folderPath}", link "${folderState}", sync "${syncState}", hub "${hubState}"`,
+  )
+
+  // 2. A PDF copied into a subfolder shows in A, and the hub gets its bytes.
+  mkdirSync(path.join(A.folder, "Inbox"))
+  copyFileSync(samples.inbox, path.join(A.folder, "Inbox", "Report.pdf"))
+  const list2 = await until(() => hasEntries(a, ["Inbox/", "Inbox/Report"]))
+  const hubBytes = path.join(A.hubData, "files", `${sha256(samples.inbox)}.pdf`)
+  const onHub = await until(() => existsSync(hubBytes))
+  expect(Boolean(list2) && onHub, "2 a PDF copied into a subfolder shows in A, and the hub has its bytes", `${JSON.stringify(list2)}, hub bytes ${onHub}`)
+
+  // 3. Add PDF in A puts the file into the folder of the selected group.
+  await selectGroup(a, "Inbox")
+  await a.setInputFiles("input.file-input", samples.added)
+  const added = path.join(A.folder, "Inbox", "added.pdf")
+  const file3 = await until(() => existsSync(added) && sha256(added) === sha256(samples.added))
+  expect(file3, "3 Add PDF in A writes the file into the folder of the selected group", path.relative(A.folder, added))
+
+  // 4. Groups make folders. Rename and move of a PDF rename and move the file.
+  await a.click('[data-action="new-group"]')
+  await answerAsk(a, "Work")
+  await a.waitForSelector('.row.group[data-name="Work"]')
+  await rowMenu(a, '.row.group[data-name="Work"]', "New subgroup")
+  await answerAsk(a, "2026")
+  const dirs4 = await until(() => existsSync(path.join(A.folder, "Work", "2026")))
+  await library(a)
+  await rowMenu(a, '.row.file[data-name="added"]', "Rename")
+  await answerAsk(a, "Added renamed")
+  await library(a)
+  await rowMenu(a, '.row.file[data-name="Added renamed"]', "Move to group")
+  await a.click('.menu .menu-item:text-is("Work/2026")')
+  const moved4 = path.join(A.folder, "Work", "2026", "Added renamed.pdf")
+  const file4 = await until(() => existsSync(moved4) && !existsSync(added) && !existsSync(path.join(A.folder, "Inbox", "Added renamed.pdf")))
+  expect(Boolean(dirs4 && file4), "4 a group and a nested group make folders. Rename and move of a PDF rename and move its file", JSON.stringify(pdfTree(A.folder)))
+
+  // 5. Rename and move a file in the folder. The entry follows and keeps its ink.
+  await openPdf(a, "Report")
+  await stroke(a, 0.3)
+  const before5 = await waitStrokes(a, 1)
+  await library(a)
+  renameSync(path.join(A.folder, "Inbox", "Report.pdf"), path.join(A.folder, "Work", "Report 2026.pdf"))
+  const list5 = await until(() => hasEntries(a, ["Work/Report 2026"]).then((list) => (list && !list.includes("Inbox/Report") ? list : false)))
+  let ink5 = -1
+  if (list5) {
+    await openPdf(a, "Report 2026")
+    ink5 = await waitStrokes(a, 1)
+    await library(a)
+  }
+  expect(Boolean(list5) && before5 === 1 && ink5 === 1, "5 a rename and a move in Finder rename and move the entry, and its ink stays", `strokes before ${before5}, after ${ink5}`)
+
+  // 6. A file deleted in the folder goes to the x-pdf Trash. Restore writes it again.
+  const work6 = path.join(A.folder, "Work", "Report 2026.pdf")
+  const sha6 = sha256(work6)
+  unlinkSync(work6)
+  const trash6 = await until(async () => ((await trashNames(a)).includes("Report 2026") ? true : false))
+  let back6 = false
+  if (trash6) {
+    await a.click('.row.trashed[data-name="Report 2026"] [data-action="restore"]')
+    back6 = await until(() => existsSync(work6) && sha256(work6) === sha6)
+  }
+  await closeTrash(a)
+  expect(trash6 && back6, "6 a file deleted in Finder goes to the x-pdf Trash, and Restore writes it again with the same SHA-256", `trash ${trash6}, restored ${back6}`)
+
+  // 7. Trash in A moves the file to the (test) Trash of macOS.
+  await library(a)
+  await rowMenu(a, '.row.file[data-name="Added renamed"]', "Delete")
+  const trash7 = await until(() => !existsSync(moved4) && readdirSync(A.trash).some((name) => name.endsWith("Added renamed.pdf")))
+  expect(trash7, "7 Trash in A moves the file to the macOS Trash (a test folder in this check)", JSON.stringify(readdirSync(A.trash)))
+  await shot(a, "A-file-list")
+
+  // 8. B is a second Mac with the hub off.
+  console.log("\n--- app B ---")
+  await startMac(B, electron)
+  const b = B.page
+  const same8 = await until(() => JSON.stringify(pdfTree(B.folder)) === JSON.stringify(pdfTree(A.folder)))
+  expect(same8, "8a B's folder gets the same tree and files as A's folder", `A ${JSON.stringify(pdfTree(A.folder))}, B ${JSON.stringify(pdfTree(B.folder))}`)
+  renameSync(path.join(B.folder, "Inbox"), path.join(B.folder, "Inbox old"))
+  const dir8 = await until(() => existsSync(path.join(A.folder, "Inbox old")) && !existsSync(path.join(A.folder, "Inbox")))
+  renameSync(path.join(B.folder, "Work", "Report 2026.pdf"), path.join(B.folder, "Work", "Report B.pdf"))
+  const file8 = await until(() => existsSync(path.join(A.folder, "Work", "Report B.pdf")) && !existsSync(path.join(A.folder, "Work", "Report 2026.pdf")))
+  expect(dir8 && file8, "8b a folder rename and a file rename in B's folder rename them in A's folder", JSON.stringify(pdfTree(A.folder)))
+  await openPdf(a, "Report B")
+  await openPdf(b, "Report B")
+  await stroke(a, 0.5, 3)
+  const b8 = await waitStrokes(b, 2)
+  expect(b8 === 2, "8c a stroke drawn in A shows in B", `strokes on B ${b8}`)
+  await library(b)
+  await shot(b, "B-file-list")
+
+  // 9. The iPad path: a browser on the HTTPS port of A's hub.
+  browser = await chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${certSpkiHash()}`] })
+  const pad = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage()
+  await pad.goto(`https://localhost:${HTTPS_PORT}/`)
+  await pad.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
+  const padList = await until(async () => {
+    const list = await library(pad)
+    return JSON.stringify(list) === JSON.stringify(await library(b)) ? list : false
+  })
+  let pad9 = -1
+  if (padList) {
+    await openPdf(pad, "Report B")
+    pad9 = await waitStrokes(pad, 2)
+  }
+  expect(Boolean(padList) && pad9 === 2, "9 a browser on the HTTPS port of A's hub shows the same library and the strokes of A", `${JSON.stringify(padList)}, strokes ${pad9}`)
+  await browser.close()
+  browser = null
+
+  // 10 and 11. Quit A. Change A's folder while it is closed, and make a name
+  // clash: B (offline, because A runs the hub) and A each add "Clash".
+  console.log("\n--- A closed ---")
+  await library(a)
+  await stopMac(A)
+  unlinkSync(path.join(A.folder, "Work", "Report B.pdf"))
+  copyFileSync(samples.closed, path.join(A.folder, "Work", "New while closed.pdf"))
+  copyFileSync(samples["clash-b"], path.join(B.folder, "Clash.pdf"))
+  const offlineB = await until(async () => (await library(b)).includes("Clash"))
+  await sleep(1500)
+  copyFileSync(samples["clash-a"], path.join(A.folder, "Clash.pdf"))
+  await startMac(A, electron)
+  const a2 = A.page
+  const list10 = await until(() => hasEntries(a2, ["Work/New while closed"]))
+  const trash10 = await trashNames(a2)
+  await closeTrash(a2)
+  expect(Boolean(list10) && trash10.includes("Report B"), "10 a file deleted while A was closed goes to Trash, and a file added shows in the list", `trash ${JSON.stringify(trash10)}`)
+  const clashA = sha256(samples["clash-a"]).slice(0, 8)
+  const clashB = sha256(samples["clash-b"]).slice(0, 8)
+  const clashOf = (root) => pdfTree(root).filter((line) => line.startsWith("Clash"))
+  const clash11 = await until(() => {
+    const inA = clashOf(A.folder)
+    return inA.length === 2 && JSON.stringify(inA) === JSON.stringify(clashOf(B.folder)) ? inA : false
+  })
+  await sleep(4000)
+  const stable11 = JSON.stringify(clashOf(A.folder)) === JSON.stringify(clash11) && JSON.stringify(clashOf(B.folder)) === JSON.stringify(clash11)
+  const names11 = await library(a2)
+  expect(
+    offlineB && Boolean(clash11) && stable11 && clash11.join(" ").includes(clashA) && clash11.join(" ").includes(clashB) && names11.includes("Clash") && names11.includes("Clash 2"),
+    "11 a name clash after an offline add gives one file per entry, and the names stay stable",
+    `A ${JSON.stringify(clashOf(A.folder))}, B ${JSON.stringify(clashOf(B.folder))}`,
+  )
+
+  // 12. A missing folder: nothing goes to Trash, and Settings shows the error.
+  const trashBefore = (await trashNames(a2)).length
+  await closeTrash(a2)
+  const testTrashBefore = readdirSync(A.trash).length
+  const missing = path.join(base, "missing drive", "x-pdf")
+  await a2.evaluate((folderPath) => window.xPdfHost.setSettings({ folderPath }), missing)
+  await openSettings(a2)
+  const error12 = await until(async () => {
+    const text = await settingsText(a2, "folder", "folder-state")
+    return text?.includes("missing") ? text : false
+  })
+  await closeSettings(a2)
+  await sleep(2000)
+  const trashAfter = (await trashNames(a2)).length
+  await closeTrash(a2)
+  await a2.evaluate((folderPath) => window.xPdfHost.setSettings({ folderPath }), A.folder)
+  await sleep(3000)
+  const trashBack = (await trashNames(a2)).length
+  await closeTrash(a2)
+  expect(
+    Boolean(error12) && trashAfter === trashBefore && trashBack === trashBefore && readdirSync(A.trash).length === testTrashBefore && !existsSync(missing),
+    "12 a missing PDF folder moves nothing to Trash, and Settings, Folder shows the error",
+    `${error12}, trash ${trashBefore} -> ${trashAfter} -> ${trashBack}`,
+  )
+
+  // 13. The non-PDF file and the hidden file stay as they were.
+  const kept = Object.entries(keep).every(([file, text]) => existsSync(file) && readFileSync(file, "utf8") === text)
+  expect(kept, "13 a non-PDF file and a hidden file in the folder stay untouched", Object.keys(keep).map((file) => path.basename(file)).join(", "))
+
+  // 14. Show in Finder on a right-click.
+  await library(a2)
+  await a2.click('.row.file[data-name="New while closed"]', { button: "right" })
+  await a2.click('.menu .menu-item:text-is("Show in Finder")')
+  const shown = await until(() => A.app.evaluate(() => globalThis.xPdfShown ?? []).then((list) => (list.length > 0 ? list : false)), 5000)
+  expect(Array.isArray(shown) && shown.at(-1) === path.join(A.folder, "Work", "New while closed.pdf"), "14 Show in Finder gets the path of the PDF file", JSON.stringify(shown))
+
+  // 16. The folder tree of A, and the problems of the pages.
+  const listing = tree(A.folder, true)
+  writeFileSync(path.join(LOG_DIR, "desktop-A-folder-tree.txt"), `${listing.join("\n")}\n`)
+  report("PASS", "16 screenshots and the folder tree", `${path.join(LOG_DIR, "desktop-A-file-list.png")}, desktop-A-settings.png, desktop-B-file-list.png, desktop-A-folder-tree.txt`)
+  const problems = [...A.problems, ...B.problems]
+  expect(problems.length === 0, "no page error, console error or console warning in A and B", problems.join(" | "))
+  await stopMac(B)
+  await stopMac(A)
+
+  // 15. install-macs --dest builds the app, and the installed app opens.
+  console.log("\n--- install-macs --dest ---")
+  const dest = path.join(base, "Applications")
+  mkdirSync(dest)
+  let installed = ""
+  try {
+    const output = run("node", ["scripts/install-macs.mjs", "--host", "this", "--dest", dest], { timeout: 900_000 })
+    writeFileSync(path.join(LOG_DIR, "desktop-install-macs.log"), output)
+    installed = path.join(dest, "x-pdf.app", "Contents", "MacOS", "x-pdf")
+    expect(existsSync(installed) && /PASS/.test(output) && !/FAIL/.test(output), "15a install-macs --dest builds and installs x-pdf.app", path.join(dest, "x-pdf.app"))
+  } catch (error) {
+    writeFileSync(path.join(LOG_DIR, "desktop-install-macs.log"), `${error.stdout ?? ""}\n${error.stderr ?? ""}`)
+    report("FAIL", "15a install-macs --dest builds and installs x-pdf.app", "see check-logs/desktop-install-macs.log")
+  }
+  if (existsSync(installed)) {
+    const C = makeMac("installed", base, { runHub: false, hubAddress: HUB })
+    try {
+      await startMac(C, installed, [])
+      const title = await C.page.title()
+      expect(title === "x-pdf", "15b the installed app opens its window", `title "${title}"`)
+    } finally {
+      await stopMac(C)
+    }
+  }
+}
+
+try {
+  await main()
+} catch (error) {
+  report("FAIL", "the check could not finish", error instanceof Error ? error.message.split("\n")[0] : String(error))
+  writeFileSync(path.join(LOG_DIR, "desktop-error.log"), error instanceof Error ? (error.stack ?? error.message) : String(error))
+} finally {
+  if (browser) await browser.close().catch(() => undefined)
+  await stopMac(B).catch(() => undefined)
+  await stopMac(A).catch(() => undefined)
+  rmSync(base, { recursive: true, force: true })
+}
+
+console.log("")
+if (skips.length > 0) console.log(`${skips.length} step(s) skipped: ${skips.join("; ")}`)
+if (failures.length > 0) {
+  console.log(`FAIL: ${failures.length} step(s) failed: ${failures.join("; ")}`)
+  process.exit(1)
+}
+console.log("PASS")

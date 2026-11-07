@@ -9,3 +9,4 @@ pen-test-logs
 # State of the OpenChamber tool (diagrams, plans). Not source code.
 .opencode-v2/
 check-logs
+release
