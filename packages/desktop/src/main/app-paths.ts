@@ -27,9 +27,13 @@ export interface AppPaths {
 }
 
 // Call before the app is ready.
+// WHY a fixed folder name: Electron names the app data folder after the
+// package name "@x-pdf/desktop". The install script writes the TLS files to
+// ~/Library/Application Support/x-pdf/tls, and the hub data is in the same
+// x-pdf folder, so the app data must be there too.
 export function setUpUserData(): void {
   const dir = process.env["X_PDF_USER_DATA_DIR"]
-  if (dir) app.setPath("userData", dir)
+  app.setPath("userData", dir || path.join(app.getPath("appData"), "x-pdf"))
 }
 
 export function appPaths(): AppPaths {

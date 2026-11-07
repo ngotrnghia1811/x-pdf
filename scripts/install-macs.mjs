@@ -199,6 +199,12 @@ async function installOn(host, head, bundle) {
     if (options.restart) {
       const start = await shell(host, `open ${quote(target)} && echo STARTED=yes`)
       row(host, values(start.stdout).STARTED === "yes" ? "PASS" : "FAIL", "start the app", values(start.stdout).STARTED === "yes" ? target : tail(start))
+      // WHY: an app that runs but has no hub looks fine from outside. The
+      // first real install found this (app data folder with the wrong name).
+      if (!options.dest && info.NAME === HUB_MAC && host === "this") {
+        const hub = await shell(host, 'for i in $(seq 1 20); do if nc -z 127.0.0.1 17027 && nc -z 127.0.0.1 17028; then echo HUB=yes; exit 0; fi; sleep 1; done; echo HUB=no', 40_000)
+        row(host, values(hub.stdout).HUB === "yes" ? "PASS" : "FAIL", "hub listens", values(hub.stdout).HUB === "yes" ? "ports 17027 and 17028" : "no hub on 17027 and 17028 after 20 s, see Settings, Sync")
+      }
     }
   } finally {
     const clean = await shell(host, `rm -rf ${quote(tmp)} && echo CLEAN=yes`)
