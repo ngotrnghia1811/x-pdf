@@ -1,0 +1,41 @@
+{
+  "name": "@x-pdf/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PDF ink editor for the Macs of one user",
+  "author": "you",
+  "type": "module",
+  "main": "dist/main/index.mjs",
+  "scripts": {
+    "build": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts",
+    "start": "pnpm --filter @x-pdf/editor build && pnpm build && electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "electron": "^44.4.3",
+    "electron-builder": "^26.15.3",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
+  },
+  "build": {
+    "appId": "com.x-pdf.app",
+    "productName": "x-pdf",
+    "directories": {
+      "output": "release",
+      "buildResources": "build-resources"
+    },
+    "files": ["dist/**/*", "package.json"],
+    "extraResources": [
+      {
+        "from": "../editor/dist",
+        "to": "editor"
+      }
+    ],
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "identity": null,
+      "icon": "build-resources/icon.png"
+    }
+  }
+}

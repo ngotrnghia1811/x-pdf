@@ -1,0 +1,186 @@
+import { mkdir, readFile, rename } from "node:fs/promises"
+import path from "node:path"
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron"
+import type { DesktopSettings, HostCommand, HostState } from "../../../editor/src/host/host-api"
+import { CHANNELS } from "../shared/channels"
+import { setAppMenu } from "./app-menu"
+import { appPaths, homeDir, localHostName, setUpUserData } from "./app-paths"
+import { registerAppScheme, serveAppFiles } from "./app-protocol"
+import { createWindow, isAppPage } from "./create-window"
+import { defaultSettings, isHubAddress, loadSettings, saveSettings } from "./desktop-settings"
+import { FolderAgent } from "./folder-agent"
+import { hostConfig, hubHost } from "./hub-address"
+import { HubController } from "./hub-controller"
+
+// The x-pdf Mac app: one window with the editor page, the hub inside the app
+// on the MacBook, and the PDF folder link (P17).
+
+setUpUserData()
+registerAppScheme()
+
+// WHY one instance per app data: two apps on one folder would both change it.
+if (!app.requestSingleInstanceLock()) app.exit(0)
+
+const paths = appPaths()
+const defaults = defaultSettings(localHostName(), homeDir())
+let settings: DesktopSettings = loadSettings(paths.settingsFile, defaults)
+const hub = new HubController({ dataDir: paths.hubData, tlsDir: paths.tlsDir, editorDir: paths.editorDir })
+let mainWindow: BrowserWindow | null = null
+let testTrashCount = 0
+// WHY: scripts/check-desktop.mjs reads the Show in Finder calls of a test run.
+const shown: string[] = []
+;(globalThis as { xPdfShown?: string[] }).xPdfShown = shown
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function state(): HostState {
+  return { settings: { ...settings }, hub: hub.state }
+}
+
+function send(channel: string, value?: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, value)
+}
+
+function command(value: HostCommand): void {
+  send(CHANNELS.command, value)
+}
+
+// WHY: test runs must never fill the user's Trash.
+async function moveToTrash(file: string): Promise<void> {
+  if (!paths.testTrash) return shell.trashItem(file)
+  await mkdir(paths.testTrash, { recursive: true })
+  testTrashCount += 1
+  await rename(file, path.join(paths.testTrash, `${testTrashCount}-${path.basename(file)}`))
+}
+
+const agent = new FolderAgent({
+  manifestFile: paths.manifestFile,
+  isDefault: (root) => root === defaults.folderPath,
+  trash: moveToTrash,
+  onChange: () => send(CHANNELS.folderChanged),
+})
+
+// Accepts a call only from the app page in the main window.
+function handle<T extends unknown[], R>(channel: string, task: (...args: T) => R | Promise<R>): void {
+  ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
+    const trusted = mainWindow !== null && event.sender === mainWindow.webContents && isAppPage(event.senderFrame?.url ?? "")
+    if (!trusted) throw new Error("x-pdf refused a call from an unknown page.")
+    return task(...(args as T))
+  })
+}
+
+async function setSettings(change: Partial<DesktopSettings>): Promise<HostState> {
+  const next: DesktopSettings = { ...settings }
+  if (typeof change.runHub === "boolean") next.runHub = change.runHub
+  if (typeof change.hubAddress === "string") {
+    const address = change.hubAddress.trim()
+    if (!isHubAddress(address)) throw new Error(`"${address}" is not a hub address. Type a name or an IP address, for example my-mac.local.`)
+    next.hubAddress = address
+  }
+  if (typeof change.folderPath === "string") {
+    if (!path.isAbsolute(change.folderPath)) throw new Error("The PDF folder must be a full path.")
+    next.folderPath = change.folderPath
+  }
+  const reload = next.runHub !== settings.runHub || hubHost(next, hub.ports.http) !== hubHost(settings, hub.ports.http)
+  const newFolder = next.folderPath !== settings.folderPath
+  saveSettings(paths.settingsFile, next)
+  settings = next
+  if (settings.runHub) await hub.start()
+  else await hub.stop()
+  // WHY no move of the old files: a change of the folder writes the library
+  // into the new folder and leaves the old folder as it is.
+  if (newFolder) await agent.setRoot(settings.folderPath)
+  send(CHANNELS.stateChanged, state())
+  // WHY a reload: the hub address is part of the page CSP and the sync links.
+  if (reload) mainWindow?.webContents.reload()
+  return state()
+}
+
+async function chooseFolder(): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = { title: "PDF folder", defaultPath: settings.folderPath, properties: ["openDirectory", "createDirectory"] }
+  const answer = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+  return answer.canceled ? null : (answer.filePaths[0] ?? null)
+}
+
+async function showInFinder(relative: string): Promise<void> {
+  const target = agent.absolute(relative)
+  if (paths.test) {
+    shown.push(target)
+    return
+  }
+  if (relative === "") {
+    const problem = await shell.openPath(target)
+    if (problem) throw new Error(problem)
+  } else {
+    shell.showItemInFolder(target)
+  }
+}
+
+async function openFiles(): Promise<void> {
+  const options: Electron.OpenDialogOptions = { title: "Open PDF", properties: ["openFile", "multiSelections"], filters: [{ name: "PDF", extensions: ["pdf"] }] }
+  const answer = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+  if (answer.canceled || answer.filePaths.length === 0) return
+  const files: { name: string; bytes: Uint8Array }[] = []
+  for (const file of answer.filePaths) {
+    try {
+      files.push({ name: path.basename(file), bytes: new Uint8Array(await readFile(file)) })
+    } catch (error) {
+      dialog.showErrorBox("x-pdf could not open the file", `${file}: ${errorText(error)}`)
+    }
+  }
+  if (files.length > 0) command({ kind: "open-files", files })
+}
+
+function registerIpc(): void {
+  handle(CHANNELS.config, () => hostConfig(settings, hub.ports.http))
+  handle(CHANNELS.state, () => state())
+  handle(CHANNELS.setSettings, (change: Partial<DesktopSettings>) => setSettings(change))
+  handle(CHANNELS.chooseFolder, () => chooseFolder())
+  handle(CHANNELS.scanFolder, () => agent.scan())
+  handle(CHANNELS.applyFolder, (ops: Parameters<FolderAgent["apply"]>[0]) => agent.apply(ops))
+  handle(CHANNELS.readFolderFile, (relative: string) => agent.readFile(relative))
+  handle(CHANNELS.showInFinder, (relative: string) => showInFinder(relative))
+}
+
+function openWindow(): void {
+  mainWindow = createWindow(paths.preload)
+  mainWindow.on("closed", () => {
+    mainWindow = null
+  })
+}
+
+app.on("second-instance", () => {
+  if (!mainWindow) return openWindow()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.focus()
+})
+
+app.on("activate", () => {
+  if (app.isReady() && !mainWindow) openWindow()
+})
+
+// WHY the app stays open with no window on the Mac: the hub keeps serving
+// the iPads. Cmd+Q quits.
+app.on("window-all-closed", () => undefined)
+
+let stopping = false
+app.on("will-quit", (event) => {
+  if (stopping) return
+  stopping = true
+  event.preventDefault()
+  agent.stop()
+  // WHY exit and not quit: a second quit after preventDefault did not end
+  // the app in Electron 44. The windows are closed at this point.
+  void hub.stop().finally(() => app.exit(0))
+})
+
+void app.whenReady().then(async () => {
+  serveAppFiles(paths.editorDir, () => hubHost(settings, hub.ports.http))
+  registerIpc()
+  setAppMenu({ openFiles: () => void openFiles(), command })
+  if (settings.runHub) await hub.start()
+  await agent.setRoot(settings.folderPath)
+  openWindow()
+})
