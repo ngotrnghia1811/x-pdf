@@ -25,6 +25,7 @@
 - Run `pnpm typecheck` and `pnpm test` after each code change.
 - Check each build in a real Playwright browser, like `pnpm check:pen-test`.
 - `pnpm check:desktop` builds the last commit for its install step. Commit first.
+- Run every check in the background. A check or an install must never take the focus from the user's work (Q-A 12.1).
 - Finish one build step per round, with a check at the end of the step.
 
 ## Writing
