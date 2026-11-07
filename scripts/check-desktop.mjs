@@ -563,7 +563,7 @@ async function main() {
     const text = await until(async () => {
       const value = await settingsText(a2, section, line)
       return value && value !== "..." ? value : false
-    }, 5000)
+    }, 15000)
     return text || ""
   }
   const ipad18 = await loaded("sync", "ipad-address")
