@@ -67,8 +67,12 @@ function row(host, status, phase, detail = "") {
 
 const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`
 
-// Runs a script in a login shell on the Mac. WHY a login shell: a plain ssh
-// shell on the my-mini has no node and no pnpm on PATH.
+// WHY the PATH line: the my-mini sets PATH for node and pnpm only in ~/.zshrc,
+// which a login shell that reads a script from stdin does not load. The same
+// line is in the x-editor install script (scripts/lib/fleet-core.mjs).
+const PATH_LINE = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
+
+// Runs a script in a login shell on the Mac, with PATH_LINE first.
 function shell(host, script, timeoutMs = 120_000) {
   const command = host === "this" ? "zsh" : "ssh"
   const args = host === "this" ? ["-l", "-s"] : [...SSH_OPTIONS, host, "zsh -l -s"]
@@ -83,7 +87,7 @@ function shell(host, script, timeoutMs = 120_000) {
       clearTimeout(timer)
       resolve({ code: code ?? 1, stdout, stderr })
     })
-    child.stdin.end(`set -u\n${script}\n`)
+    child.stdin.end(`set -u\n${PATH_LINE}\n${script}\n`)
   })
 }
 
