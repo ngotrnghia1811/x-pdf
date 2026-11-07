@@ -108,6 +108,27 @@ describe("library", () => {
     expect(lib.trash()).toEqual([])
   })
 
+  it("keeps the bytes that another PDF names in sources when the Trash is emptied", () => {
+    const lib = newLibrary()
+    const hex = (digit: string) => digit.repeat(64)
+    const owner = lib.addFile({ name: "Owner", groupId: null, ...sample, sha256: hex("a") })
+    const source = lib.addFile({ name: "Source", groupId: null, ...sample, sha256: hex("b") })
+    const other = lib.addFile({ name: "Other", groupId: null, ...sample, sha256: hex("c") })
+    lib.addSources(owner, [hex("b"), hex("b"), "not a sha"])
+    expect(lib.file(owner)?.sources).toEqual([hex("b")])
+    // A second call with the same value writes nothing.
+    let writes = 0
+    lib.doc.on("update", () => (writes += 1))
+    lib.addSources(owner, [hex("b")])
+    expect(writes).toBe(0)
+    must(lib.trashFile(source, 1))
+    must(lib.trashFile(other, 2))
+    const result = lib.emptyTrash()
+    // The bytes of Source stay for the joined pages. The bytes of Other go.
+    expect(result.unusedSha256).toEqual([hex("c")])
+    expect(lib.file(owner)?.sources).toEqual([hex("b")])
+  })
+
   it("shows a file or group with a missing group at the top level", () => {
     const lib = newLibrary()
     const file = lib.addFile({ name: "A", groupId: null, ...sample })

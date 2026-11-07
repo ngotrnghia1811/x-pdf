@@ -578,6 +578,49 @@ async function main() {
     `tabs ${tabs18}, iPad address "${ipad18}", kept "${kept18}", version ${version18}, build "${build18}"`,
   )
 
+  // 19. Unit 1.5: page actions change the page list in the ink document only.
+  // The PDF files in the folders of A and B keep their bytes, and no new file shows.
+  const file19 = path.join(A.folder, "2026", "New while closed.pdf")
+  const sha19 = sha256(file19)
+  const treeA19 = JSON.stringify(tree(A.folder, true))
+  const treeB19 = JSON.stringify(tree(B.folder, true))
+  await openPdf(a2, "New while closed")
+  const pageMenu = async (id, item) => {
+    const open = await a2.evaluate(() => (document.querySelector(".side-panel")?.getClientRects().length ?? 0) > 0)
+    if (!open) await a2.click('[data-action="side-panel"]')
+    await a2.click('.tab-button[data-tab="pages"]')
+    await a2.click(`.pages-tab .thumb-item[data-page-id="${id}"] [data-action="page-menu"]`)
+    await a2.click(`.menu [data-item="${item}"]`)
+  }
+  const idsOf = () => a2.$$eval(".content .page", (nodes) => nodes.sort((x, y) => Number(x.dataset.page) - Number(y.dataset.page)).map((n) => n.dataset.pageId))
+  await pageMenu("p1", "add-blank")
+  await until(async () => (await idsOf()).length === 3, 5000)
+  const blank19 = (await idsOf()).find((id) => id !== "p1" && id !== "p2")
+  await pageMenu("p2", "add-grid")
+  await pageMenu("p1", "rotate-right")
+  await pageMenu("p2", "bookmark")
+  await pageMenu("p1", "join")
+  await a2.waitForSelector(".join-dialog[open]")
+  await a2.click(".join-dialog .join-item:not([disabled])")
+  await until(async () => (await idsOf()).length === 6, 5000)
+  await pageMenu(blank19, "delete")
+  await answerAsk(a2)
+  await until(async () => (await idsOf()).length === 5, 5000)
+  const shown19 = await a2.evaluate(() => ({
+    pages: document.querySelectorAll(".content .page").length,
+    rotation: document.querySelector('.page[data-page-id="p1"]')?.dataset.rotation,
+    bookmarked: document.querySelector('.page[data-page-id="p2"]')?.dataset.bookmarked,
+  }))
+  await shot(a2, "A-page-tools")
+  await sleep(2500)
+  const same19 = sha256(file19) === sha19 && JSON.stringify(tree(A.folder, true)) === treeA19 && JSON.stringify(tree(B.folder, true)) === treeB19
+  expect(
+    same19 && shown19.pages === 5 && shown19.rotation === "90" && shown19.bookmarked === "true",
+    "19 after page actions the PDF file in the folders of A and B keeps its SHA-256, and no new file shows",
+    `file ${sha256(file19).slice(0, 8)} (was ${sha19.slice(0, 8)}), pages ${shown19.pages}, rotation ${shown19.rotation}, bookmark ${shown19.bookmarked}, folders unchanged ${same19}`,
+  )
+  await library(a2)
+
   // 16. The folder tree of A, and the problems of the pages.
   const listing = tree(A.folder, true)
   writeFileSync(path.join(LOG_DIR, "desktop-A-folder-tree.txt"), `${listing.join("\n")}\n`)
