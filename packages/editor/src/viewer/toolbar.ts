@@ -167,7 +167,10 @@ export class Toolbar {
     hide.addEventListener("click", () => actions.hide())
     end.append(hide)
 
-    bar.append(this.tools, this.swatches, this.slider.element, this.history, zoom, pages, this.searchButton, this.lockButton, end)
+    // WHY this order: with the page buttons, two rows hold every control at
+    // 768 px. Row 1 is the tools, history and navigation. Row 2 is the colors,
+    // the size, Lock and the end of the bar.
+    bar.append(this.tools, this.history, zoom, pages, this.searchButton, this.swatches, this.slider.element, this.lockButton, end)
 
     // WHY: a toolbar button must not keep the focus after a tap. The next
     // stylus contact on the page then starts from a clean state (Q-A 6.2).

@@ -14,6 +14,7 @@ import type { JoinCandidate } from "./join-picker"
 import { PageActions } from "./page-actions"
 import { PageColumn } from "./page-column"
 import type { PdfPool } from "./pdf-pool"
+import { SearchController } from "./search-controller"
 import { SidePanel } from "./side-panel"
 import { ToolPanel } from "./tool-panel"
 import { Toolbar } from "./toolbar"
@@ -79,6 +80,7 @@ export class PdfView implements ViewInputHost {
   private readonly actions: PageActions
   private readonly sidePanel: SidePanel
   private readonly toolPanel: ToolPanel
+  private readonly search: SearchController
 
   constructor(private readonly options: PdfViewOptions) {
     const view = document.createElement("section")
@@ -146,11 +148,18 @@ export class PdfView implements ViewInputHost {
         inkChanged: () => undefined,
         pagesChanged: () => {
           this.sidePanel.pagesChanged()
+          this.search.pagesChanged()
           this.showPosition()
           this.scheduleLivePaint()
         },
         error: (message) => options.onError(message),
       },
+    })
+    this.search = new SearchController({
+      pool: options.pool,
+      column: this.column,
+      panel: this.toolPanel,
+      close: () => this.setViewState({ ...this.viewState, toolPanel: false }),
     })
     this.scroller = this.column.scroller
     const stage = document.createElement("div")
@@ -181,6 +190,19 @@ export class PdfView implements ViewInputHost {
     const onNarrow = (): void => this.setViewState(this.fitPanels(this.viewState))
     this.narrow.addEventListener("change", onNarrow)
     this.cleanups.push(() => this.narrow.removeEventListener("change", onNarrow))
+    // Cmd+F opens the tool panel and puts the cursor in the search field.
+    // Esc closes the panel, unless a menu or a dialog uses the key.
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault()
+        if (this.viewState.toolPanel) this.search.focus()
+        else this.togglePanel("toolPanel")
+      } else if (event.key === "Escape" && this.viewState.toolPanel && !document.querySelector(".menu, dialog[open]")) {
+        this.setViewState({ ...this.viewState, toolPanel: false })
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    this.cleanups.push(() => window.removeEventListener("keydown", onKey))
 
     const um = options.ink.undoManager
     const history = (): void => this.toolbar.setHistory(um.canUndo(), um.canRedo())
@@ -207,6 +229,7 @@ export class PdfView implements ViewInputHost {
   destroy(): void {
     this.column.destroy()
     this.sidePanel.destroy()
+    this.search.destroy()
     this.input.destroy()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.liveFrame)
@@ -216,6 +239,7 @@ export class PdfView implements ViewInputHost {
   bytesArrived(): void {
     this.column.retryMissing()
     this.sidePanel.bytesArrived()
+    this.search.bytesArrived()
   }
 
   // ---- Place and panels ---------------------------------------------------------
@@ -252,6 +276,7 @@ export class PdfView implements ViewInputHost {
     const open = !this.viewState[which]
     const other = which === "sidePanel" ? "toolPanel" : "sidePanel"
     this.setViewState(this.fitPanels({ ...this.viewState, [which]: open, ...(open && this.narrow.matches ? { [other]: false } : {}) }))
+    if (open && which === "toolPanel") this.search.focus()
   }
 
   // A tap on a page picture or a contents entry. A panel over the page closes.
@@ -284,6 +309,7 @@ export class PdfView implements ViewInputHost {
     this.sidePanel.setOpen(state.sidePanel)
     this.sidePanel.setLocked()
     this.toolPanel.setOpen(state.toolPanel)
+    this.search.setOpen(state.toolPanel)
     this.toolbar.setPanels(state.sidePanel, state.toolPanel)
   }
 
