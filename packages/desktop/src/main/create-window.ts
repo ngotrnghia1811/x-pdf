@@ -9,7 +9,9 @@ export function isAppPage(url: string): boolean {
   return url.startsWith(APP_URL)
 }
 
-export function createWindow(preload: string, background: boolean): BrowserWindow {
+// background: the check mode (X_PDF_BACKGROUND=1). inactive: show the window
+// without the focus (the check mode, or the first window after an install).
+export function createWindow(preload: string, background: boolean, inactive: boolean): BrowserWindow {
   const window = new BrowserWindow({
     width: 1200,
     height: 860,
@@ -27,9 +29,9 @@ export function createWindow(preload: string, background: boolean): BrowserWindo
       backgroundThrottling: !background,
     },
   })
-  // WHY showInactive in the background mode: show() makes the window key and
-  // takes the focus from the user's work (Q-A 12.1).
-  window.once("ready-to-show", () => (background ? window.showInactive() : window.show()))
+  // WHY showInactive: show() makes the window key and takes the focus from
+  // the user's work (Q-A 12.1). open -g alone does not stop that.
+  window.once("ready-to-show", () => (inactive ? window.showInactive() : window.show()))
   // WHY: a drop of a file onto the page or a bad link must not leave the app.
   window.webContents.on("will-navigate", (event, url) => {
     if (!isAppPage(url)) event.preventDefault()

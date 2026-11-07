@@ -197,9 +197,11 @@ async function installOn(host, head, bundle) {
 
     // 7. Start again.
     if (options.restart) {
-      // WHY -g: the app starts in the background and never takes the focus
-      // from the work of the user (Q-A 12.1). The app still runs the hub.
-      const start = await shell(host, `open -g ${quote(target)} && echo STARTED=yes`)
+      // WHY -g and --no-focus: the app starts in the background and never
+      // takes the focus from the work of the user (Q-A 12.1). open -g alone
+      // is not enough, because the window show takes the focus. The app
+      // still runs the hub.
+      const start = await shell(host, `open -g ${quote(target)} --args --no-focus && echo STARTED=yes`)
       row(host, values(start.stdout).STARTED === "yes" ? "PASS" : "FAIL", "start the app", values(start.stdout).STARTED === "yes" ? target : tail(start))
       // WHY: an app that runs but has no hub looks fine from outside. The
       // first real install found this (app data folder with the wrong name).

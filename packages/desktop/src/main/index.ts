@@ -148,8 +148,14 @@ function registerIpc(): void {
   handle(CHANNELS.showInFinder, (relative: string) => showInFinder(relative))
 }
 
+// WHY only the first window: a later window comes from a click of the user
+// on the Dock icon, so it must show in front.
+let firstWindow = true
+
 function openWindow(): void {
-  mainWindow = createWindow(paths.preload, paths.background)
+  const inactive = paths.background || (firstWindow && paths.noFocusStart)
+  firstWindow = false
+  mainWindow = createWindow(paths.preload, paths.background, inactive)
   mainWindow.on("closed", () => {
     mainWindow = null
   })
