@@ -2,7 +2,8 @@
 
 export interface MenuItem {
   label: string
-  run(): void
+  // A line with a fold has no action of its own.
+  run?(): void
   danger?: boolean
   // A color dot before the label, for the color tags.
   color?: string
@@ -10,12 +11,53 @@ export interface MenuItem {
   checked?: boolean
   // A name for the browser check (data-item).
   item?: string
+  // A line that opens a fold: more lines in the same menu, with a back line
+  // (Q-A 13.4 line 7).
+  fold?: MenuFold
+}
+
+// A choice of one value at the top of a fold, for example After or Before.
+// WHY a value that the lines read when they run: the choice does not close
+// the menu, so the lines of the fold ask for the value at the tap.
+export interface MenuChoice {
+  options: { label: string; value: string }[]
+  value: string
+  set(value: string): void
+}
+
+export interface MenuFold {
+  items: MenuItem[]
+  choice?: MenuChoice
 }
 
 let openMenu: { el: HTMLElement; close(): void } | null = null
 
 export function closeMenu(): void {
   openMenu?.close()
+}
+
+function choiceRow(choice: MenuChoice): HTMLElement {
+  const row = document.createElement("div")
+  row.className = "menu-choice"
+  row.setAttribute("role", "group")
+  const buttons: HTMLButtonElement[] = []
+  for (const option of choice.options) {
+    const el = document.createElement("button")
+    el.type = "button"
+    el.className = "menu-choice-option"
+    el.dataset["value"] = option.value
+    el.textContent = option.label
+    el.setAttribute("aria-pressed", String(option.value === choice.value))
+    el.addEventListener("click", (event) => {
+      event.stopPropagation()
+      choice.value = option.value
+      choice.set(option.value)
+      for (const other of buttons) other.setAttribute("aria-pressed", String(other.dataset["value"] === option.value))
+    })
+    buttons.push(el)
+    row.append(el)
+  }
+  return row
 }
 
 // WHY a box as the anchor too: the tag menu opens again at the same place
@@ -25,7 +67,34 @@ export function showMenu(anchor: HTMLElement | DOMRect, items: MenuItem[]): void
   const menu = document.createElement("div")
   menu.className = "menu"
   menu.setAttribute("role", "menu")
-  for (const item of items) {
+  const box = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor
+  const place = (): void => {
+    const width = menu.offsetWidth
+    const height = menu.offsetHeight
+    menu.style.left = `${Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8))}px`
+    menu.style.top = `${box.bottom + height + 8 > window.innerHeight ? Math.max(8, box.top - height - 4) : box.bottom + 4}px`
+  }
+  // Fills the menu with the lines of one level. A fold shows its own lines
+  // with a back line above them.
+  const fill = (lines: MenuItem[], choice: MenuChoice | undefined, back: (() => void) | null): void => {
+    menu.replaceChildren()
+    if (back) {
+      const el = document.createElement("button")
+      el.type = "button"
+      el.className = "menu-item menu-back"
+      el.setAttribute("role", "menuitem")
+      el.dataset["item"] = "back"
+      el.textContent = "‹ Back"
+      el.addEventListener("click", (event) => {
+        event.stopPropagation()
+        back()
+      })
+      menu.append(el)
+    }
+    if (choice) menu.append(choiceRow(choice))
+    for (const item of lines) menu.append(lineOf(item, lines, choice, back))
+  }
+  const lineOf = (item: MenuItem, level: MenuItem[], choice: MenuChoice | undefined, back: (() => void) | null): HTMLElement => {
     const el = document.createElement("button")
     el.type = "button"
     el.className = item.danger ? "menu-item danger" : "menu-item"
@@ -46,19 +115,28 @@ export function showMenu(anchor: HTMLElement | DOMRect, items: MenuItem[]): void
       mark.textContent = "✓"
       el.append(mark)
     }
+    if (item.fold) {
+      const mark = document.createElement("span")
+      mark.className = "menu-fold"
+      mark.textContent = "›"
+      el.append(mark)
+    }
     el.addEventListener("click", (event) => {
       event.stopPropagation()
+      const fold = item.fold
+      if (fold) {
+        fill(fold.items, fold.choice, () => fill(level, choice, back))
+        place()
+        return
+      }
       closeMenu()
-      item.run()
+      item.run?.()
     })
-    menu.append(el)
+    return el
   }
+  fill(items, undefined, null)
   document.body.append(menu)
-  const box = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor
-  const width = menu.offsetWidth
-  const height = menu.offsetHeight
-  menu.style.left = `${Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8))}px`
-  menu.style.top = `${box.bottom + height + 8 > window.innerHeight ? Math.max(8, box.top - height - 4) : box.bottom + 4}px`
+  place()
   const outside = (event: Event): void => {
     if (!menu.contains(event.target as Node)) close()
   }

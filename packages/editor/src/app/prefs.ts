@@ -1,5 +1,7 @@
-import { HIGHLIGHTER_COLORS, PEN_COLORS } from "./presets"
+import { cleanColor, START_PINS } from "./pins"
 import { clampSize } from "./sizes"
+import { parseTheme, type ThemeChoice } from "./themes"
+import { hiddenToSaved, parseHiddenButtons, type ToolbarButtonId } from "./toolbar-buttons"
 import { clampUiScale } from "./ui-scale"
 import { randomId, type InkTool } from "../ink/stroke-model"
 
@@ -32,6 +34,8 @@ const TOOLS_KEY = "x-pdf.tools"
 const OPEN_GROUPS_KEY = "x-pdf.open-groups"
 const VIEW_STATE_KEY = "x-pdf.view-state"
 const UI_SCALE_KEY = "x-pdf.ui-scale"
+const HIDDEN_BUTTONS_KEY = "x-pdf.toolbar-hidden"
+const THEME_KEY = "x-pdf.theme"
 const viewKey = (fileId: string): string => `x-pdf.view.${fileId}`
 
 function readJson(key: string): unknown {
@@ -61,10 +65,11 @@ export function deviceId(): string {
   return id
 }
 
-function pick(tool: InkTool, value: unknown, colors: { color: string }[]): ToolPick {
+// WHY any clean color: the picker gives any color (Q-A 13.4 line 4), so the
+// saved color is no longer one of the start colors.
+function pick(tool: InkTool, value: unknown, fallback: string): ToolPick {
   const v = value as Partial<ToolPick> | null
-  const color = colors.some((c) => c.color === v?.color) ? (v?.color as string) : (colors[0] as { color: string }).color
-  return { color, width: clampSize(tool, v?.width) }
+  return { color: cleanColor(v?.color) ?? fallback, width: clampSize(tool, v?.width) }
 }
 
 // The tool state of the toolbar. Pure: it takes the saved value, so the unit
@@ -74,8 +79,8 @@ export function parseToolPrefs(saved: unknown): ToolPrefs {
   return {
     tool: s?.tool === "highlighter" || s?.tool === "eraser" ? s.tool : "pen",
     eraserMode: s?.eraserMode === "part" ? "part" : "whole",
-    pen: pick("pen", s?.pen, PEN_COLORS),
-    highlighter: pick("highlighter", s?.highlighter, HIGHLIGHTER_COLORS),
+    pen: pick("pen", s?.pen, START_PINS.pen[0] as string),
+    highlighter: pick("highlighter", s?.highlighter, START_PINS.highlighter[0] as string),
     eraserSize: clampSize("eraser", s?.eraserSize),
   }
 }
@@ -94,6 +99,9 @@ export function saveToolPrefs(prefs: ToolPrefs): void {
 export interface ViewState {
   locked: boolean
   toolbarHidden: boolean
+  // The small bar: the current tool, its color, Undo and the unfold button
+  // (Q-A 13.4 line 1).
+  toolbarFolded: boolean
   // The side panel at the left: Pages, Contents, Bookmarks.
   sidePanel: boolean
   // The tool panel at the right: Search.
@@ -102,11 +110,35 @@ export interface ViewState {
 
 export function loadViewState(): ViewState {
   const v = readJson(VIEW_STATE_KEY) as Partial<ViewState> | null
-  return { locked: v?.locked === true, toolbarHidden: v?.toolbarHidden === true, sidePanel: v?.sidePanel === true, toolPanel: v?.toolPanel === true }
+  return {
+    locked: v?.locked === true,
+    toolbarHidden: v?.toolbarHidden === true,
+    toolbarFolded: v?.toolbarFolded === true,
+    sidePanel: v?.sidePanel === true,
+    toolPanel: v?.toolPanel === true,
+  }
 }
 
 export function saveViewState(state: ViewState): void {
   writeJson(VIEW_STATE_KEY, state)
+}
+
+// The theme of Settings, Display (Q-A 13.4 line 5). Per device.
+export function loadTheme(): ThemeChoice {
+  return parseTheme(readJson(THEME_KEY))
+}
+
+export function saveTheme(choice: ThemeChoice): void {
+  writeJson(THEME_KEY, choice)
+}
+
+// The buttons that Settings, Toolbar hides (Q-A 13.4 line 3). Per device.
+export function loadHiddenButtons(): Set<ToolbarButtonId> {
+  return parseHiddenButtons(readJson(HIDDEN_BUTTONS_KEY))
+}
+
+export function saveHiddenButtons(hidden: ReadonlySet<ToolbarButtonId>): void {
+  writeJson(HIDDEN_BUTTONS_KEY, hiddenToSaved(hidden))
 }
 
 // The UI scale of Settings, Display (Q-A 7.4 line 4).

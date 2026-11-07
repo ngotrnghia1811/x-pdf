@@ -71,6 +71,8 @@ export class SidePanel {
     this.open = open
     this.element.hidden = !open
     if (open) this.select(this.active)
+    // WHY: a closed panel leaves select mode (Q-A 13.4 line 6).
+    else this.pages?.setSelecting(false)
   }
 
   private select(tab: SideTab): void {

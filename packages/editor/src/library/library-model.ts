@@ -1,4 +1,6 @@
 import * as Y from "yjs"
+import { readPins, type PinStore } from "../app/pins"
+import type { InkTool } from "../ink/stroke-model"
 import type { TemplateKind } from "../pages/page-model"
 import { MAX_NAME_LENGTH, checkName, compareNames, freeName, sameName } from "./names"
 import { cleanTags, type TagColor } from "./tags"
@@ -25,6 +27,15 @@ import { cleanTags, type TagColor } from "./tags"
 // WHY "notebook": the page kind (blank, lined or grid) of a PDF that a
 // notebook made. The "+" at the end of the Pages tab adds a page of this
 // kind. The entry never changes it, so there is one write at the start.
+//
+// - Map "pins" (unit 1.6): the keys "pen" and "highlighter", each a plain array
+//   of "#rrggbb" strings for the pinned colors of the toolbar.
+//
+// WHY "pins" plain arrays written whole: no nested shared type is made at run
+// time, so two devices cannot make the same nested type at the same time. Two
+// devices that pin at the same time keep one side, which is fine for a list
+// of 12 colors. A library with no saved list shows the start pins (app/pins.ts)
+// and writes nothing until the first pin or unpin.
 //
 // WHY random ids and one Y.Map per entry: one device makes each entry, so two
 // devices never make the same nested map at the same time. Two devices can
@@ -129,13 +140,30 @@ export function cleanImportName(raw: string): string {
   return name === "" ? "Untitled" : name
 }
 
-export class Library {
+export class Library implements PinStore {
   readonly files: Y.Map<Entry>
   readonly groups: Y.Map<Entry>
+  private readonly pinMap: Y.Map<unknown>
 
   constructor(readonly doc: Y.Doc) {
     this.files = doc.getMap("files")
     this.groups = doc.getMap("groups")
+    this.pinMap = doc.getMap("pins")
+  }
+
+  // ---- Pinned colors ----------------------------------------------------
+
+  pins(tool: InkTool): string[] {
+    return readPins(this.pinMap.get(tool), tool)
+  }
+
+  setPins(tool: InkTool, colors: string[]): void {
+    this.doc.transact(() => this.pinMap.set(tool, readPins(colors, tool)))
+  }
+
+  onPinsChange(listener: () => void): () => void {
+    this.pinMap.observe(listener)
+    return () => this.pinMap.unobserve(listener)
   }
 
   // ---- Reading ----------------------------------------------------------

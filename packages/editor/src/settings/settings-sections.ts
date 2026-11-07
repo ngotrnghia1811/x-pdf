@@ -2,15 +2,20 @@ import type { FolderLink } from "../folder/folder-link"
 import type { HostConfig, HostState, XPdfHost } from "../host/host-api"
 import type { StorageFacts } from "../storage/storage-facts"
 import type { SyncStatus } from "../sync/sync-status"
+import { THEME_CHOICES, parseTheme, type ThemeChoice } from "../app/themes"
 import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, clampUiScale, uiScaleText } from "../app/ui-scale"
 import { settingsElement as el, settingsLine, type SettingsSection } from "./settings-dialog"
+import { toolbarSection, type ToolbarChoice } from "./toolbar-section"
 
-// The sections of Settings: Display, Folder (Macs only), Sync, Storage and
-// About (Q-A 7.4 line 4). Each device keeps its own settings.
+// The sections of Settings: Display, Toolbar, Folder (Macs only), Sync,
+// Storage and About (Q-A 7.4 line 4, Q-A 13.4). Each device keeps its own
+// settings.
 
 export interface SectionContext {
   status: SyncStatus
   uiScale: { get(): number; set(scale: number): void }
+  theme: { get(): ThemeChoice; set(choice: ThemeChoice): void }
+  toolbar: ToolbarChoice
   storage(): Promise<StorageFacts>
   // The fingerprints of the app files that the service worker keeps, or null
   // when this page has no service worker (the Mac app).
@@ -40,7 +45,7 @@ function hostOf(url: string): string {
 }
 
 export function settingsSections(context: SectionContext): SettingsSection[] {
-  const sections: SettingsSection[] = [displaySection(context)]
+  const sections: SettingsSection[] = [displaySection(context), toolbarSection(context.toolbar)]
   const mac = context.mac
   if (mac) sections.push(folderSection(mac))
   sections.push(syncSection(context), storageSection(context), aboutSection(context))
@@ -75,7 +80,25 @@ function displaySection(context: SectionContext): SettingsSection {
       control.append(down, value, up, reset)
       const line = settingsLine("UI scale", control, "ui-scale-line")
       line.dataset["words"] = "size zoom text larger smaller"
-      body.append(line, el("p", "settings-note", "The size of the buttons, the list, the menus and the text. The zoom of a PDF stays as it is."))
+      // The theme (Q-A 13.4 line 5): the colors of the app frame, never of a PDF.
+      const choose = el("select", "settings-select")
+      choose.dataset["setting"] = "theme"
+      choose.setAttribute("aria-label", "Theme")
+      for (const choice of THEME_CHOICES) {
+        const option = el("option", "", choice.label)
+        option.value = choice.value
+        choose.append(option)
+      }
+      choose.value = context.theme.get()
+      choose.addEventListener("change", () => context.theme.set(parseTheme(choose.value)))
+      const themeLine = settingsLine("Theme", choose, "theme-line")
+      themeLine.dataset["words"] = "color dark light mode appearance sepia solarized nord"
+      body.append(
+        themeLine,
+        el("p", "settings-note", "System follows the light or dark mode of this device. A theme colors the app, never the PDF pages or the ink."),
+        line,
+        el("p", "settings-note", "The size of the buttons, the list, the menus and the text. The zoom of a PDF stays as it is."),
+      )
       fill()
       return () => undefined
     },

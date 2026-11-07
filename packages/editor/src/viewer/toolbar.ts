@@ -1,17 +1,28 @@
-import { icon } from "../app/icons"
-import { colorsOf } from "../app/presets"
+import { icon, type IconName } from "../app/icons"
+import { addPin, removePin, type PinResult, type PinStore } from "../app/pins"
+import { colorName } from "../app/presets"
+import type { InkTool } from "../ink/stroke-model"
 import type { Tool, ToolPrefs } from "../app/prefs"
 import { SIZE_RANGES } from "../app/sizes"
+import { shownParts, type BarPart, type ToolbarButtonId } from "../app/toolbar-buttons"
+import { ColorPicker } from "./color-picker"
+import { PinBar } from "./pin-bar"
 import { SizeSlider } from "./size-slider"
 
-// The top bar of the PDF view: the side panel button, Back, the three tools,
-// the eraser mode, the colors and the size of the current tool, Undo, Redo,
-// the zoom, the page number, the bookmark button, the search button, Lock, the
-// sync status, the cog, and the button that hides the bar.
+// The top bar of the PDF view (Q-A 13.4 lines 1 to 4). Every button shows an
+// icon. Its name is in the title (the Macs show it when the pointer rests) and
+// in the aria-label. The parts of the bar:
+// - the side panel button, Files, the three tools and the eraser mode,
+// - Undo, Redo, Fit, the page number, the bookmark button, the search button,
+// - the color button with the pinned colors, the size slider and Lock,
+// - the sync status, the cog, the fold button and the button that hides the bar.
+//
+// Which parts show is one pure rule (app/toolbar-buttons.ts): the choice of
+// Settings, Toolbar, Lock, the folded bar and the eraser all feed it.
 //
 // Lock (Q-A 7.4 line 2): the tools, the colors, the size, Undo and Redo hide.
 // The page number, the bookmark button and the search button stay: they do not
-// draw. The size, Lock and the hidden bar are tool states, not settings (Q-A 7.4).
+// draw. The size, Lock, the fold and the hidden bar are tool states, not settings.
 
 export interface ToolbarActions {
   back(): void
@@ -20,6 +31,7 @@ export interface ToolbarActions {
   redo(): void
   fitWidth(): void
   lock(locked: boolean): void
+  fold(folded: boolean): void
   hide(): void
   sidePanel(): void
   toolPanel(): void
@@ -28,99 +40,116 @@ export interface ToolbarActions {
   goToNumber(number: number): void
 }
 
-function button(label: string, className: string, title = label): HTMLButtonElement {
+export interface ToolbarConfig {
+  prefs: ToolPrefs
+  locked: boolean
+  folded: boolean
+  hidden: ReadonlySet<ToolbarButtonId>
+  pins: PinStore
+  // The sync status element (a compact dot) and the cog button.
+  status: HTMLElement
+  settings: HTMLButtonElement
+}
+
+function button(name: string, className: string, iconName: IconName | null): HTMLButtonElement {
   const el = document.createElement("button")
   el.type = "button"
   el.className = className
-  el.textContent = label
-  el.title = title
-  el.setAttribute("aria-label", title)
+  el.title = name
+  el.setAttribute("aria-label", name)
+  if (iconName) el.append(icon(iconName))
   return el
 }
 
 export class Toolbar {
   readonly element: HTMLElement
+  private prefs: ToolPrefs
+  private locked: boolean
+  private folded: boolean
+  private hidden: ReadonlySet<ToolbarButtonId>
+  private readonly pins: PinStore
+  private readonly parts = new Map<BarPart, HTMLElement[]>()
   private readonly toolButtons = new Map<Tool, HTMLButtonElement>()
-  private readonly tools: HTMLElement
   private readonly modeButton: HTMLButtonElement
-  private readonly swatches: HTMLElement
+  private readonly colorButton: HTMLButtonElement
+  private readonly foldButton: HTMLButtonElement
+  private readonly lockButton: HTMLButtonElement
+  private readonly fitButton: HTMLButtonElement
   private readonly slider: SizeSlider
-  private readonly history: HTMLElement
   private readonly undoButton: HTMLButtonElement
   private readonly redoButton: HTMLButtonElement
-  private readonly lockButton: HTMLButtonElement
-  private readonly zoomLabel: HTMLElement
   private readonly sideButton: HTMLButtonElement
   private readonly searchButton: HTMLButtonElement
   private readonly bookmarkButton: HTMLButtonElement
   private readonly pageButton: HTMLButtonElement
   private readonly pageInput: HTMLInputElement
+  private readonly pinBar: PinBar
+  private readonly picker: ColorPicker
+  private readonly stopPins: () => void
   private pageCount = 0
   private pageNumber = 0
   private scale = 1 // CSS px per page unit, for the size preview
 
   constructor(
-    private prefs: ToolPrefs,
-    private locked: boolean,
+    config: ToolbarConfig,
     private readonly actions: ToolbarActions,
-    endElement?: HTMLElement,
   ) {
+    this.prefs = config.prefs
+    this.locked = config.locked
+    this.folded = config.folded
+    this.hidden = config.hidden
+    this.pins = config.pins
     const bar = document.createElement("header")
     bar.className = "view-bar"
-    this.sideButton = button("", "bar-button side-toggle", "Side panel: pages, contents, bookmarks")
+    const put = (part: BarPart, el: HTMLElement): HTMLElement => {
+      this.parts.set(part, [...(this.parts.get(part) ?? []), el])
+      bar.append(el)
+      return el
+    }
+
+    this.sideButton = button("Side panel: pages, contents, bookmarks", "bar-button side-toggle", "sidebar")
     this.sideButton.dataset["action"] = "side-panel"
-    this.sideButton.append(icon("sidebar"))
     this.sideButton.addEventListener("click", () => actions.sidePanel())
-    const back = button("‹ Files", "bar-button back", "Back to the files")
+    put("side-panel", this.sideButton)
+    const back = button("Back to the files", "bar-button back", "back")
     back.dataset["action"] = "back"
     back.addEventListener("click", () => actions.back())
-    bar.append(this.sideButton, back)
+    put("files", back)
 
-    this.tools = document.createElement("div")
-    this.tools.className = "bar-group"
-    for (const [tool, label] of [
-      ["pen", "Pen"],
-      ["highlighter", "Highlighter"],
-      ["eraser", "Eraser"],
+    for (const [tool, name, iconName] of [
+      ["pen", "Pen", "pen"],
+      ["highlighter", "Highlighter", "highlighter"],
+      ["eraser", "Eraser", "eraser"],
     ] as const) {
-      const el = button(label, "bar-button tool")
+      const el = button(name, "bar-button tool", iconName)
       el.dataset["tool"] = tool
       el.addEventListener("click", () => this.update({ ...this.prefs, tool }))
       this.toolButtons.set(tool, el)
-      this.tools.append(el)
+      put(tool, el)
     }
-    this.modeButton = button("", "bar-button mode")
+    this.modeButton = button("Eraser mode", "bar-button mode", null)
     this.modeButton.dataset["action"] = "eraser-mode"
     this.modeButton.addEventListener("click", () => this.update({ ...this.prefs, eraserMode: this.prefs.eraserMode === "whole" ? "part" : "whole" }))
-    this.tools.append(this.modeButton)
+    put("eraser-mode", this.modeButton)
 
-    this.swatches = document.createElement("div")
-    this.swatches.className = "bar-group swatches"
-    this.slider = new SizeSlider((value) => this.setSize(value))
-
-    this.history = document.createElement("div")
-    this.history.className = "bar-group"
-    this.undoButton = button("Undo", "bar-button")
+    this.undoButton = button("Undo", "bar-button", "undo")
     this.undoButton.dataset["action"] = "undo"
     this.undoButton.addEventListener("click", () => actions.undo())
-    this.redoButton = button("Redo", "bar-button")
+    put("undo", this.undoButton)
+    this.redoButton = button("Redo", "bar-button", "redo")
     this.redoButton.dataset["action"] = "redo"
     this.redoButton.addEventListener("click", () => actions.redo())
-    this.history.append(this.undoButton, this.redoButton)
+    put("redo", this.redoButton)
 
-    const zoom = document.createElement("div")
-    zoom.className = "bar-group"
-    const fit = button("Fit", "bar-button", "Fit width")
-    fit.dataset["action"] = "fit"
-    fit.addEventListener("click", () => actions.fitWidth())
-    this.zoomLabel = document.createElement("span")
-    this.zoomLabel.className = "zoom-label"
-    zoom.append(fit, this.zoomLabel)
+    this.fitButton = button("Fit width", "bar-button fit", "fit")
+    this.fitButton.dataset["action"] = "fit"
+    this.fitButton.addEventListener("click", () => actions.fitWidth())
+    put("fit", this.fitButton)
 
     // The page number "12 / 240". A tap turns it into a field for a number.
     const pages = document.createElement("div")
     pages.className = "bar-group page-group"
-    this.pageButton = button("", "bar-button page-number", "Go to a page")
+    this.pageButton = button("Go to a page", "bar-button page-number", null)
     this.pageButton.dataset["action"] = "page-number"
     this.pageButton.addEventListener("click", () => this.editPageNumber())
     this.pageInput = document.createElement("input")
@@ -140,37 +169,77 @@ export class Toolbar {
       }
     })
     this.pageInput.addEventListener("blur", () => this.closePageInput())
-    this.bookmarkButton = button("", "bar-button bookmark", "Bookmark this page")
+    pages.append(this.pageButton, this.pageInput)
+    put("page-number", pages)
+    this.bookmarkButton = button("Bookmark this page", "bar-button bookmark", "bookmark")
     this.bookmarkButton.dataset["action"] = "bookmark"
     this.bookmarkButton.addEventListener("click", () => actions.bookmark())
-    pages.append(this.pageButton, this.pageInput, this.bookmarkButton)
+    put("bookmark", this.bookmarkButton)
 
-    this.searchButton = button("", "bar-button search-toggle", "Search in this PDF")
+    this.searchButton = button("Search in this PDF", "bar-button search-toggle", "search")
     this.searchButton.dataset["action"] = "tool-panel"
-    this.searchButton.append(icon("search"))
     this.searchButton.addEventListener("click", () => actions.toolPanel())
+    put("search", this.searchButton)
 
-    this.lockButton = button("", "bar-button lock")
+    // The color button and the pinned colors. The picker opens under the button.
+    this.picker = new ColorPicker({
+      color: () => this.colorNow(),
+      pick: (color) => this.setColor(color),
+      pinState: () => this.pinChange().result,
+      pin: () => this.pinNow(),
+    })
+    this.colorButton = button("Color", "bar-button color-button", null)
+    this.colorButton.dataset["action"] = "color"
+    this.colorButton.setAttribute("aria-haspopup", "dialog")
+    this.colorButton.addEventListener("click", () => {
+      if (this.picker.isOpen) this.picker.close()
+      else this.picker.open(this.colorButton)
+      this.colorButton.setAttribute("aria-expanded", String(this.picker.isOpen))
+    })
+    put("color", this.colorButton)
+    this.pinBar = new PinBar({
+      pins: () => this.pinsNow(),
+      current: () => this.colorNow(),
+      choose: (color) => this.setColor(color),
+      remove: (color) => this.unpin(color),
+    })
+    put("pins", this.pinBar.element)
+    this.stopPins = this.pins.onPinsChange(() => {
+      this.pinBar.render()
+      this.picker.refresh()
+    })
+
+    this.slider = new SizeSlider((value) => this.setSize(value))
+    put("size", this.slider.element)
+
+    this.lockButton = button("Lock", "bar-button lock", null)
     this.lockButton.dataset["action"] = "lock"
     this.lockButton.addEventListener("click", () => {
       this.locked = !this.locked
       this.render()
       actions.lock(this.locked)
     })
+    put("lock", this.lockButton)
 
-    // The end of the bar: the sync status and the cog from main.ts, then Hide.
-    const end = endElement ?? document.createElement("span")
-    end.classList.add("bar-end")
-    const hide = button("", "bar-button hide-bar", "Hide the toolbar")
+    // The end of the bar: the sync status, the cog, Fold and Hide.
+    const end = document.createElement("span")
+    end.className = "bar-end"
+    this.parts.set("sync", [config.status])
+    this.parts.set("settings", [config.settings])
+    this.foldButton = button("Fold the toolbar", "bar-button fold-bar", null)
+    this.foldButton.dataset["action"] = "fold-toolbar"
+    this.foldButton.addEventListener("click", () => {
+      this.folded = !this.folded
+      this.render()
+      actions.fold(this.folded)
+    })
+    const hide = button("Hide the toolbar", "bar-button hide-bar", "up")
     hide.dataset["action"] = "hide-toolbar"
-    hide.append(icon("up"))
     hide.addEventListener("click", () => actions.hide())
-    end.append(hide)
-
-    // WHY this order: with the page buttons, two rows hold every control at
-    // 768 px. Row 1 is the tools, history and navigation. Row 2 is the colors,
-    // the size, Lock and the end of the bar.
-    bar.append(this.tools, this.history, zoom, pages, this.searchButton, this.swatches, this.slider.element, this.lockButton, end)
+    this.parts.set("fold", [this.foldButton])
+    this.parts.set("hide", [hide])
+    end.append(config.status, config.settings, this.foldButton, hide)
+    bar.append(end)
 
     // WHY: a toolbar button must not keep the focus after a tap. The next
     // stylus contact on the page then starts from a clean state (Q-A 6.2).
@@ -186,13 +255,37 @@ export class Toolbar {
     return this.prefs
   }
 
+  destroy(): void {
+    this.stopPins()
+    this.picker.close()
+  }
+
+  // The buttons that Settings, Toolbar hides.
+  setHiddenButtons(hidden: ReadonlySet<ToolbarButtonId>): void {
+    this.hidden = hidden
+    this.render()
+  }
+
+  setFolded(folded: boolean): void {
+    if (folded === this.folded) return
+    this.folded = folded
+    this.render()
+  }
+
+  closePicker(): void {
+    this.picker.close()
+  }
+
   setHistory(canUndo: boolean, canRedo: boolean): void {
     this.undoButton.disabled = !canUndo
     this.redoButton.disabled = !canRedo
   }
 
+  // WHY the zoom in the title: the bar has no room for a label of the zoom.
   setZoom(zoom: number): void {
-    this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`
+    const text = `Fit width (zoom ${Math.round(zoom * 100)}%)`
+    this.fitButton.title = text
+    this.fitButton.setAttribute("aria-label", text)
   }
 
   // The page at the reading line: its place from 1 and the count of pages.
@@ -236,6 +329,44 @@ export class Toolbar {
     this.paintPreview()
   }
 
+  // ---- Color and pins -----------------------------------------------------
+
+  // The pen or the highlighter. The eraser has no color, and its colors are
+  // never asked for: the color parts hide with it.
+  private get inkTool(): InkTool {
+    return this.prefs.tool === "highlighter" ? "highlighter" : "pen"
+  }
+
+  private colorNow(): string {
+    return this.prefs[this.inkTool].color
+  }
+
+  private pinsNow(): string[] {
+    return this.pins.pins(this.inkTool)
+  }
+
+  private pinChange(): { pins: string[]; result: PinResult } {
+    return addPin(this.pinsNow(), this.colorNow())
+  }
+
+  private setColor(color: string): void {
+    const tool = this.inkTool
+    this.update({ ...this.prefs, [tool]: { ...this.prefs[tool], color } })
+  }
+
+  private pinNow(): void {
+    const change = this.pinChange()
+    if (change.result === "added") this.pins.setPins(this.inkTool, change.pins)
+  }
+
+  private unpin(color: string): void {
+    const pins = this.pinsNow()
+    const next = removePin(pins, color)
+    if (next.length !== pins.length) this.pins.setPins(this.inkTool, next)
+  }
+
+  // ---- Size and drawing ---------------------------------------------------
+
   private setSize(value: number): void {
     const { tool } = this.prefs
     const next: ToolPrefs = tool === "eraser" ? { ...this.prefs, eraserSize: value } : { ...this.prefs, [tool]: { ...this.prefs[tool], width: value } }
@@ -259,31 +390,41 @@ export class Toolbar {
   private render(): void {
     const { tool } = this.prefs
     const locked = this.locked
+    const shown = shownParts({ hidden: this.hidden, locked, folded: this.folded, tool })
+    for (const [part, els] of this.parts) for (const el of els) el.hidden = !shown.has(part)
     this.element.classList.toggle("locked", locked)
-    this.lockButton.replaceChildren(icon(locked ? "lock" : "unlock"), document.createTextNode(locked ? "Locked" : "Lock"))
+    this.element.classList.toggle("folded", this.folded)
+
+    this.lockButton.replaceChildren(icon(locked ? "lock" : "unlock"))
     this.lockButton.setAttribute("aria-pressed", String(locked))
     this.lockButton.title = locked ? "Lock is on: nothing draws. Tap to draw again." : "Lock: view only, nothing draws"
     this.lockButton.setAttribute("aria-label", this.lockButton.title)
-    this.tools.hidden = locked
-    this.history.hidden = locked
-    this.slider.element.hidden = locked
-    this.swatches.hidden = locked || tool === "eraser"
+
+    this.foldButton.replaceChildren(icon(this.folded ? "unfold" : "fold"))
+    this.foldButton.title = this.folded ? "Unfold the toolbar" : "Fold the toolbar"
+    this.foldButton.setAttribute("aria-label", this.foldButton.title)
+    this.foldButton.setAttribute("aria-pressed", String(this.folded))
+
     for (const [key, el] of this.toolButtons) el.setAttribute("aria-pressed", String(key === tool))
-    this.modeButton.hidden = tool !== "eraser"
-    this.modeButton.textContent = this.prefs.eraserMode === "whole" ? "Whole stroke" : "Part of stroke"
-    this.modeButton.title = "Eraser mode: tap to change"
+    const whole = this.prefs.eraserMode === "whole"
+    this.modeButton.replaceChildren(icon(whole ? "eraserWhole" : "eraserPart"))
+    this.modeButton.title = whole ? "Eraser mode: whole stroke. Tap to erase part of a stroke." : "Eraser mode: part of a stroke. Tap to erase the whole stroke."
+    this.modeButton.setAttribute("aria-label", this.modeButton.title)
+
     this.slider.show(SIZE_RANGES[tool], tool === "eraser" ? this.prefs.eraserSize : this.prefs[tool].width)
     this.paintPreview()
-    this.swatches.replaceChildren()
-    if (tool === "eraser") return
-    const current = this.prefs[tool]
-    for (const swatch of colorsOf(tool)) {
-      const el = button("", "bar-button swatch", swatch.name)
-      el.dataset["color"] = swatch.color
-      el.style.setProperty("--swatch", swatch.color)
-      el.setAttribute("aria-pressed", String(swatch.color === current.color))
-      el.addEventListener("click", () => this.update({ ...this.prefs, [tool]: { ...current, color: swatch.color } }))
-      this.swatches.append(el)
+
+    if (tool !== "eraser") {
+      const color = this.colorNow()
+      this.colorButton.style.setProperty("--swatch", color)
+      this.colorButton.title = `Color: ${colorName(color)}`
+      this.colorButton.setAttribute("aria-label", this.colorButton.title)
+      this.pinBar.render()
+      this.picker.refresh()
+    }
+    if (!shown.has("color")) {
+      this.picker.close()
+      this.colorButton.setAttribute("aria-expanded", "false")
     }
   }
 }

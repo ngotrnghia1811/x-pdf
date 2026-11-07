@@ -1,8 +1,9 @@
 import * as Y from "yjs"
 import { LOCAL_ORIGIN, type InkDoc } from "../ink/ink-doc"
+import { randomId } from "../ink/stroke-model"
 import type { PageSize } from "../viewer/layout"
 import { keyForSlot } from "./order-key"
-import { randomPageId } from "./page-id"
+import { inkKey, randomPageId } from "./page-id"
 import { buildPages, joinedSources, type PageEntry, type PageInfo, type RawPageMaps, type TemplateKind } from "./page-model"
 import { turn } from "./rotation"
 
@@ -33,6 +34,9 @@ export interface NewJoinedPage {
   height: number
 }
 
+// Where a new page goes in relation to a page of the list.
+export type Placement = "after" | "before"
+
 export class PageList {
   private readonly info: Y.Map<unknown>
   private readonly order: Y.Map<unknown>
@@ -46,6 +50,8 @@ export class PageList {
   constructor(
     private readonly ink: InkDoc,
     private readonly ownSizes: readonly PageSize[],
+    // The SHA-256 of the PDF of the file. A copy of an own page names it.
+    private readonly ownSha256: string,
   ) {
     const doc = ink.doc
     this.info = doc.getMap("pages-info")
@@ -83,9 +89,10 @@ export class PageList {
     return this.entries().filter((entry) => entry.bookmarked)
   }
 
-  // The SHA-256 of every other PDF that this document uses.
+  // The SHA-256 of every other PDF that this document uses. The own PDF is
+  // not one of them: a copy of an own page names it, and the file keeps it.
   sources(): string[] {
-    return joinedSources(new Map(this.info.entries()))
+    return joinedSources(new Map(this.info.entries())).filter((sha256) => sha256 !== this.ownSha256)
   }
 
   // Calls `listener` after any change of the page list, also a remote one.
@@ -120,20 +127,22 @@ export class PageList {
     return ref ? { width: ref.width, height: ref.height } : A4
   }
 
-  // The index at which a page goes when it comes after `afterId`, or at the end.
-  private slotAfter(afterId: string | null): number {
+  // The index at which a page goes when it comes after or before `refId`, or
+  // at the end when there is no such page.
+  private slotAt(refId: string | null, placement: Placement): number {
     const entries = this.entries()
-    const index = afterId === null ? -1 : entries.findIndex((entry) => entry.id === afterId)
-    return index < 0 ? entries.length : index + 1
+    const index = refId === null ? -1 : entries.findIndex((entry) => entry.id === refId)
+    if (index < 0) return entries.length
+    return placement === "before" ? index : index + 1
   }
 
-  // Adds a blank, lined or grid page. It has the size of the page before it.
+  // Adds a blank, lined or grid page. It has the size of the page `refId`.
   // Returns the id of the new page.
-  addTemplate(afterId: string | null, template: TemplateKind): string {
+  addTemplate(refId: string | null, template: TemplateKind, placement: Placement = "after"): string {
     const id = randomPageId()
-    const size = this.referenceSize(afterId)
+    const size = this.referenceSize(refId)
     const keys = this.entries().map((entry) => entry.orderKey)
-    const key = keyForSlot(keys, this.slotAfter(afterId))
+    const key = keyForSlot(keys, this.slotAt(refId, placement))
     const info: PageInfo = { k: template, w: size.width, h: size.height }
     this.step(() => {
       this.info.set(id, info)
@@ -142,12 +151,12 @@ export class PageList {
     return id
   }
 
-  // Adds the given pages of another PDF, in order, after a page.
+  // Adds the given pages of another PDF, in order, after or before a page.
   // Returns the ids of the new pages.
-  addJoined(afterId: string | null, sha256: string, pages: readonly NewJoinedPage[]): string[] {
+  addJoined(refId: string | null, sha256: string, pages: readonly NewJoinedPage[], placement: Placement = "after"): string[] {
     if (pages.length === 0) return []
     const keys = this.entries().map((entry) => entry.orderKey)
-    let slot = this.slotAfter(afterId)
+    let slot = this.slotAt(refId, placement)
     const added = pages.map((page) => {
       const key = keyForSlot(keys, slot)
       keys.splice(slot, 0, key)
@@ -163,11 +172,60 @@ export class PageList {
     return added.map((page) => page.id)
   }
 
-  // Deletes a page from the view. The ink stays. The last page stays.
-  remove(id: string): boolean {
-    if (this.entries().length <= 1 || !this.entry(id)) return false
-    this.step(() => this.deleted.set(id, true))
+  // Copies pages with their ink (Q-A 13.4 lines 6 and 7). The copies keep the
+  // view order of the sources and go after or before the page `refId`. Each
+  // copy is a new page with a new id, the same source and rotation, and new
+  // stroke ids. A bookmark is not copied. It is one undo step. Returns the ids
+  // of the copies.
+  copyPages(ids: readonly string[], refId: string, placement: Placement = "after"): string[] {
+    const entries = this.entries()
+    const wanted = new Set(ids)
+    const sources = entries.filter((entry) => wanted.has(entry.id))
+    if (sources.length === 0 || !this.entry(refId)) return []
+    const keys = entries.map((entry) => entry.orderKey)
+    let slot = this.slotAt(refId, placement)
+    const copies = sources.map((source) => {
+      const key = keyForSlot(keys, slot)
+      keys.splice(slot, 0, key)
+      slot += 1
+      const id = randomPageId()
+      // WHY a "pdf" info for an own page: the copy names the PDF by its
+      // SHA-256, and the pool serves the open PDF for its own SHA-256.
+      const info: PageInfo =
+        source.source.kind === "template"
+          ? { k: source.source.template, w: source.width, h: source.height }
+          : { k: "pdf", sha: source.source.kind === "own" ? this.ownSha256 : source.source.sha256, n: source.source.n, w: source.width, h: source.height }
+      // WHY now: the array of the copy joins the undo scope before the step,
+      // so Undo removes the copied strokes with the page.
+      this.ink.page(inkKey(id))
+      return { id, key, info, rotation: source.rotation, strokes: this.ink.strokes(source.inkKey) }
+    })
+    this.step(() => {
+      for (const copy of copies) {
+        this.info.set(copy.id, copy.info)
+        this.order.set(copy.id, copy.key)
+        if (copy.rotation !== 0) this.rotation.set(copy.id, copy.rotation)
+        if (copy.strokes.length > 0) this.ink.page(inkKey(copy.id)).push(copy.strokes.map((stroke) => ({ ...stroke, id: randomId() })))
+      }
+    })
+    return copies.map((copy) => copy.id)
+  }
+
+  // Deletes pages from the view in one undo step. The ink stays. At least one
+  // page stays: the call does nothing and returns false when it would delete all.
+  removeMany(ids: readonly string[]): boolean {
+    const wanted = new Set(ids)
+    const doomed = this.entries().filter((entry) => wanted.has(entry.id))
+    if (doomed.length === 0 || doomed.length >= this.entries().length) return false
+    this.step(() => {
+      for (const entry of doomed) this.deleted.set(entry.id, true)
+    })
     return true
+  }
+
+  // Deletes one page from the view. The last page stays.
+  remove(id: string): boolean {
+    return this.removeMany([id])
   }
 
   rotate(id: string, quarterTurns: number): void {

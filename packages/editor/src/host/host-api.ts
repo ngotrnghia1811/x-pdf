@@ -61,6 +61,9 @@ export interface XPdfHost {
   writeInkCopy(pdfPath: string, bytes: Uint8Array): Promise<string>
   // A path in the PDF folder, "" for the folder itself.
   showInFinder(path: string): Promise<void>
+  // The area color of the theme in use, "#rrggbb". The window takes it as its
+  // background now and at the next start, so no white flash shows.
+  setWindowColor(color: string): Promise<void>
   onFolderChange(listener: () => void): void
   onCommand(listener: (command: HostCommand) => void): void
   onState(listener: (state: HostState) => void): void

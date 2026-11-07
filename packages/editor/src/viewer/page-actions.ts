@@ -1,6 +1,6 @@
 import { askYes } from "../list/ask-dialog"
-import type { MenuItem } from "../list/popup-menu"
-import type { PageList } from "../pages/page-list"
+import type { MenuChoice, MenuItem } from "../list/popup-menu"
+import type { PageList, Placement } from "../pages/page-list"
 import type { TemplateKind } from "../pages/page-model"
 import { pickPdf, type JoinCandidate } from "./join-picker"
 import type { PdfPool } from "./pdf-pool"
@@ -32,8 +32,6 @@ export interface PageActionDeps {
   endKind: TemplateKind
 }
 
-const TEMPLATE_NAMES: Record<TemplateKind, string> = { blank: "blank", lined: "lined", grid: "grid" }
-
 export class PageActions {
   constructor(private readonly deps: PageActionDeps) {}
 
@@ -51,14 +49,23 @@ export class PageActions {
     if (id !== undefined) queueMicrotask(() => this.deps.goTo(id))
   }
 
-  addTemplate(afterId: string | null, template: TemplateKind): void {
+  addTemplate(refId: string | null, template: TemplateKind, placement: Placement = "after"): void {
     if (this.deps.locked()) return
-    const id = this.deps.pageList.addTemplate(afterId, template)
+    const id = this.deps.pageList.addTemplate(refId, template, placement)
     this.deps.changed()
     this.show(id)
   }
 
-  async join(afterId: string | null): Promise<void> {
+  // Copies pages with their ink, in one step (Q-A 13.4 lines 6 and 7).
+  copy(ids: readonly string[], refId: string, placement: Placement = "after"): string[] {
+    if (this.deps.locked()) return []
+    const copies = this.deps.pageList.copyPages(ids, refId, placement)
+    if (copies.length > 0) this.deps.changed()
+    this.show(copies[0])
+    return copies
+  }
+
+  async join(refId: string | null, placement: Placement = "after"): Promise<void> {
     if (this.deps.locked()) return
     const choice = await pickPdf(this.deps.candidates())
     if (!choice) return
@@ -69,7 +76,7 @@ export class PageActions {
     }
     this.deps.keepSource(choice.sha256)
     const pages = pdf.sizes.map((size, index) => ({ n: index + 1, width: size.width, height: size.height }))
-    const ids = this.deps.pageList.addJoined(afterId, choice.sha256, pages)
+    const ids = this.deps.pageList.addJoined(refId, choice.sha256, pages, placement)
     this.deps.changed()
     this.show(ids[0])
   }
@@ -103,24 +110,56 @@ export class PageActions {
     if (this.deps.pageList.remove(id)) this.deps.changed()
   }
 
-  // The menu of a page. With Lock on, only the bookmark stays.
+  // Deletes the marked pages after one question, in one undo step. A PDF keeps
+  // at least one page. Returns true when the pages went.
+  async removeMany(ids: readonly string[]): Promise<boolean> {
+    if (this.deps.locked()) return false
+    const entries = this.deps.pageList.entries()
+    const count = entries.filter((entry) => ids.includes(entry.id)).length
+    if (count === 0) return false
+    if (count >= entries.length) {
+      this.deps.message("A PDF keeps at least one page.")
+      return false
+    }
+    if (!(await askYes(`Delete ${count} ${count === 1 ? "page" : "pages"}?`, "Delete"))) return false
+    if (!this.deps.pageList.removeMany(ids)) return false
+    this.deps.changed()
+    return true
+  }
+
+  // The menu of a page: "Add page", "Rotate", the bookmark and Delete. The two
+  // folds hold the rest (Q-A 13.4 line 7). With Lock on, only the bookmark stays.
   menu(id: string): MenuItem[] {
     const entry = this.deps.pageList.entry(id)
     if (!entry) return []
     const bookmark: MenuItem = { label: entry.bookmarked ? "Remove bookmark" : "Bookmark", item: "bookmark", run: () => this.toggleBookmark(id) }
     if (this.deps.locked()) return [bookmark]
-    const items: MenuItem[] = (["blank", "lined", "grid"] as const).map((template) => ({
-      label: `Add ${TEMPLATE_NAMES[template]} page after`,
-      item: `add-${template}`,
-      run: () => this.addTemplate(id, template),
-    }))
-    items.push(
-      { label: "Add pages from another PDF", item: "join", run: () => void this.join(id) },
-      { label: "Rotate left", item: "rotate-left", run: () => this.rotate(id, -1) },
-      { label: "Rotate right", item: "rotate-right", run: () => this.rotate(id, 1) },
+    // WHY a new choice for each menu: After is the default each time.
+    let placement: Placement = "after"
+    const choice: MenuChoice = {
+      options: [
+        { label: "After", value: "after" },
+        { label: "Before", value: "before" },
+      ],
+      value: placement,
+      set: (value) => (placement = value === "before" ? "before" : "after"),
+    }
+    const add: MenuItem[] = [
+      { label: "Blank", item: "add-blank", run: () => this.addTemplate(id, "blank", placement) },
+      { label: "Lined", item: "add-lined", run: () => this.addTemplate(id, "lined", placement) },
+      { label: "Grid", item: "add-grid", run: () => this.addTemplate(id, "grid", placement) },
+      { label: "Copy of this page", item: "add-copy", run: () => this.copy([id], id, placement) },
+      { label: "From another PDF", item: "join", run: () => void this.join(id, placement) },
+    ]
+    const rotate: MenuItem[] = [
+      { label: "Left", item: "rotate-left", run: () => this.rotate(id, -1) },
+      { label: "Right", item: "rotate-right", run: () => this.rotate(id, 1) },
+    ]
+    return [
+      { label: "Add page", item: "add-page", fold: { items: add, choice } },
+      { label: "Rotate", item: "rotate", fold: { items: rotate } },
       bookmark,
       { label: "Delete page", item: "delete", danger: true, run: () => void this.remove(id) },
-    )
-    return items
+    ]
   }
 }

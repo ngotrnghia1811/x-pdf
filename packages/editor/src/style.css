@@ -4,14 +4,31 @@
    (app/ui-scale.ts). Every size in rem then follows it. 1rem is 16 px at
    100%. Lines of 1px stay 1px. */
 
+/* WHY these colors: they are the Light theme (app/themes.ts). The page script
+   puts the colors of the chosen theme on this element, and the style rules
+   below read only these variables. A unit test makes sure that this block and
+   the Light theme stay equal. */
 :root {
-  --bar: #f7f7f9;
-  --line: #d9d9de;
   --text: #1d1d1f;
-  --muted: #6e6e73;
+  --muted: #66666b;
   --accent: #1f4fbf;
+  --on-accent: #ffffff;
   --danger: #c62828;
+  --bar: #f7f7f9;
+  --surface: #ffffff;
   --page-bg: #e9e9ee;
+  --line: #d9d9de;
+  --line-strong: #b8b8c0;
+  --row-line: #f0f0f2;
+  --hover: #f0f0f2;
+  --selected: #e3e8f6;
+  --drop: #dbe6ff;
+  --warn-bg: #fff4d6;
+  --warn-line: #c98a00;
+  --warn-text: #7a5200;
+  --success: #1d7a3a;
+  --warning: #9a5b00;
+  --icon: #3d7be0;
   font: 16px/1.4 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
   color: var(--text);
   -webkit-text-size-adjust: 100%;
@@ -19,6 +36,21 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* WHY transparent until the theme is on the page: the Mac window shows its own
+   background color (the last theme) until the page script runs. A light page
+   color would flash first in a dark theme. */
+html:not([data-theme]),
+html:not([data-theme]) body {
+  background: transparent;
+}
+
+input,
+select,
+textarea {
+  color: var(--text);
+  background: var(--surface);
 }
 
 html,
@@ -54,7 +86,7 @@ button,
   padding: 0 0.75rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #fff;
+  background: var(--surface);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -75,7 +107,7 @@ button,
 .bar-button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .bar-button.danger {
@@ -88,7 +120,7 @@ button,
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--surface);
   padding-top: env(safe-area-inset-top);
 }
 
@@ -128,7 +160,7 @@ button,
   display: flex;
   align-items: stretch;
   min-height: 3.5rem;
-  border-bottom: 1px solid #f0f0f2;
+  border-bottom: 1px solid var(--row-line);
   padding-left: 0.5rem;
   padding-right: 0.5rem;
 }
@@ -152,11 +184,11 @@ button,
 }
 
 .row.selected {
-  background: #eef3ff;
+  background: var(--selected);
 }
 
 .row.drop {
-  background: #dbe6ff;
+  background: var(--drop);
 }
 
 .row-main {
@@ -205,7 +237,7 @@ button,
   display: inline-flex;
   width: 1.5rem;
   height: 1.5rem;
-  color: #3d7be0;
+  color: var(--icon);
 }
 
 .row.file .row-icon {
@@ -312,7 +344,7 @@ button,
 }
 
 .tag-filter-dot[aria-pressed="true"]::before {
-  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--tag);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--tag);
 }
 
 /* ---- Drag to move (list/list-drag.ts) ---- */
@@ -328,13 +360,13 @@ button,
   justify-content: center;
   border: 2px dashed var(--accent);
   border-radius: 0.625rem;
-  background: #f4f7ff;
+  background: var(--hover);
   color: var(--accent);
   font-weight: 600;
 }
 
 .top-target.drop {
-  background: #dbe6ff;
+  background: var(--drop);
 }
 
 .drag-ghost {
@@ -348,7 +380,7 @@ button,
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 20%);
 }
 
@@ -406,7 +438,7 @@ button,
   min-width: 12.5rem;
   max-height: 60vh;
   overflow-y: auto;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 0.625rem;
   box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.15);
@@ -428,7 +460,7 @@ button,
 }
 
 .menu-item:hover {
-  background: #f0f0f2;
+  background: var(--hover);
 }
 
 .menu-item.danger {
@@ -455,8 +487,8 @@ button,
   bottom: calc(1rem + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   max-width: min(90vw, 35rem);
-  background: #1d1d1f;
-  color: #fff;
+  background: var(--text);
+  color: var(--surface);
   padding: 0.625rem 1rem;
   border-radius: 0.625rem;
 }
@@ -476,34 +508,71 @@ button,
 .view-bar {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.125rem;
   padding: 0.375rem 0.5rem;
   padding-top: calc(0.375rem + env(safe-area-inset-top));
   background: var(--bar);
   border-bottom: 1px solid var(--line);
-  /* WHY wrap: on the iPad mini 5 (768 px wide) one row cuts off Undo, Redo
-     and the zoom. A second row keeps every button in reach. */
+  /* WHY wrap: on the iPad mini 5 (768 px wide) one row cuts off buttons. A
+     second row keeps every button in reach. At 1180 px and at the Mac window
+     width of 1200 px, all the buttons fit in one row (Q-A 13.4 line 2). */
   flex-wrap: wrap;
-  row-gap: 0.375rem;
+  row-gap: 0.25rem;
   flex: none;
+}
+
+/* The folded bar (Q-A 13.4 line 1): the current tool, its color, Undo and the
+   unfold button. WHY fit-content: it is a small bar, not a band. */
+.view-bar.folded {
+  align-self: flex-start;
+  border-right: 1px solid var(--line);
+  border-bottom-right-radius: 0.75rem;
 }
 
 .bar-group {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.125rem;
   flex: none;
 }
 
-.swatch::before {
+/* The color button and the pinned colors: a dot of the color. */
+.color-button::before,
+.pin::before {
   content: "";
   width: 1.375rem;
   height: 1.375rem;
   border-radius: 50%;
   background: var(--swatch);
+  /* WHY a theme color: a black dot must show on a dark toolbar too. */
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
-.swatch {
+.pins {
+  display: contents;
+}
+
+/* WHY a negative margin: a pin has a hit area of 44 px, but the dots sit 32 px
+   apart, so the 6 start pins fit in the row. The dots do not touch the hit
+   area of the next pin. */
+.view-bar .bar-button.pin {
   padding: 0;
+  margin-inline: -0.4375rem;
+  border-color: transparent;
+}
+
+.view-bar .bar-button.pin::before {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* The current color has a ring around its dot, not around the 44 px box. */
+.view-bar .bar-button.pin[aria-pressed="true"] {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.view-bar .bar-button.pin[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px var(--bar), 0 0 0 4px var(--accent);
 }
 
 /* ---- Size slider (viewer/size-slider.ts) ---- */
@@ -517,7 +586,7 @@ button,
 
 /* WHY touch-action none: a drag on the slider never scrolls the page. */
 .size-slider {
-  width: 7rem;
+  width: 5.5rem;
   height: 2.75rem;
   display: flex;
   align-items: center;
@@ -542,8 +611,8 @@ button,
   height: 1.375rem;
   margin: -0.6875rem 0 0 -0.6875rem;
   border-radius: 50%;
-  background: #fff;
-  border: 1px solid #b8b8c0;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
   box-shadow: 0 1px 0.1875rem rgb(0 0 0 / 25%);
 }
 
@@ -552,8 +621,8 @@ button,
 .size-preview {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
-  min-width: 3rem;
+  gap: 0.25rem;
+  min-width: 2.5rem;
 }
 
 .size-dot {
@@ -575,24 +644,19 @@ button,
 
 /* ---- Lock and the hidden toolbar ---- */
 
-.bar-button.lock {
-  gap: 0.375rem;
-}
-
+.view-bar .bar-button .icon,
 .bar-button.cog .icon,
-.bar-button.lock .icon,
-.hide-bar .icon,
 .show-bar .icon {
   display: inline-flex;
   width: 1.25rem;
   height: 1.25rem;
 }
 
-.bar-button.lock[aria-pressed="true"] {
-  background: #fff4d6;
-  border-color: #c98a00;
-  box-shadow: inset 0 0 0 2px #c98a00;
-  color: #7a5200;
+.view-bar .bar-button.lock[aria-pressed="true"] {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  box-shadow: inset 0 0 0 2px var(--warn-line);
+  color: var(--warn-text);
 }
 
 .hide-bar {
@@ -610,21 +674,13 @@ button,
   height: 2.75rem;
   border-radius: 50%;
   border: 1px solid var(--line);
-  background: rgb(255 255 255 / 85%);
+  background: var(--bar);
   color: var(--text);
   box-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 15%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-}
-
-.zoom-label {
-  align-self: center;
-  min-width: 2.75rem;
-  text-align: right;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .stage {
@@ -667,7 +723,27 @@ button,
   pointer-events: none;
 }
 
-/* The sync status: Synced, Syncing or Offline. */
+/* The sync status: Synced, Syncing or Offline. The compact form in the toolbar
+   is a dot of the state color. Its title and label hold the word. */
+.sync-status.compact {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0 0.125rem;
+  padding: 0;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sync-status.compact::before {
+  content: "";
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .sync-status {
   margin-left: auto;
   font-size: 0.8rem;
@@ -679,11 +755,11 @@ button,
 }
 
 .sync-status[data-state="synced"] {
-  color: #1d7a3a;
+  color: var(--success);
 }
 
 .sync-status[data-state="offline"] {
-  color: #9a5b00;
+  color: var(--warning);
 }
 
 .row.downloading .row-detail {
@@ -698,7 +774,7 @@ button,
   border-radius: 0.75rem;
   padding: 1rem;
   color: var(--text);
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 0.75rem 2.5rem rgb(0 0 0 / 20%);
 }
 
@@ -788,8 +864,9 @@ button,
 }
 
 .settings-tab.selected {
-  background: #e3e8f6;
-  color: var(--accent);
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 600;
 }
 
 .settings-pane {
@@ -812,7 +889,7 @@ button,
   gap: 0.25rem 0.75rem;
   padding: 0.25rem 0;
   min-height: 2.5rem;
-  border-bottom: 1px solid #ececf0;
+  border-bottom: 1px solid var(--row-line);
 }
 
 .settings-line[hidden] {
@@ -846,7 +923,7 @@ button,
 .bar-end {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.125rem;
 }
 
 .bar-end .sync-status {
@@ -1016,11 +1093,11 @@ button,
 
 .thumb-item[data-current="true"] {
   border-color: var(--accent);
-  background: #e3e8f6;
+  background: var(--selected);
 }
 
 .thumb-item.armed {
-  background: #fff4d6;
+  background: var(--warn-bg);
 }
 
 .thumb-item.dragging {
@@ -1058,7 +1135,9 @@ button,
   display: inline-flex;
   width: 1.25rem;
   height: 1.25rem;
-  color: var(--accent);
+  /* WHY a fixed color: the mark sits on the page picture, which is white in
+     every theme. */
+  color: #1f4fbf;
 }
 
 .thumb-mark .icon {
@@ -1090,6 +1169,8 @@ button,
   padding: 0.125rem;
   border-radius: 50%;
   background: rgb(255 255 255 / 85%);
+  /* WHY a fixed color: the button sits on the white page picture. */
+  color: #1d1d1f;
   box-shadow: 0 1px 0.1875rem rgb(0 0 0 / 25%);
 }
 
@@ -1097,7 +1178,7 @@ button,
   width: 100%;
   min-height: 2.75rem;
   margin-top: 0.5rem;
-  border: 1px dashed #b8b8c0;
+  border: 1px dashed var(--line-strong);
   border-radius: 0.5rem;
   background: none;
   font: inherit;
@@ -1167,7 +1248,7 @@ button,
 
 .contents-row.deleted .contents-title,
 .contents-row.no-page .contents-title {
-  color: #9a9aa2;
+  color: var(--muted);
   cursor: default;
   text-decoration: line-through;
 }
@@ -1198,22 +1279,25 @@ button,
 
 /* ---- Page number, bookmark and the toolbar buttons of unit 1.5 ---- */
 
-/* WHY less padding: with the page buttons, two rows at 768 px need
-   narrower buttons. The height stays 44 px. */
+/* WHY no box around a toolbar button: icon buttons of 44 px fit in one row
+   at 1180 px. The look of a pressed button (a ring) stays. */
 .view-bar .bar-button {
-  padding: 0 0.5rem;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
 }
 
-.view-bar .bar-button.side-toggle,
-.view-bar .bar-button.search-toggle,
-.view-bar .bar-button.bookmark,
-.view-bar .bar-button.hide-bar {
-  padding: 0;
+.view-bar .bar-button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.view-bar .bar-button[aria-pressed="true"] {
+  border-color: var(--accent);
 }
 
 .bar-button.page-number {
-  min-width: 4.25rem;
-  padding: 0 0.5rem;
+  min-width: 3.5rem;
+  padding: 0 0.375rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1227,14 +1311,6 @@ button,
   text-align: center;
   -webkit-user-select: text;
   user-select: text;
-}
-
-.bar-button.side-toggle .icon,
-.bar-button.bookmark .icon,
-.bar-button.search-toggle .icon {
-  display: inline-flex;
-  width: 1.25rem;
-  height: 1.25rem;
 }
 
 .bar-button.bookmark[aria-pressed="true"] {
@@ -1295,7 +1371,7 @@ button,
   padding: 0.375rem 0.625rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #fff;
+  background: var(--surface);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -1404,4 +1480,212 @@ button,
 .ask-kind:has(input:checked) {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* ---- Color picker and the folds of the page menu (unit 1.6) ---- */
+
+.color-picker {
+  position: fixed;
+  z-index: 20;
+  width: 17.5rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.625rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 20%);
+}
+
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.25rem;
+}
+
+/* WHY 44 px cells with a smaller dot: a finger or a stylus taps them. */
+.color-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-cell::before {
+  content: "";
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 25%);
+}
+
+.color-cell[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+
+.color-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.color-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.color-input {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.125rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.color-note {
+  min-height: 1.25rem;
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.color-note:empty {
+  display: none;
+}
+
+.menu-fold {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+
+.menu-back {
+  color: var(--muted);
+}
+
+.menu-choice {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+}
+
+.menu-choice-option {
+  flex: 1;
+  min-height: 2.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.menu-choice-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 0.125rem var(--accent);
+}
+
+/* ---- Select mode of the Pages tab (unit 1.6) ---- */
+
+/* WHY sticky: the Select button and the bar stay in view while the list scrolls. */
+.pages-head {
+  position: sticky;
+  top: -0.5rem;
+  z-index: 2;
+  margin: -0.5rem -0.5rem 0.5rem;
+  padding: 0.5rem;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+
+.pages-head > .bar-button {
+  width: 100%;
+}
+
+.select-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.select-count {
+  color: var(--muted);
+}
+
+.select-buttons {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.select-buttons .bar-button {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.25rem;
+}
+
+.thumb-check {
+  display: none;
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 2px #fff;
+  pointer-events: none;
+}
+
+.thumb-check .icon {
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+}
+
+.pages-tab[data-selecting="true"] .thumb-more {
+  display: none;
+}
+
+.pages-tab[data-selecting="true"] .thumb-item[data-marked="true"] {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+
+.pages-tab[data-selecting="true"] .thumb-item[data-marked="true"] .thumb-check {
+  display: inline-flex;
+}
+
+/* ---- Settings, Toolbar and Theme (unit 1.6) ---- */
+
+.toolbar-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--text);
+}
+
+.toolbar-name .icon {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.settings-select {
+  min-height: 2.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font: inherit;
 }

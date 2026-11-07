@@ -3,6 +3,7 @@ import type { InkDoc } from "../ink/ink-doc"
 import { showMenu } from "../list/popup-menu"
 import type { PageList } from "../pages/page-list"
 import type { PageEntry } from "../pages/page-model"
+import { PageSelection } from "../pages/page-selection"
 import type { PageActions } from "./page-actions"
 import { attachPageDrag } from "./page-drag"
 import { ThumbSet, type Thumb } from "./page-thumbs"
@@ -12,7 +13,8 @@ import type { PdfPool } from "./pdf-pool"
 // with its number. A tap goes to the page. The current page has a frame.
 // Each picture has a "..." button with the page menu. A "+" button at the end
 // adds a page of the kind of the PDF (blank, or the kind of a notebook). A
-// hold and a drag moves a page.
+// hold and a drag moves a page. The "Select" button at the top starts select
+// mode: a tap marks a picture, and the bar copies or deletes the marked pages.
 
 export interface PagesTabHost {
   pageList: PageList
@@ -31,6 +33,16 @@ interface Item {
   mark: HTMLElement
 }
 
+function headButton(label: string, action: string, run: () => void): HTMLButtonElement {
+  const el = document.createElement("button")
+  el.type = "button"
+  el.className = "bar-button"
+  el.dataset["action"] = action
+  el.textContent = label
+  el.addEventListener("click", run)
+  return el
+}
+
 export class PagesTab {
   readonly element: HTMLElement
   private readonly list: HTMLElement
@@ -39,11 +51,38 @@ export class PagesTab {
   private readonly addButton: HTMLButtonElement
   private currentId: string | null = null
   private readonly stopDrag: () => void
+  // Select mode (Q-A 13.4 line 6).
+  private readonly selection = new PageSelection()
+  private selecting = false
+  private readonly selectButton: HTMLButtonElement
+  private readonly selectBar: HTMLElement
+  private readonly selectCount: HTMLElement
+  private readonly copyButton: HTMLButtonElement
+  private readonly deleteButton: HTMLButtonElement
 
   constructor(private readonly host: PagesTabHost) {
     this.element = document.createElement("div")
     this.element.className = "tab-body pages-tab"
     this.element.dataset["tab"] = "pages"
+    this.element.dataset["selecting"] = "false"
+    this.selectButton = headButton("Select", "select-pages", () => this.setSelecting(true))
+    this.selectCount = document.createElement("span")
+    this.selectCount.className = "select-count"
+    this.selectCount.setAttribute("role", "status")
+    this.copyButton = headButton("Copy", "select-copy", () => this.copyMarked())
+    this.deleteButton = headButton("Delete", "select-delete", () => void this.deleteMarked())
+    this.deleteButton.classList.add("danger")
+    const done = headButton("Done", "select-done", () => this.setSelecting(false))
+    const buttons = document.createElement("div")
+    buttons.className = "select-buttons"
+    buttons.append(this.copyButton, this.deleteButton, done)
+    this.selectBar = document.createElement("div")
+    this.selectBar.className = "select-bar"
+    this.selectBar.hidden = true
+    this.selectBar.append(this.selectCount, buttons)
+    const head = document.createElement("div")
+    head.className = "pages-head"
+    head.append(this.selectButton, this.selectBar)
     this.list = document.createElement("div")
     this.list.className = "thumb-list"
     this.addButton = document.createElement("button")
@@ -55,20 +94,29 @@ export class PagesTab {
     this.addButton.setAttribute("aria-label", addText)
     this.addButton.append(icon("plus"))
     this.addButton.addEventListener("click", () => host.actions.addAtEnd())
-    this.element.append(this.list)
+    this.element.append(head, this.list)
     this.thumbs = new ThumbSet(host.pool, host.ink, this.element)
     this.stopDrag = attachPageDrag({
       list: this.list,
       scrollBox: this.element,
-      canMove: () => !host.locked(),
+      // WHY off in select mode: a hold and a drag must not move a page while
+      // the user marks pages.
+      canMove: () => !host.locked() && !this.selecting,
       onMove: (id, slot) => host.actions.move(id, slot),
-      onMenu: (id, anchor) => showMenu(anchor, host.actions.menu(id)),
+      onMenu: (id, anchor) => {
+        if (!this.selecting) showMenu(anchor, host.actions.menu(id))
+      },
     })
     this.list.addEventListener("click", (event) => {
       const target = event.target as Element
       const item = target.closest<HTMLElement>("[data-page-id]")
       if (!item) return
       const id = item.dataset["pageId"] as string
+      if (this.selecting) {
+        this.selection.toggle(id)
+        this.paintSelection()
+        return
+      }
       const more = target.closest("button.thumb-more")
       if (more) {
         showMenu(more as HTMLElement, host.actions.menu(id))
@@ -77,6 +125,44 @@ export class PagesTab {
       host.pick(id)
     })
     this.refresh()
+  }
+
+  // ---- Select mode ------------------------------------------------------
+
+  // Done, Lock, a closed panel and a new file all leave the mode.
+  setSelecting(selecting: boolean): void {
+    if (selecting && this.host.locked()) return
+    this.selecting = selecting
+    this.selection.clear()
+    this.paintSelection()
+  }
+
+  private paintSelection(): void {
+    const marked = this.selection.size
+    this.element.dataset["selecting"] = String(this.selecting)
+    this.selectButton.hidden = this.selecting || this.host.locked()
+    this.selectBar.hidden = !this.selecting
+    this.selectCount.textContent = `${marked} selected`
+    this.copyButton.disabled = marked === 0
+    this.deleteButton.disabled = marked === 0
+    for (const [id, item] of this.items) item.el.dataset["marked"] = String(this.selection.has(id))
+  }
+
+  private copyMarked(): void {
+    const ids = this.selection.inOrder(this.host.pageList.entries())
+    const last = ids[ids.length - 1]
+    if (last === undefined) return
+    this.host.actions.copy(ids, last, "after")
+    this.selection.clear()
+    this.paintSelection()
+  }
+
+  private async deleteMarked(): Promise<void> {
+    const ids = this.selection.inOrder(this.host.pageList.entries())
+    if (await this.host.actions.removeMany(ids)) {
+      this.selection.clear()
+      this.paintSelection()
+    }
   }
 
   destroy(): void {
@@ -89,7 +175,10 @@ export class PagesTab {
   }
 
   setLocked(): void {
-    this.addButton.hidden = this.host.locked()
+    const locked = this.host.locked()
+    this.addButton.hidden = locked
+    if (locked && this.selecting) this.setSelecting(false)
+    this.selectButton.hidden = locked || this.selecting
   }
 
   // The page list changed: make the items follow it.
@@ -118,6 +207,8 @@ export class PagesTab {
       this.items.delete(id)
     }
     this.list.append(this.addButton)
+    this.selection.prune(entries)
+    this.paintSelection()
     this.setLocked()
     this.paintCurrent()
   }
@@ -142,7 +233,11 @@ export class PagesTab {
     more.title = "Page menu"
     more.setAttribute("aria-label", "Page menu")
     more.append(icon("more"))
-    el.append(slot, number, mark, more)
+    // The check mark of select mode. The CSS shows it on a marked picture.
+    const check = document.createElement("span")
+    check.className = "thumb-check"
+    check.append(icon("check"))
+    el.append(slot, number, mark, more, check)
     return { el, thumb, number, mark }
   }
 

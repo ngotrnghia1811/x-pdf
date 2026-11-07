@@ -1,5 +1,8 @@
 import "./style.css"
-import { deviceId, forgetViewPrefs, loadToolPrefs, loadUiScale, loadViewState, saveUiScale, saveViewState } from "./app/prefs"
+import { deviceId, forgetViewPrefs, loadHiddenButtons, loadToolPrefs, loadUiScale, loadViewState, saveHiddenButtons, saveUiScale, saveViewState } from "./app/prefs"
+import { ThemeController } from "./app/theme-apply"
+import { THEMES } from "./app/themes"
+import type { ToolbarButtonId } from "./app/toolbar-buttons"
 import { applyUiScale } from "./app/ui-scale"
 import { exportPdfBytes, type ExportParts } from "./export/export-job"
 import { Exporter } from "./export/exporter"
@@ -65,8 +68,11 @@ interface OpenView {
   stopStatus: () => void
 }
 
-// WHY before the first screen: the list must not jump to another size.
+// WHY before the first screen: the list must not jump to another size, and
+// no screen must show in the colors of another theme.
 applyUiScale(loadUiScale())
+// The Mac app also gets the area color, for the background of its window.
+const theme = new ThemeController((name) => void host()?.setWindowColor(THEMES[name].pageBg).catch(() => undefined))
 
 function keeperFile(file: FileInfo): KeeperFile {
   return { id: file.id, name: file.name, sha256: file.sha256, trashed: file.trashedAt !== null }
@@ -97,6 +103,8 @@ async function boot(): Promise<void> {
   const libraryStore = await openStoredDoc(LIBRARY_DB)
   const library = new Library(libraryStore.doc)
   const device = deviceId()
+  // The buttons that Settings, Toolbar hides. One list for this device.
+  let hiddenButtons: ReadonlySet<ToolbarButtonId> = loadHiddenButtons()
   let current: OpenView | null = null
   let routeToken = 0
   // A PDF that the user tapped while its bytes were not here yet.
@@ -268,6 +276,15 @@ async function boot(): Promise<void> {
           applyUiScale(scale)
         },
       },
+      theme: { get: () => theme.value, set: (choice) => theme.set(choice) },
+      toolbar: {
+        get: () => hiddenButtons,
+        set: (hidden) => {
+          hiddenButtons = hidden
+          saveHiddenButtons(hidden)
+          current?.view.setHiddenButtons(hidden)
+        },
+      },
       storage: storageFacts,
       buildIds: () => (mac ? Promise.resolve(null) : serviceWorkerBuilds()),
       mac:
@@ -368,7 +385,7 @@ async function boot(): Promise<void> {
       return
     }
     const ink = new InkDoc(store.doc, pdf.pageCount)
-    const pageList = new PageList(ink, pdf.sizes)
+    const pageList = new PageList(ink, pdf.sizes, file.sha256)
     const pool = new PdfPool(file.sha256, pdf, getPdfBytes)
     // WHY: the file entry names the PDFs of joined pages, so every device
     // keeps their bytes (Q-A 10.2). This also repairs an entry that lacks them.
@@ -381,10 +398,7 @@ async function boot(): Promise<void> {
     const doc = store.doc
     doc.on("update", touchCopy)
     const parts: ExportParts = { ownSha256: file.sha256, ink, pageList, outline: () => pdf.outline() }
-    const status = hub.status.element()
-    const barEnd = document.createElement("span")
-    barEnd.className = "bar-end"
-    barEnd.append(status.element, settingsButton(() => settings.open()))
+    const status = hub.status.element(true)
     const view = new PdfView({
       fileId,
       title: file.name,
@@ -394,7 +408,10 @@ async function boot(): Promise<void> {
       device,
       tools: loadToolPrefs(),
       viewState: loadViewState(),
-      statusElement: barEnd,
+      hiddenButtons,
+      pins: library,
+      statusElement: status.element,
+      settingsButton: settingsButton(() => settings.open()),
       outline: () => pdf.outline(),
       candidates: () =>
         library

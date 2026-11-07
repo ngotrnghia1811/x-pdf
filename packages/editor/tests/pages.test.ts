@@ -10,6 +10,7 @@ import { mapOutline, type OutlineItem } from "../src/pages/outline-map"
 import { rotatePoint, rotationMatrix, shownSize, turn, unrotatePoint, type Rotation } from "../src/pages/rotation"
 
 const SIZE = { width: 600, height: 800 }
+const SHA_A = "a".repeat(64)
 const SHA_B = "b".repeat(64)
 
 function stroke(device: string, y: number) {
@@ -21,6 +22,7 @@ function device(ownPages: number, doc = new Y.Doc()) {
   const pages = new PageList(
     ink,
     Array.from({ length: ownPages }, () => SIZE),
+    SHA_A,
   )
   return { doc, ink, pages }
 }

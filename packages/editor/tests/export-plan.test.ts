@@ -21,6 +21,7 @@ function setup(pages: number) {
   const list = new PageList(
     ink,
     Array.from({ length: pages }, () => SIZE),
+    OWN,
   )
   return { ink, list }
 }

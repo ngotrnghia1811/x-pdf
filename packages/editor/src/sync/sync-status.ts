@@ -27,14 +27,18 @@ export class SyncStatus {
   }
 
   // A status element that follows the state. Call the returned stop when the
-  // element leaves the page.
-  element(): { element: HTMLElement; stop: () => void } {
+  // element leaves the page. A compact element is a colored dot for the
+  // toolbar (Q-A 13.4 line 2). It keeps the word in its title and its label.
+  element(compact = false): { element: HTMLElement; stop: () => void } {
     const element = document.createElement("span")
-    element.className = "sync-status"
+    element.className = compact ? "sync-status compact" : "sync-status"
     element.setAttribute("role", "status")
     const show = (state: SyncState): void => {
       element.dataset["state"] = state
-      element.textContent = SYNC_LABELS[state]
+      if (compact) {
+        element.title = SYNC_LABELS[state]
+        element.setAttribute("aria-label", SYNC_LABELS[state])
+      } else element.textContent = SYNC_LABELS[state]
     }
     show(this.value)
     this.listeners.add(show)

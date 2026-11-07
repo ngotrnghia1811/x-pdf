@@ -35,7 +35,7 @@ export async function withStoredFile<T>(file: StoredFile, loadBytes: LoadBytes, 
   })
   const ink = new InkDoc(store.doc, pdf.pageCount)
   try {
-    const pageList = new PageList(ink, pdf.sizes)
+    const pageList = new PageList(ink, pdf.sizes, file.sha256)
     return await use({ ownSha256: file.sha256, doc: store.doc, ink, pageList, outline: () => pdf.outline() })
   } finally {
     ink.destroy()

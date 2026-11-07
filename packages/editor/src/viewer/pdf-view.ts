@@ -1,5 +1,7 @@
 import { icon } from "../app/icons"
+import type { PinStore } from "../app/pins"
 import { saveToolPrefs, type ToolPrefs, type ViewState } from "../app/prefs"
+import type { ToolbarButtonId } from "../app/toolbar-buttons"
 import type { EraserSweep } from "../ink/eraser"
 import type { InkDoc } from "../ink/ink-doc"
 import { LiveStroke } from "../ink/live-stroke"
@@ -45,10 +47,15 @@ export interface PdfViewOptions {
   pool: PdfPool
   device: string
   tools: ToolPrefs
-  // Lock and the hidden toolbar, the same for every PDF on this device.
+  // Lock and the hidden or folded toolbar, the same for every PDF on this device.
   viewState: ViewState
-  // The sync status, shown in the toolbar.
-  statusElement?: HTMLElement
+  // The buttons that Settings, Toolbar hides, the same for every PDF.
+  hiddenButtons: ReadonlySet<ToolbarButtonId>
+  // The pinned colors of the library.
+  pins: PinStore
+  // The sync status (a compact dot) and the cog, shown in the toolbar.
+  statusElement: HTMLElement
+  settingsButton: HTMLButtonElement
   // The table of contents of the own PDF, with PDF page numbers.
   outline(): Promise<OutlineItem[]>
   // The other PDFs of the library that can join as pages.
@@ -116,8 +123,15 @@ export class PdfView implements ViewInputHost {
     })
     this.toolPanel = new ToolPanel()
     this.toolbar = new Toolbar(
-      options.tools,
-      this.viewState.locked,
+      {
+        prefs: options.tools,
+        locked: this.viewState.locked,
+        folded: this.viewState.toolbarFolded,
+        hidden: options.hiddenButtons,
+        pins: options.pins,
+        status: options.statusElement,
+        settings: options.settingsButton,
+      },
       {
         back: () => options.onBack(),
         change: (prefs) => saveToolPrefs(prefs),
@@ -125,13 +139,13 @@ export class PdfView implements ViewInputHost {
         redo: () => this.redo(),
         fitWidth: () => this.column.fitWidth(),
         lock: (locked) => this.setViewState({ ...this.viewState, locked }),
+        fold: (folded) => this.setViewState({ ...this.viewState, toolbarFolded: folded }),
         hide: () => this.setViewState({ ...this.viewState, toolbarHidden: true }),
         sidePanel: () => this.togglePanel("sidePanel"),
         toolPanel: () => this.togglePanel("toolPanel"),
         bookmark: () => this.bookmarkCurrent(),
         goToNumber: (number) => this.goToNumber(number),
       },
-      options.statusElement,
     )
     this.column = new PageColumn({
       fileId: options.fileId,
@@ -207,7 +221,7 @@ export class PdfView implements ViewInputHost {
         event.preventDefault()
         if (this.viewState.toolPanel) this.search.focus()
         else this.togglePanel("toolPanel")
-      } else if (event.key === "Escape" && this.viewState.toolPanel && !document.querySelector(".menu, dialog[open]")) {
+      } else if (event.key === "Escape" && this.viewState.toolPanel && !document.querySelector(".menu, .color-picker, dialog[open]")) {
         this.setViewState({ ...this.viewState, toolPanel: false })
       }
     }
@@ -236,7 +250,13 @@ export class PdfView implements ViewInputHost {
     this.showPosition()
   }
 
+  // Settings, Toolbar changed the list of hidden buttons.
+  setHiddenButtons(hidden: ReadonlySet<ToolbarButtonId>): void {
+    this.toolbar.setHiddenButtons(hidden)
+  }
+
   destroy(): void {
+    this.toolbar.destroy()
     this.column.destroy()
     this.sidePanel.destroy()
     this.search.destroy()
@@ -316,6 +336,8 @@ export class PdfView implements ViewInputHost {
     this.element.dataset["toolPanel"] = String(state.toolPanel)
     this.element.classList.toggle("bar-hidden", state.toolbarHidden)
     this.toolbar.element.hidden = state.toolbarHidden
+    if (state.toolbarHidden) this.toolbar.closePicker()
+    this.toolbar.setFolded(state.toolbarFolded)
     this.showBarButton.hidden = !state.toolbarHidden
     this.sidePanel.setOpen(state.sidePanel)
     this.sidePanel.setLocked()
