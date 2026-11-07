@@ -1,12 +1,20 @@
 import type { FolderLink } from "../folder/folder-link"
 import type { HostConfig, HostState, XPdfHost } from "../host/host-api"
+import type { StorageFacts } from "../storage/storage-facts"
 import type { SyncStatus } from "../sync/sync-status"
+import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, clampUiScale, uiScaleText } from "../app/ui-scale"
 import { settingsElement as el, settingsLine, type SettingsSection } from "./settings-dialog"
 
-// The sections of this unit: Folder (Macs only) and Sync (all devices).
+// The sections of Settings: Display, Folder (Macs only), Sync, Storage and
+// About (Q-A 7.4 line 4). Each device keeps its own settings.
 
 export interface SectionContext {
   status: SyncStatus
+  uiScale: { get(): number; set(scale: number): void }
+  storage(): Promise<StorageFacts>
+  // The fingerprints of the app files that the service worker keeps, or null
+  // when this page has no service worker (the Mac app).
+  buildIds(): Promise<string[] | null>
   // Null in a browser.
   mac: { host: XPdfHost; config: HostConfig; state(): HostState; onState(listener: () => void): () => void; folder: FolderLink } | null
 }
@@ -32,11 +40,93 @@ function hostOf(url: string): string {
 }
 
 export function settingsSections(context: SectionContext): SettingsSection[] {
-  const sections: SettingsSection[] = []
+  const sections: SettingsSection[] = [displaySection(context)]
   const mac = context.mac
   if (mac) sections.push(folderSection(mac))
-  sections.push(syncSection(context))
+  sections.push(syncSection(context), storageSection(context), aboutSection(context))
   return sections
+}
+
+function displaySection(context: SectionContext): SettingsSection {
+  return {
+    id: "display",
+    title: "Display",
+    render(body) {
+      const value = el("span", "scale-value")
+      value.dataset["line"] = "ui-scale"
+      const down = button("−", "ui-scale-down", () => change(-1))
+      const up = button("+", "ui-scale-up", () => change(1))
+      down.setAttribute("aria-label", "Smaller")
+      up.setAttribute("aria-label", "Larger")
+      const reset = button("Reset", "ui-scale-reset", () => set(1))
+      reset.title = "Back to 100%"
+      const fill = (): void => {
+        const scale = context.uiScale.get()
+        value.textContent = uiScaleText(scale)
+        down.disabled = scale <= UI_SCALE_MIN + 1e-6
+        up.disabled = scale >= UI_SCALE_MAX - 1e-6
+      }
+      const set = (scale: number): void => {
+        context.uiScale.set(clampUiScale(scale))
+        fill()
+      }
+      const change = (delta: number): void => set(context.uiScale.get() + delta * UI_SCALE_STEP)
+      const control = el("span", "scale-control")
+      control.append(down, value, up, reset)
+      const line = settingsLine("UI scale", control, "ui-scale-line")
+      line.dataset["words"] = "size zoom text larger smaller"
+      body.append(line, el("p", "settings-note", "The size of the buttons, the list, the menus and the text. The zoom of a PDF stays as it is."))
+      fill()
+      return () => undefined
+    },
+  }
+}
+
+function storageSection(context: SectionContext): SettingsSection {
+  return {
+    id: "storage",
+    title: "Storage",
+    render(body) {
+      const kept = el("span", "settings-value", "...")
+      const used = el("span", "settings-value", "...")
+      const free = el("span", "settings-value", "...")
+      let live = true
+      void context.storage().then((facts) => {
+        if (!live) return
+        kept.textContent = facts.kept
+        used.textContent = facts.used ?? "Unknown"
+        free.textContent = facts.free ?? "Unknown"
+      })
+      const keptLine = settingsLine("Storage kept", kept, "storage-kept")
+      keptLine.dataset["words"] = "persist"
+      body.append(
+        keptLine,
+        settingsLine("Used", used, "storage-used"),
+        settingsLine("Free", free, "storage-free"),
+        el("p", "settings-note", "This device keeps a full copy of each PDF and its ink, so it works with no hub."),
+      )
+      return () => (live = false)
+    },
+  }
+}
+
+function aboutSection(context: SectionContext): SettingsSection {
+  return {
+    id: "about",
+    title: "About",
+    render(body) {
+      const build = el("span", "settings-value", "...")
+      let live = true
+      void context.buildIds().then((ids) => {
+        if (!live) return
+        build.textContent = ids === null ? "None. The Mac app keeps its files on its disk." : ids.length === 0 ? "Not ready yet" : ids.join(", ")
+      })
+      const buildLine = settingsLine("Service worker build", build, "about-build")
+      buildLine.dataset["words"] = "offline app files"
+      body.append(settingsLine("Version", __X_PDF_VERSION__, "about-version"), settingsLine("Commit", __X_PDF_COMMIT__, "about-commit"), buildLine)
+      return () => (live = false)
+    },
+  }
 }
 
 function folderSection(mac: NonNullable<SectionContext["mac"]>): SettingsSection {
@@ -93,6 +183,9 @@ function syncSection(context: SectionContext): SettingsSection {
         return status.stop
       }
       body.append(settingsLine("Hub address", hostOf(mac.config.hubHttp), "hub-address"))
+      const ipad = el("span", "settings-value")
+      const ipadLine = settingsLine("Address for the iPads", ipad, "ipad-address")
+      ipadLine.dataset["words"] = "ipad safari home screen"
       const toggle = el("input", "settings-switch")
       toggle.type = "checkbox"
       toggle.dataset["setting"] = "runHub"
@@ -122,9 +215,11 @@ function syncSection(context: SectionContext): SettingsSection {
         hubState.classList.toggle("error", hub.error !== null)
         if (document.activeElement !== address) address.value = settings.hubAddress
         addressLine.hidden = settings.runHub
+        ipad.textContent = hub.ipadAddress ?? ""
+        ipadLine.hidden = hub.ipadAddress === null
       }
       toggle.addEventListener("change", () => change({ runHub: toggle.checked }))
-      body.append(label, settingsLine("Hub", hubState, "hub-state"), addressLine, problem)
+      body.append(label, settingsLine("Hub", hubState, "hub-state"), ipadLine, addressLine, problem)
       fill()
       const stop = mac.onState(fill)
       return () => {

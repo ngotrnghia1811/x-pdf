@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
@@ -68,8 +69,26 @@ function appShell(): Plugin {
   }
 }
 
+// The commit of the build, for Settings, About. "with changes" when the
+// working tree has changes that are not committed.
+function buildCommit(): string {
+  try {
+    const git = (...args: string[]): string => execFileSync("git", args, { cwd: HERE, encoding: "utf8" }).trim()
+    const head = git("rev-parse", "--short", "HEAD")
+    return git("status", "--porcelain") === "" ? head : `${head} with changes`
+  } catch {
+    return "unknown"
+  }
+}
+
+const PACKAGE = JSON.parse(readFileSync(path.join(HERE, "package.json"), "utf8")) as { version: string }
+
 export default defineConfig({
   plugins: [appShell()],
+  define: {
+    __X_PDF_VERSION__: JSON.stringify(PACKAGE.version),
+    __X_PDF_COMMIT__: JSON.stringify(buildCommit()),
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

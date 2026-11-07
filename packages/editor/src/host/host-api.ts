@@ -24,6 +24,9 @@ export interface HubState {
   running: boolean
   // The reason when the hub did not start, else null.
   error: string | null
+  // The address of the app for the iPads while the hub runs, for example
+  // https://my-mac.local:17028 (Q-A 8.3 line 1). Else null.
+  ipadAddress: string | null
 }
 
 export interface HostState {
