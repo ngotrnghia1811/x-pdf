@@ -361,6 +361,65 @@ export class Library {
     return ok(undefined)
   }
 
+  // ---- Changes from the PDF folder of a Mac (unit 1.3) -------------------
+  //
+  // WHY no refusal: a change in Finder already happened on the disk. The
+  // library takes it, and a name that exists gets a number ("Notes 2").
+
+  // A new folder in Finder.
+  importGroup(rawName: string, parentId: string | null): string {
+    const parent = parentId !== null && this.groups.has(parentId) ? parentId : null
+    const name = freeName(cleanImportName(rawName), (candidate) => this.groupNameTaken(parent, candidate))
+    const id = randomEntryId()
+    this.doc.transact(() => {
+      const entry = new Y.Map<unknown>()
+      entry.set("name", name)
+      entry.set("parentId", parent)
+      this.groups.set(id, entry)
+    })
+    return id
+  }
+
+  // A folder renamed or moved in Finder.
+  placeGroup(id: string, parentId: string | null, rawName: string): Result {
+    const entry = this.groups.get(id)
+    if (!entry) return fail("The group does not exist.")
+    const parent = parentId !== null && this.groups.has(parentId) ? parentId : null
+    if (parent !== null && this.isInside(parent, id)) return fail("A group cannot move into itself or into one of its subgroups.")
+    const name = freeName(cleanImportName(rawName), (candidate) => this.groupNameTaken(parent, candidate, id))
+    this.doc.transact(() => {
+      if (idOrNull(entry, "parentId") !== parent) entry.set("parentId", parent)
+      if (text(entry, "name") !== name) entry.set("name", name)
+    })
+    return ok(undefined)
+  }
+
+  // A PDF file renamed or moved in Finder.
+  placeFile(id: string, groupId: string | null, rawName: string): Result {
+    const entry = this.files.get(id)
+    if (!entry) return fail("The PDF does not exist.")
+    const group = groupId !== null && this.groups.has(groupId) ? groupId : null
+    const name = freeName(cleanImportName(rawName), (candidate) => this.fileNameTaken(group, candidate, id))
+    this.doc.transact(() => {
+      if (idOrNull(entry, "groupId") !== group) entry.set("groupId", group)
+      if (text(entry, "name") !== name) entry.set("name", name)
+    })
+    return ok(undefined)
+  }
+
+  // Another app saved new bytes into the PDF file. The entry keeps its id,
+  // so the ink stays, page by page.
+  replaceBytes(id: string, bytes: { sha256: string; size: number; pageCount: number }): Result {
+    const entry = this.files.get(id)
+    if (!entry) return fail("The PDF does not exist.")
+    this.doc.transact(() => {
+      entry.set("sha256", bytes.sha256)
+      entry.set("size", bytes.size)
+      entry.set("pageCount", bytes.pageCount)
+    })
+    return ok(undefined)
+  }
+
   // Removes every PDF in the Trash. It returns the ids of the removed files
   // (their ink goes too) and the fingerprints whose bytes no other file uses.
   emptyTrash(): { fileIds: string[]; unusedSha256: string[] } {

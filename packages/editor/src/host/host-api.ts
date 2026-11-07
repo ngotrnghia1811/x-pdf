@@ -1,0 +1,68 @@
+import type { ApplyAnswer, DiskOp, ScanAnswer } from "../folder/folder-types"
+
+// The narrow API that the Mac app gives to the page (packages/desktop/src/
+// preload/preload.ts). A browser on an iPad has no host. Then the page uses
+// its own origin as the hub and has no PDF folder.
+
+// The hub address of the page, for example "http://127.0.0.1:17027".
+export interface HostConfig {
+  hubHttp: string
+  hubWs: string
+}
+
+// The settings of one Mac. Each device keeps its own settings.
+export interface DesktopSettings {
+  runHub: boolean
+  // host or host:port of the hub, for example "my-mac.local".
+  hubAddress: string
+  // The absolute path of the PDF folder.
+  folderPath: string
+}
+
+// The hub inside the Mac app.
+export interface HubState {
+  running: boolean
+  // The reason when the hub did not start, else null.
+  error: string | null
+}
+
+export interface HostState {
+  settings: DesktopSettings
+  hub: HubState
+}
+
+export type HostCommand =
+  | { kind: "undo" }
+  | { kind: "redo" }
+  | { kind: "settings" }
+  | { kind: "open-files"; files: { name: string; bytes: Uint8Array }[] }
+
+// A disk change with the bytes that it writes.
+export type DiskOpWithBytes = DiskOp & { bytes?: Uint8Array }
+
+export interface XPdfHost {
+  config(): Promise<HostConfig>
+  state(): Promise<HostState>
+  // Saves the change. A change of the hub switch or address reloads the page.
+  setSettings(change: Partial<DesktopSettings>): Promise<HostState>
+  // A folder picker. Null when the user cancels.
+  chooseFolder(): Promise<string | null>
+  scanFolder(): Promise<ScanAnswer>
+  applyFolder(ops: DiskOpWithBytes[]): Promise<ApplyAnswer>
+  readFolderFile(path: string): Promise<Uint8Array>
+  // A path in the PDF folder, "" for the folder itself.
+  showInFinder(path: string): Promise<void>
+  onFolderChange(listener: () => void): void
+  onCommand(listener: (command: HostCommand) => void): void
+  onState(listener: (state: HostState) => void): void
+}
+
+declare global {
+  interface Window {
+    xPdfHost?: XPdfHost
+  }
+}
+
+export function host(): XPdfHost | null {
+  return window.xPdfHost ?? null
+}

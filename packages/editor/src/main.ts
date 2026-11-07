@@ -1,9 +1,13 @@
 import "./style.css"
 import { deviceId, forgetViewPrefs, loadToolPrefs } from "./app/prefs"
+import { FolderLink, type StoredBytes } from "./folder/folder-link"
+import { host, type HostState } from "./host/host-api"
 import { InkDoc } from "./ink/ink-doc"
 import { Library } from "./library/library-model"
 import { pdfBaseName } from "./library/names"
-import { FileList } from "./list/file-list"
+import { FileList, settingsButton } from "./list/file-list"
+import { SettingsDialog } from "./settings/settings-dialog"
+import { settingsSections } from "./settings/settings-sections"
 import { deletePdfBytes, getPdfBytes, hasPdfBytes, putPdfBytes, sha256Hex } from "./storage/pdf-bytes"
 import { askPersist, storageLine } from "./storage/storage-line"
 import { deleteInkDoc, inkDbName, LIBRARY_DB, openStoredDoc, type StoredDoc } from "./storage/yjs-stores"
@@ -15,7 +19,8 @@ import { PdfView } from "./viewer/pdf-view"
 
 // The start of the editor page. Two screens: the file list and the PDF view.
 // The address "#/file/<id>" shows a PDF, so a reload opens the same PDF.
-// The page syncs with the hub on the same address (sync/hub-sync.ts).
+// The page syncs with the hub on the same address (sync/hub-sync.ts). In the
+// Mac app the host gives the hub address, and the PDF folder link runs.
 
 const app = document.getElementById("app") as HTMLElement
 const messageBox = document.getElementById("message") as HTMLElement
@@ -33,6 +38,8 @@ function message(text: string): void {
 }
 messageBox.addEventListener("click", () => (messageBox.hidden = true))
 
+const FOLDER_START_WAIT_MS = 5000
+
 interface OpenView {
   fileId: string
   view: PdfView
@@ -44,11 +51,20 @@ interface OpenView {
 }
 
 async function boot(): Promise<void> {
+  const mac = host()
   // WHY only in a build: the dev server of Vite has no service worker file.
-  if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  // WHY not in the Mac app: the app has its files on its own disk.
+  if (!mac && import.meta.env.PROD && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch((error: unknown) => message(`Offline use is off: ${errorText(error)}`))
   }
-  await askPersist()
+  if (!mac) await askPersist()
+  const config = mac ? await mac.config() : null
+  let hostState: HostState | null = mac ? await mac.state() : null
+  const stateListeners = new Set<() => void>()
+  mac?.onState((state) => {
+    hostState = state
+    for (const listener of stateListeners) listener()
+  })
   const libraryStore = await openStoredDoc(LIBRARY_DB)
   const library = new Library(libraryStore.doc)
   const device = deviceId()
@@ -62,6 +78,7 @@ async function boot(): Promise<void> {
     {
       bytesChanged: () => {
         list.render()
+        folder?.request()
         const file = pendingOpen ? library.file(pendingOpen) : null
         if (file && hub.hasBytes(file.sha256) && !current) {
           pendingOpen = null
@@ -78,7 +95,7 @@ async function boot(): Promise<void> {
       },
       message,
     },
-    { serverUrl: syncServerUrl(location) },
+    config ? { serverUrl: config.hubWs, filesBase: config.hubHttp } : { serverUrl: syncServerUrl(location) },
   )
   // WHY: after a sleep of the iPad or a change of the Wi-Fi, wait for no backoff.
   document.addEventListener("visibilitychange", () => {
@@ -90,6 +107,28 @@ async function boot(): Promise<void> {
     void storageLine().then((line) => (list.storageLine.textContent = line))
   }
 
+  // Checks a PDF and keeps its bytes on this device.
+  async function storeBytes(bytes: Uint8Array): Promise<StoredBytes> {
+    const pageCount = await countPages(bytes)
+    const sha256 = await sha256Hex(bytes)
+    hub.beginAdd(sha256)
+    let stored = false
+    try {
+      if (!(await hasPdfBytes(sha256))) await putPdfBytes(sha256, bytes)
+      stored = true
+    } catch (error) {
+      hub.endAdd(sha256, false)
+      throw error
+    }
+    let finished = false
+    const finish = (): void => {
+      if (finished) return
+      finished = true
+      hub.endAdd(sha256, stored)
+    }
+    return { sha256, size: bytes.length, pageCount, finish }
+  }
+
   async function addFiles(files: File[], groupId: string | null): Promise<void> {
     for (const file of files) {
       if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
@@ -97,18 +136,9 @@ async function boot(): Promise<void> {
         continue
       }
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer())
-        const pageCount = await countPages(bytes)
-        const sha256 = await sha256Hex(bytes)
-        hub.beginAdd(sha256)
-        let stored = false
-        try {
-          if (!(await hasPdfBytes(sha256))) await putPdfBytes(sha256, bytes)
-          stored = true
-        } finally {
-          hub.endAdd(sha256, stored)
-        }
-        library.addFile({ name: pdfBaseName(file.name), sha256, size: bytes.length, pageCount, groupId })
+        const stored = await storeBytes(new Uint8Array(await file.arrayBuffer()))
+        stored.finish()
+        library.addFile({ name: pdfBaseName(file.name), sha256: stored.sha256, size: stored.size, pageCount: stored.pageCount, groupId })
       } catch (error) {
         message(`"${file.name}" was not added: ${errorText(error)}`)
       }
@@ -129,12 +159,56 @@ async function boot(): Promise<void> {
     refreshStorage()
   }
 
+  // The PDF folder of the Mac (P17). None on the iPads.
+  const folder = mac
+    ? new FolderLink({
+        host: mac,
+        library,
+        hasBytes: (sha256) => hub.hasBytes(sha256),
+        readBytes: getPdfBytes,
+        storeBytes,
+        message,
+      })
+    : null
+
+  const settings = new SettingsDialog(() =>
+    settingsSections({
+      status: hub.status,
+      mac:
+        mac && config && folder
+          ? {
+              host: mac,
+              config,
+              state: () => hostState as HostState,
+              onState: (listener) => {
+                stateListeners.add(listener)
+                return () => stateListeners.delete(listener)
+              },
+              folder,
+            }
+          : null,
+    }),
+  )
+
+  function reveal(path: string): void {
+    mac?.showInFinder(path).catch((error: unknown) => message(`Finder did not show the file: ${errorText(error)}`))
+  }
+
   const list = new FileList(library, {
     open: (fileId) => (location.hash = `#/file/${fileId}`),
     addFiles: (files, groupId) => void addFiles(files, groupId),
     emptyTrash,
     message,
     hasBytes: (sha256) => hub.hasBytes(sha256),
+    openSettings: () => settings.open(),
+    ...(mac && folder
+      ? {
+          showInFinder: {
+            file: (fileId: string) => reveal(folder.pathOfFile(fileId) ?? ""),
+            group: (groupId: string) => reveal(folder.pathOfGroup(groupId)),
+          },
+        }
+      : {}),
   })
   list.showStatus(hub.status.element().element)
 
@@ -187,6 +261,9 @@ async function boot(): Promise<void> {
     }
     const ink = new InkDoc(store.doc, pdf.pageCount)
     const status = hub.status.element()
+    const barEnd = document.createElement("span")
+    barEnd.className = "bar-end"
+    barEnd.append(status.element, settingsButton(() => settings.open()))
     const view = new PdfView({
       fileId,
       title: file.name,
@@ -194,7 +271,7 @@ async function boot(): Promise<void> {
       ink,
       device,
       tools: loadToolPrefs(),
-      statusElement: status.element,
+      statusElement: barEnd,
       onBack: () => (location.hash = "#/"),
       onError: message,
     })
@@ -240,8 +317,23 @@ async function boot(): Promise<void> {
   // WHY: Safari on the Mac zooms the whole page on a trackpad pinch.
   document.addEventListener("gesturestart", (event) => event.preventDefault())
 
+  mac?.onCommand((command) => {
+    if (command.kind === "undo") current?.view.undo()
+    else if (command.kind === "redo") current?.view.redo()
+    else if (command.kind === "settings") settings.open()
+    else if (command.kind === "open-files") {
+      const files = command.files.map((item) => new File([item.bytes as Uint8Array<ArrayBuffer>], item.name, { type: "application/pdf" }))
+      void addFiles(files, list.selectedGroup())
+    }
+  })
+
   await route()
   document.body.dataset["ready"] = "1"
+
+  // WHY wait for the first sync of the library (or a short time offline):
+  // a new Mac must see the PDFs of the hub first. Else the link adds the
+  // files of its folder as new PDFs next to the same PDFs from the hub.
+  if (folder) void hub.librarySynced(FOLDER_START_WAIT_MS).then(() => folder.start())
 }
 
 boot().catch((error: unknown) => {

@@ -238,6 +238,15 @@ async function rowMenu(page, rowSelector, label) {
   await page.click(`.menu .menu-item:text-is("${label}")`)
 }
 
+// Answers the name or yes dialog of the page (list/ask-dialog.ts). A null
+// value presses the OK button with no typing.
+async function answerAsk(page, value = null) {
+  await page.waitForSelector(".ask-dialog[open]")
+  if (value !== null) await page.fill(".ask-dialog[open] .ask-input", value)
+  await page.click('.ask-dialog[open] [data-action="ok"]')
+  await page.waitForSelector(".ask-dialog", { state: "detached" })
+}
+
 const fileRow = '.row.file[data-name="sample-4-pages"]'
 const depthOf = (page, selector) => page.evaluate((s) => document.querySelector(s)?.style.getPropertyValue("--depth") ?? null, selector)
 
@@ -267,9 +276,6 @@ async function checkBrowser(name, launcher, launchOptions) {
       if (isExpectedNetworkLog(message.text(), message.location().url)) return
       if (message.type() === "error" || message.type() === "warning") problems.push(`console ${message.type()}: ${message.text()} (${message.location().url})`)
     })
-    // The answers for prompt() in order. confirm() is always accepted.
-    const answers = []
-    page.on("dialog", (dialog) => void (dialog.type() === "prompt" ? dialog.accept(answers.shift() ?? "") : dialog.accept()))
 
     // 1. Open the app.
     await page.goto(`${BASE}/`)
@@ -277,10 +283,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     expect((await page.locator(".row.file, .row.group").count()) === 0, `${name}: 1 the file list is empty`)
 
     // 2. The group Work and the subgroup 2026.
-    answers.push("Work")
     await page.click('[data-action="new-group"]')
-    answers.push("2026")
+    await answerAsk(page, "Work")
     await rowMenu(page, '.row.group[data-name="Work"]', "New subgroup")
+    await answerAsk(page, "2026")
     await page.waitForSelector('.row.group[data-name="2026"]')
     expect((await depthOf(page, '.row.group[data-name="2026"]')) === "1", `${name}: 2 groups Work and Work/2026 exist`)
 
@@ -484,6 +490,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     await page.waitForSelector(fileRow)
     const restoredDepth = await depthOf(page, fileRow)
     await rowMenu(page, '.row.group[data-name="2026"]', "Delete")
+    await answerAsk(page)
     await page.waitForSelector('.row.group[data-name="2026"]', { state: "detached" })
     const movedDepth = await depthOf(page, fileRow)
     expect(restoredDepth === "2" && movedDepth === "1", `${name}: 13 Trash and Restore work, and a group delete moves the PDF to Work`, `depth after restore ${restoredDepth}, after the group delete ${movedDepth}`)

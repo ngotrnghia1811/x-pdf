@@ -79,14 +79,26 @@ export class HubSync {
     this.libraryLink = new RoomLink(library.doc, "library", options)
     this.libraryLink.onChange(() => this.onLibraryLink())
     this.libraryLink.awareness.on("change", () => this.onSignal())
-    library.doc.getMap<unknown>("files").observe((event: Y.YMapEvent<unknown>) => {
-      for (const [fileId, change] of event.changes.keys) {
-        if (change.action === "add") {
-          this.inkQueue.add(fileId)
-          this.bytesQueue.add(fileId)
-        } else if (change.action === "delete") {
-          this.events.fileGone(fileId)
-          this.scheduleSweep()
+    const files = library.doc.getMap<Y.Map<unknown>>("files")
+    files.observeDeep((events: Y.YEvent<Y.AbstractType<unknown>>[]) => {
+      for (const event of events) {
+        if (event.target === files) {
+          for (const [fileId, change] of (event as Y.YMapEvent<unknown>).changes.keys) {
+            if (change.action === "add") {
+              this.inkQueue.add(fileId)
+              this.bytesQueue.add(fileId)
+            } else if (change.action === "delete") {
+              this.events.fileGone(fileId)
+              this.scheduleSweep()
+            }
+          }
+        } else if ((event as Y.YMapEvent<unknown>).keysChanged?.has("sha256")) {
+          // WHY: the PDF folder of a Mac can give an entry new bytes (unit 1.3).
+          const fileId = event.path[0]
+          if (typeof fileId === "string") {
+            this.bytesQueue.add(fileId)
+            this.scheduleSweep()
+          }
         }
       }
       this.pump()
@@ -147,6 +159,11 @@ export class HubSync {
 
   get online(): boolean {
     return this.libraryLink.connected
+  }
+
+  // True when the library synced with the hub within `ms`.
+  librarySynced(ms: number): Promise<boolean> {
+    return this.libraryLink.whenSynced(ms)
   }
 
   reconnectNow(): void {
@@ -237,7 +254,7 @@ export class HubSync {
   private async syncBytes(fileId: string): Promise<void> {
     const file = this.library.file(fileId)
     if (!file) return
-    const url = `/files/${file.sha256}`
+    const url = `${this.options.filesBase ?? ""}/files/${file.sha256}`
     const upload = this.localBytes.has(file.sha256)
     try {
       if (upload) {

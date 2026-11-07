@@ -1,5 +1,6 @@
 import { loadOpenGroups, saveOpenGroups } from "../app/prefs"
 import type { FileInfo, GroupNode, Library, Result } from "../library/library-model"
+import { askName, askYes } from "./ask-dialog"
 import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
 
 // The file list: the group tree, the PDFs of each group, and the Trash.
@@ -14,6 +15,9 @@ export interface FileListActions {
   message(text: string): void
   // False while the bytes of a PDF from another device are not here yet.
   hasBytes(sha256: string): boolean
+  openSettings(): void
+  // Only in the Mac app, which has a PDF folder.
+  showInFinder?: { file(fileId: string): void; group(groupId: string): void }
 }
 
 const DRAG_TYPE = "application/x-pdf-file-id"
@@ -23,6 +27,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   node.className = className
   if (text !== undefined) node.textContent = text
   return node
+}
+
+// The cog button that opens Settings (Q-A 6.3).
+export function settingsButton(open: () => void): HTMLButtonElement {
+  const button = el("button", "bar-button cog", "⚙")
+  button.type = "button"
+  button.title = "Settings"
+  button.setAttribute("aria-label", "Settings")
+  button.dataset["action"] = "settings"
+  button.addEventListener("click", open)
+  return button
 }
 
 function menuButton(label: string): HTMLButtonElement {
@@ -65,8 +80,8 @@ export class FileList {
     const newGroup = el("button", "bar-button", "New group")
     newGroup.type = "button"
     newGroup.dataset["action"] = "new-group"
-    newGroup.addEventListener("click", () => this.askNewGroup(null))
-    header.append(add, newGroup)
+    newGroup.addEventListener("click", () => void this.askNewGroup(null))
+    header.append(add, newGroup, settingsButton(() => actions.openSettings()))
     this.header = header
     this.targetLine = el("p", "target-line")
     this.tree = el("div", "tree")
@@ -132,13 +147,16 @@ export class FileList {
       this.render()
     })
     const menu = menuButton("Group menu")
+    const finder = this.actions.showInFinder
     menu.addEventListener("click", () =>
       showMenu(menu, [
-        { label: "New subgroup", run: () => this.askNewGroup(group.id) },
-        { label: "Rename", run: () => this.askRename(group.name, (name) => this.library.renameGroup(group.id, name)) },
-        { label: "Delete", danger: true, run: () => this.deleteGroup(group.id, group.name) },
+        { label: "New subgroup", run: () => void this.askNewGroup(group.id) },
+        { label: "Rename", run: () => void this.askRename(group.name, (name) => this.library.renameGroup(group.id, name)) },
+        ...(finder ? [{ label: "Show in Finder", run: () => finder.group(group.id) }] : []),
+        { label: "Delete", danger: true, run: () => void this.deleteGroup(group.id, group.name) },
       ]),
     )
+    if (finder) this.finderMenu(row, () => finder.group(group.id))
     row.addEventListener("dragover", (event) => {
       if (!event.dataTransfer?.types.includes(DRAG_TYPE)) return
       event.preventDefault()
@@ -171,15 +189,26 @@ export class FileList {
     main.append(el("span", "row-name", file.name), el("span", "row-detail", !here ? "Downloading" : file.pageCount === 1 ? "1 page" : `${file.pageCount} pages`))
     main.addEventListener("click", () => this.actions.open(file.id))
     const menu = menuButton("PDF menu")
+    const finder = this.actions.showInFinder
     menu.addEventListener("click", () =>
       showMenu(menu, [
-        { label: "Rename", run: () => this.askRename(file.name, (name) => this.library.renameFile(file.id, name)) },
+        { label: "Rename", run: () => void this.askRename(file.name, (name) => this.library.renameFile(file.id, name)) },
         { label: "Move to group", run: () => this.moveMenu(menu, file) },
+        ...(finder ? [{ label: "Show in Finder", run: () => finder.file(file.id) }] : []),
         { label: "Delete", danger: true, run: () => this.report(this.library.trashFile(file.id)) },
       ]),
     )
+    if (finder) this.finderMenu(row, () => finder.file(file.id))
     row.append(main, menu)
     return row
+  }
+
+  // A right-click on a row in the Mac app (P17).
+  private finderMenu(row: HTMLElement, show: () => void): void {
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault()
+      showMenu(row, [{ label: "Show in Finder", run: show }])
+    })
   }
 
   private moveMenu(anchor: HTMLElement, file: FileInfo): void {
@@ -229,8 +258,10 @@ export class FileList {
       empty.dataset["action"] = "empty-trash"
       empty.addEventListener("click", () => {
         const count = trashed.length === 1 ? "1 PDF" : `${trashed.length} PDFs`
-        if (!confirm(`Delete ${count} and their ink for good? You cannot undo this.`)) return
-        this.actions.emptyTrash().catch((error: unknown) => this.actions.message(`Empty Trash failed: ${error instanceof Error ? error.message : String(error)}`))
+        void askYes(`Delete ${count} and their ink for good? You cannot undo this.`, "Empty Trash").then((yes) => {
+          if (!yes) return
+          this.actions.emptyTrash().catch((error: unknown) => this.actions.message(`Empty Trash failed: ${error instanceof Error ? error.message : String(error)}`))
+        })
       })
       section.append(empty)
     } else {
@@ -239,8 +270,8 @@ export class FileList {
     return section
   }
 
-  private askNewGroup(parentId: string | null): void {
-    const name = prompt(parentId === null ? "Name of the new group:" : "Name of the new subgroup:")
+  private async askNewGroup(parentId: string | null): Promise<void> {
+    const name = await askName(parentId === null ? "Name of the new group:" : "Name of the new subgroup:")
     if (name === null) return
     const result = this.library.createGroup(name, parentId)
     if (!result.ok) return this.actions.message(result.reason)
@@ -251,14 +282,14 @@ export class FileList {
     }
   }
 
-  private askRename(current: string, apply: (name: string) => Result): void {
-    const name = prompt("New name:", current)
+  private async askRename(current: string, apply: (name: string) => Result): Promise<void> {
+    const name = await askName("New name:", current)
     if (name === null || name.trim() === current) return
     this.report(apply(name))
   }
 
-  private deleteGroup(id: string, name: string): void {
-    if (!confirm(`Delete the group "${name}"? Its PDFs and subgroups move to the group above it.`)) return
+  private async deleteGroup(id: string, name: string): Promise<void> {
+    if (!(await askYes(`Delete the group "${name}"? Its PDFs and subgroups move to the group above it.`, "Delete"))) return
     this.report(this.library.deleteGroup(id))
   }
 

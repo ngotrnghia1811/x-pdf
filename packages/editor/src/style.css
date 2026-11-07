@@ -382,3 +382,166 @@ button,
 .row.downloading .row-detail {
   font-style: italic;
 }
+
+/* ---- Dialogs in the page (list/ask-dialog.ts) ---- */
+
+.ask-dialog,
+.settings-dialog {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  color: var(--text);
+  background: #fff;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 20%);
+}
+
+.ask-dialog::backdrop,
+.settings-dialog::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+.ask-dialog {
+  width: min(360px, calc(100vw - 32px));
+}
+
+.ask-text {
+  margin: 0 0 12px;
+}
+
+.ask-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.ask-buttons,
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+/* ---- Settings (settings/settings-dialog.ts) ---- */
+
+.settings-dialog {
+  width: min(720px, calc(100vw - 32px));
+  height: min(480px, calc(100vh - 32px));
+  padding: 0;
+}
+
+.settings-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+.settings-frame {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 160px;
+  padding: 8px;
+  border-right: 1px solid var(--line);
+  background: var(--bar);
+}
+
+.settings-tab {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+}
+
+.settings-tab.selected {
+  background: #e3e8f6;
+  color: var(--accent);
+}
+
+.settings-pane {
+  flex: 1;
+  overflow: auto;
+  padding: 0 20px 20px;
+}
+
+.settings-heading {
+  margin: 16px 0 12px;
+  font-size: 15px;
+}
+
+.settings-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  border-bottom: 1px solid #ececf0;
+}
+
+.settings-line[hidden] {
+  display: none;
+}
+
+.settings-label {
+  flex: 0 0 160px;
+  color: var(--muted);
+}
+
+.settings-value {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.settings-value.error {
+  color: var(--danger);
+}
+
+.settings-switch {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.bar-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar-end .sync-status {
+  margin-left: 0;
+}
+
+.view-bar .bar-end {
+  margin-left: auto;
+}

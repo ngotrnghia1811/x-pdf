@@ -141,6 +141,15 @@ async function rowMenu(page, rowSelector, label) {
   await page.click(`.menu .menu-item:text-is("${label}")`)
 }
 
+// Answers the name or yes dialog of the page (list/ask-dialog.ts). A null
+// value presses the OK button with no typing.
+async function answerAsk(page, value = null) {
+  await page.waitForSelector(".ask-dialog[open]")
+  if (value !== null) await page.fill(".ask-dialog[open] .ask-input", value)
+  await page.click('.ask-dialog[open] [data-action="ok"]')
+  await page.waitForSelector(".ask-dialog", { state: "detached" })
+}
+
 // The pointer of a pen on page 1. The points are fractions of the page.
 // WHY three parts: step 2 looks at B while the pen of A is still down.
 const penDown = (page, at, pointerId) =>
@@ -230,11 +239,9 @@ async function checkBrowser(name, launcher, launchOptions) {
       if (isExpectedNetworkLog(message.text(), message.location().url)) return
       if (message.type() === "error" || message.type() === "warning") problems.push(`${label} console ${message.type()}: ${message.text()}`)
     })
-    const answers = []
-    page.on("dialog", (dialog) => void (dialog.type() === "prompt" ? dialog.accept(answers.shift() ?? "") : dialog.accept()))
     await page.goto(`${BASE}/`)
     await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
-    return { context, page, answers }
+    return { context, page }
   }
   const fileRow = '.row.file[data-name="sample-4-pages"]'
   try {
@@ -260,8 +267,8 @@ async function checkBrowser(name, launcher, launchOptions) {
     })
 
     // 1. A adds a PDF into a group. B shows both with no reload and opens the PDF.
-    A.answers.push("Work")
     await a.click('[data-action="new-group"]')
+    await answerAsk(a, "Work")
     await a.click('.row.group[data-name="Work"] .row-main')
     await a.setInputFiles("input.file-input", SAMPLE)
     await a.waitForSelector(fileRow, { timeout: 15_000 })
@@ -378,6 +385,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     await rowMenu(a, row2, "Delete")
     await a.click('[data-action="trash"]')
     await a.click('[data-action="empty-trash"]')
+    await answerAsk(a)
     await a.waitForSelector(`.row.trashed[data-name="second-sample"]`, { state: "detached" })
     await b.waitForSelector(row2, { state: "detached", timeout: 10_000 }).catch(() => undefined)
     const end8 = Date.now() + 10_000

@@ -14,6 +14,9 @@ export const MAX_BACKOFF_MS = 30_000
 export interface LinkOptions {
   serverUrl: string // for example wss://my-mac.local:17028/sync
   WebSocketPolyfill?: typeof WebSocket
+  // The start of the /files/ URLs, for example http://my-mac.local:17027.
+  // Empty in a browser: the page origin is the hub. The Mac app sets it.
+  filesBase?: string
 }
 
 export function syncServerUrl(location: Location): string {
