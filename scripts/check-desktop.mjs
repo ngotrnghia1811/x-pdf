@@ -639,7 +639,7 @@ async function main() {
   await shot(a2, "A-settings-about")
   await closeSettings(a2)
   expect(
-    tabs18 === "display,folder,sync,storage,about" && new RegExp(`^https://.+\\.local:${HTTPS_PORT}$`).test(ipad18) && kept18 !== "" && version18 === "0.1.0" && build18.startsWith("None."),
+    tabs18 === "display,toolbar,folder,sync,storage,about" && new RegExp(`^https://.+\\.local:${HTTPS_PORT}$`).test(ipad18) && kept18 !== "" && version18 === "0.1.0" && build18.startsWith("None."),
     "18 Settings shows Folder, the iPad address in Sync, Storage and About",
     `tabs ${tabs18}, iPad address "${ipad18}", kept "${kept18}", version ${version18}, build "${build18}"`,
   )
@@ -656,6 +656,9 @@ async function main() {
     if (!open) await a2.click('[data-action="side-panel"]')
     await a2.click('.tab-button[data-tab="pages"]')
     await a2.click(`.pages-tab .thumb-item[data-page-id="${id}"] [data-action="page-menu"]`)
+    // Unit 1.6: Add page and Rotate are folds of the page menu.
+    const fold = { "add-blank": "add-page", "add-grid": "add-page", join: "add-page", "rotate-right": "rotate" }[item]
+    if (fold) await a2.click(`.menu [data-item="${fold}"]`)
     await a2.click(`.menu [data-item="${item}"]`)
   }
   const idsOf = () => a2.$$eval(".content .page", (nodes) => nodes.sort((x, y) => Number(x.dataset.page) - Number(y.dataset.page)).map((n) => n.dataset.pageId))
@@ -801,6 +804,23 @@ async function main() {
     `A ${sha256(original21).slice(0, 8)}, B ${sha256(path.join(B.folder, "2026", "New while closed.pdf")).slice(0, 8)}, was ${sha19.slice(0, 8)}`,
   )
   await library(b)
+
+  // 24. Unit 1.6: the theme. The page sends the area color of its theme. The app
+  // saves it in the app data, so the next start has a window with no white flash.
+  // The strict CSP stays: a console error would fail the last step.
+  const colorFile = path.join(A.userData, "window-color.json")
+  const savedColor = () => (existsSync(colorFile) ? JSON.parse(readFileSync(colorFile, "utf8")).color : null)
+  await openSettings(a3)
+  await a3.click('.settings-tab[data-section="display"]')
+  await a3.selectOption('[data-setting="theme"]', "nord")
+  const nord24 = await until(() => savedColor() === "#242933", 5000)
+  const themed24 = await a3.evaluate(() => document.documentElement.dataset.theme)
+  const bar24 = await a3.evaluate(() => getComputedStyle(document.querySelector(".list-bar")).backgroundColor)
+  await shot(a3, "A-theme-nord")
+  await a3.selectOption('[data-setting="theme"]', "light")
+  const light24 = await until(() => savedColor() === "#e9e9ee", 5000)
+  await closeSettings(a3)
+  expect(Boolean(nord24) && Boolean(light24) && themed24 === "nord" && bar24 === "rgb(59, 66, 82)", "24 the theme choice colors the app, and the app saves the area color for the window of the next start", `nord saved ${Boolean(nord24)}, data-theme ${themed24}, list bar ${bar24}, light saved ${Boolean(light24)}`)
 
   // 16. The folder tree of A, and the problems of the pages.
   const listing = tree(A.folder, true)

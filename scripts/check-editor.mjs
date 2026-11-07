@@ -25,6 +25,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
+import { checkPolish2 } from "./check-editor-polish2.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -444,12 +445,21 @@ async function ensureSide(page) {
   await page.waitForSelector(".pages-tab .thumb-item")
 }
 
+// The fold of the page menu that holds each entry (unit 1.6: Add page, Rotate).
+const MENU_FOLD = { "add-blank": "add-page", "add-lined": "add-page", "add-grid": "add-page", "add-copy": "add-page", join: "add-page", "rotate-left": "rotate", "rotate-right": "rotate" }
+
 // The page menu of a picture in the Pages tab. With `item` it picks an entry.
-async function thumbMenu(page, id, item = null) {
+// An entry in a fold opens the fold first. With `placement` ("before") it
+// picks that side of the switch in the Add page fold.
+async function thumbMenu(page, id, item = null, placement = null) {
   await ensureSide(page)
   await page.click(`.pages-tab .thumb-item[data-page-id="${id}"] [data-action="page-menu"]`)
   await page.waitForSelector(".menu")
-  if (item) await page.click(`.menu [data-item="${item}"]`)
+  if (!item) return
+  const fold = MENU_FOLD[item]
+  if (fold) await page.click(`.menu [data-item="${fold}"]`)
+  if (placement) await page.click(`.menu .menu-choice-option[data-value="${placement}"]`)
+  await page.click(`.menu [data-item="${item}"]`)
 }
 
 // True when the picture of a page in the Pages tab has ink pixels.
@@ -626,6 +636,7 @@ async function checkUnit15(name, page, shot) {
   await goToNumber(page, 2)
   await thumbMenu(page, "p2")
   await shot(page, "13-page-menu")
+  await page.click('.menu [data-item="add-page"]')
   await page.click('.menu [data-item="add-blank"]')
   await page.waitForFunction(() => document.querySelectorAll(".content .page").length === 5)
   let ids = await pageIds(page)
@@ -1334,7 +1345,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // (contact 0.5 x 0.5 px) draws and never scrolls. A finger still scrolls.
     // Cmd+Z removes the test stroke again, so the counts below stay.
     const scrollTop = () => page.evaluate(() => document.querySelector(".scroller").scrollTop)
-    await page.click('.swatch[data-color]:nth-child(2)')
+    await page.click('.pin[data-color="#1f4fbf"]')
     const after7bTap = await page.evaluate(() => {
       const scroller = document.querySelector(".scroller")
       const captured = [1, 2, 3, 4, 5, 6, 7, 8, 9].some((id) => scroller.hasPointerCapture(id))
@@ -1544,7 +1555,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // 16. Lock: the pen tools hide, a pen or mouse drag scrolls and draws
     // nothing, undo does nothing. Lock stays after a reload.
     await page.click('[data-action="lock"]')
-    const hidden16 = !(await isShown(page, '[data-tool="pen"]')) && !(await isShown(page, '[data-action="undo"]')) && !(await isShown(page, ".size-slider")) && !(await isShown(page, ".swatch"))
+    const hidden16 = !(await isShown(page, '[data-tool="pen"]')) && !(await isShown(page, '[data-action="undo"]')) && !(await isShown(page, ".size-slider")) && !(await isShown(page, ".color-button")) && !(await isShown(page, ".pin"))
     const count16 = await strokeCount(page)
     const top16 = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
     await drag(page, { pointerType: "pen", pointerId: 56, from: [0.5, 0.6], to: [0.5, 0.45] })
@@ -1603,7 +1614,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     await page.fill('[data-action="settings-search"]', "zzzz")
     const empty18 = (await page.textContent(".settings-empty").catch(() => "")) ?? ""
     await page.fill('[data-action="settings-search"]', "")
-    expect(tabs18 === "display,sync,storage,about" && found18 === "display" && empty18.startsWith("No match"), `${name}: 18a the Settings search filters the sections`, `tabs ${tabs18}, "scale" shows ${found18}, "zzzz" shows "${empty18}"`)
+    expect(tabs18 === "display,toolbar,sync,storage,about" && found18 === "display" && empty18.startsWith("No match"), `${name}: 18a the Settings search filters the sections`, `tabs ${tabs18}, "scale" shows ${found18}, "zzzz" shows "${empty18}"`)
     // The value of a line of Settings, after "..." (it loads) goes away.
     const lineValue = async (line) => {
       const selector = `[data-line="${line}"] .settings-value`
@@ -1729,6 +1740,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // ---- Unit 2.1 ---------------------------------------------------------------
 
     await checkUnit21(name, page, shot, context)
+    await checkPolish2(name, page, shot, kit)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
@@ -1738,6 +1750,9 @@ async function checkBrowser(name, launcher, launchOptions) {
     await browser.close()
   }
 }
+
+// The helpers that the steps of unit 1.6 use (check-editor-polish2.mjs).
+const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb }
 
 // ---- Main ------------------------------------------------------------------------
 

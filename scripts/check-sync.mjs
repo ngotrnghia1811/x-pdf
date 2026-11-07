@@ -232,9 +232,14 @@ async function openPages(page) {
   await page.waitForSelector(".pages-tab .thumb-item")
 }
 
+// The fold of the page menu that holds each entry (unit 1.6: Add page, Rotate).
+const MENU_FOLD = { "add-blank": "add-page", "add-lined": "add-page", "add-grid": "add-page", "add-copy": "add-page", join: "add-page", "rotate-left": "rotate", "rotate-right": "rotate" }
+
 async function thumbMenu(page, id, item) {
   await openPages(page)
   await page.click(`.pages-tab .thumb-item[data-page-id="${id}"] [data-action="page-menu"]`)
+  const fold = MENU_FOLD[item]
+  if (fold) await page.click(`.menu [data-item="${fold}"]`)
   await page.click(`.menu [data-item="${item}"]`)
 }
 
@@ -672,6 +677,51 @@ async function checkBrowser(name, launcher, launchOptions) {
     const bookKind = await pageData(a, bookIds[1], "kind")
     expect(bookTitle === "Add a grid page at the end" && bookSeen === 1 && bookKind === "grid", `${name}: 17 a notebook of A shows on B with its page kind, B draws on it, A shows the stroke, and a "+" page on B is a grid page on A`, `title on B "${bookTitle}", strokes on A ${bookSeen}, new page on A ${bookKind}`)
     await shot(a, "17-notebook")
+    await a.click('[data-action="back"]')
+    await b.click('[data-action="back"]')
+    await a.waitForSelector(".list-bar", { state: "visible" })
+
+    // 18. Unit 1.6: A pins a color and B shows the pin. B removes it and A loses it.
+    // A copies a page with its ink, B shows the copy with the ink, and an Undo of A
+    // takes the copy away on B.
+    for (const page of [a, b]) {
+      await page.click(`${rowBook} .row-main`)
+      await waitRendered(page)
+      await page.click('[data-tool="pen"]')
+    }
+    const pinsOf = (page) => page.$$eval(".pin", (nodes) => nodes.map((n) => n.dataset.color))
+    const pinsStart = await pinsOf(b)
+    await a.click(".color-button")
+    await a.waitForSelector(".color-picker", { state: "visible" })
+    const pinColor = await a.$$eval(".color-cell", (nodes, pins) => nodes.map((n) => n.dataset.color).find((c) => !pins.includes(c)), pinsStart)
+    await a.click(`.color-cell[data-color="${pinColor}"]`)
+    await a.click(".color-pin")
+    await a.keyboard.press("Escape")
+    const pinSeen = await b.waitForSelector(`.pin[data-color="${pinColor}"]`, { timeout: 10_000 }).then(() => true).catch(() => false)
+    const pinsB = await pinsOf(b)
+    expect(pinsStart.length === 6 && pinSeen && pinsB.length === 7 && pinsB.at(-1) === pinColor, `${name}: 18a a color that A pins shows as a pin on B`, `pins on B ${pinsStart.length} -> ${pinsB.length}, new pin ${pinColor}`)
+    await b.click(`.pin[data-color="${pinColor}"]`, { button: "right" })
+    const pinGone = await a.waitForFunction((c) => !document.querySelector(`.pin[data-color="${c}"]`), pinColor, { timeout: 10_000 }).then(() => true).catch(() => false)
+    expect(pinGone && (await pinsOf(a)).join() === pinsStart.join(), `${name}: 18b a pin that B removes goes from A too`, `pins on A ${(await pinsOf(a)).length}`)
+    await openPages(a)
+    await openPages(b)
+    await stroke(a, 0.3, 81)
+    const base18 = await waitStrokes(b, 2)
+    await thumbMenu(a, "p1", "add-copy")
+    await a.waitForFunction(() => document.querySelectorAll(".content .page").length === 3)
+    await b.waitForFunction(() => document.querySelectorAll(".content .page").length === 3, null, { timeout: 10_000 }).catch(() => undefined)
+    const idsA18 = await pageIds(a)
+    const idsB18 = await pageIds(b)
+    const copyId = idsA18[1]
+    const copySeen = await b.waitForFunction((id) => document.querySelector(`.page[data-page-id="${id}"]`)?.dataset.strokes === "2", copyId, { timeout: 10_000 }).then(() => true).catch(() => false)
+    await goToNumber(b, 2)
+    await b.waitForSelector(`.page[data-page-id="${copyId}"][data-rendered="1"]`, { timeout: 10_000 })
+    const inkCopy = [await inkAlphaAt(b, copyId, [0.5, 0.3]), await inkAlphaAt(b, copyId, [0.5, 0.5])]
+    expect(base18 === 2 && idsA18.join() === idsB18.join() && idsA18[0] === "p1" && copySeen && inkCopy[0] > 200 && inkCopy[1] > 200, `${name}: 18c a page that A copies shows on B right after the page, with its 2 strokes`, `A ${idsA18.join()}, B ${idsB18.join()}, strokes on the copy seen ${copySeen}, ink alpha ${inkCopy}`)
+    await a.click('[data-action="undo"]')
+    const copyGone = await b.waitForFunction(() => document.querySelectorAll(".content .page").length === 2, null, { timeout: 10_000 }).then(() => true).catch(() => false)
+    const strokesAfter = await b.evaluate(() => Number(document.querySelector('.page[data-page-id="p1"]')?.dataset.strokes ?? -1))
+    expect(copyGone && strokesAfter === 2, `${name}: 18d an Undo on A takes the copy away on B and keeps the ink of page 1`, `pages on B ${await b.evaluate(() => document.querySelectorAll(".content .page").length)}, strokes on page 1 ${strokesAfter}`)
     await a.click('[data-action="back"]')
     await b.click('[data-action="back"]')
 
