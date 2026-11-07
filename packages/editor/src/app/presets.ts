@@ -1,7 +1,6 @@
 import type { InkTool } from "../ink/stroke-model"
 
-// The color and width presets (Q-A 5.3 line 4). Widths are in page units
-// (1 unit is 1/72 inch on a printed page).
+// The color presets (Q-A 5.3 line 4). The sizes are in app/sizes.ts.
 
 export interface Swatch {
   name: string
@@ -22,13 +21,6 @@ export const HIGHLIGHTER_COLORS: Swatch[] = [
   { name: "Green", color: "#5fd35a" },
   { name: "Pink", color: "#ff6fae" },
 ]
-
-export const WIDTH_NAMES = ["Fine", "Medium", "Bold"] as const
-
-export const WIDTHS: Record<InkTool, [number, number, number]> = {
-  pen: [1, 2, 3.5],
-  highlighter: [8, 12, 18],
-}
 
 export const HIGHLIGHTER_ALPHA = 0.35
 

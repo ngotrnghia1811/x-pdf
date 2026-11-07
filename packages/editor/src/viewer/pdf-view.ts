@@ -1,4 +1,5 @@
-import { saveToolPrefs, loadViewPrefs, saveViewPrefs, type ToolPrefs } from "../app/prefs"
+import { icon } from "../app/icons"
+import { saveToolPrefs, loadViewPrefs, saveViewPrefs, type ToolPrefs, type ViewState } from "../app/prefs"
 import type { EraserSweep } from "../ink/eraser"
 import type { InkDoc } from "../ink/ink-doc"
 import { LiveStroke } from "../ink/live-stroke"
@@ -22,9 +23,6 @@ import { ViewInput, type ViewInputHost } from "./view-input"
 // Only the visible pages and one page before and after have canvases. The
 // others get a size of 0, which frees their memory.
 
-// The eraser radius, in CSS pixels. It stays the same size on the screen at
-// every zoom.
-const ERASER_RADIUS_PX = 8
 // A stroke starts only on a page or this close to it, in CSS pixels.
 const PAGE_EDGE_PX = 24
 
@@ -43,10 +41,16 @@ export interface PdfViewOptions {
   ink: InkDoc
   device: string
   tools: ToolPrefs
+  // Lock and the hidden toolbar, the same for every PDF on this device.
+  viewState: ViewState
   // The sync status, shown in the toolbar.
   statusElement?: HTMLElement
   onBack(): void
   onError(message: string): void
+  onViewState(state: ViewState): void
+  // A local ink change: a stroke, an erase, an undo or a redo. The library
+  // keeps the time of the last change (library/change-stamp.ts).
+  onInkChange(): void
 }
 
 export class PdfView implements ViewInputHost {
@@ -68,18 +72,28 @@ export class PdfView implements ViewInputHost {
   private eraserLast: { page: number; x: number; y: number } | null = null
   private renderErrorShown = false
   private remoteLive: { strokes(): RemoteLiveStroke[] } | null = null
+  private viewState: ViewState
+  private readonly showBarButton: HTMLButtonElement
 
   constructor(private readonly options: PdfViewOptions) {
     const view = document.createElement("section")
     view.className = "pdf-view"
     view.dataset["fileId"] = options.fileId
-    this.toolbar = new Toolbar(options.tools, {
-      back: () => options.onBack(),
-      change: (prefs) => saveToolPrefs(prefs),
-      undo: () => this.undo(),
-      redo: () => this.redo(),
-      fitWidth: () => this.fitWidth(),
-    })
+    this.viewState = { ...options.viewState }
+    this.toolbar = new Toolbar(
+      options.tools,
+      this.viewState.locked,
+      {
+        back: () => options.onBack(),
+        change: (prefs) => saveToolPrefs(prefs),
+        undo: () => this.undo(),
+        redo: () => this.redo(),
+        fitWidth: () => this.fitWidth(),
+        lock: (locked) => this.setViewState({ ...this.viewState, locked }),
+        hide: () => this.setViewState({ ...this.viewState, toolbarHidden: true }),
+      },
+      options.statusElement,
+    )
     const stage = document.createElement("div")
     stage.className = "stage"
     this.scroller = document.createElement("div")
@@ -89,10 +103,23 @@ export class PdfView implements ViewInputHost {
     this.scroller.append(this.content)
     this.liveCanvas = document.createElement("canvas")
     this.liveCanvas.className = "live-ink"
-    stage.append(this.scroller, this.liveCanvas)
-    if (options.statusElement) this.toolbar.element.append(options.statusElement)
+    // WHY outside the scroller: a tap on this button never reaches the input
+    // of the page, so it never draws.
+    this.showBarButton = document.createElement("button")
+    this.showBarButton.type = "button"
+    this.showBarButton.className = "show-bar"
+    this.showBarButton.title = "Show the toolbar"
+    this.showBarButton.setAttribute("aria-label", "Show the toolbar")
+    this.showBarButton.dataset["action"] = "show-toolbar"
+    this.showBarButton.append(icon("down"))
+    this.showBarButton.addEventListener("click", () => {
+      this.showBarButton.blur()
+      this.setViewState({ ...this.viewState, toolbarHidden: false })
+    })
+    stage.append(this.scroller, this.liveCanvas, this.showBarButton)
     view.append(this.toolbar.element, stage)
     this.element = view
+    this.paintViewState()
 
     options.pdf.sizes.forEach((_size, index) => {
       const el = document.createElement("div")
@@ -159,6 +186,26 @@ export class PdfView implements ViewInputHost {
     for (const page of this.pages) this.freePage(page)
   }
 
+  // ---- Lock and the hidden toolbar ------------------------------------------
+
+  locked(): boolean {
+    return this.viewState.locked
+  }
+
+  private setViewState(state: ViewState): void {
+    this.viewState = state
+    if (state.locked) this.drawCancel()
+    this.paintViewState()
+    this.options.onViewState(state)
+  }
+
+  private paintViewState(): void {
+    this.element.dataset["locked"] = String(this.viewState.locked)
+    this.element.classList.toggle("bar-hidden", this.viewState.toolbarHidden)
+    this.toolbar.element.hidden = this.viewState.toolbarHidden
+    this.showBarButton.hidden = !this.viewState.toolbarHidden
+  }
+
   // ---- Layout and zoom ----------------------------------------------------
 
   private viewWidth(): number {
@@ -178,6 +225,7 @@ export class PdfView implements ViewInputHost {
       style.height = `${rect.height}px`
     })
     this.element.dataset["zoom"] = this.zoomValue.toFixed(3)
+    this.toolbar.setScale(this.layout.scale)
   }
 
   zoom(): number {
@@ -363,7 +411,7 @@ export class PdfView implements ViewInputHost {
   }
 
   drawStart(event: PointerEvent): boolean {
-    if (this.layout.pages.length === 0) return false
+    if (this.layout.pages.length === 0 || this.viewState.locked) return false
     const point = this.pagePoint(event.clientX, event.clientY)
     if (!point.inside) return false
     const prefs = this.toolbar.current
@@ -426,6 +474,7 @@ export class PdfView implements ViewInputHost {
     const { info: start, points } = result
     this.options.ink.addStroke(start.page, makeStroke({ id: start.id, tool: start.tool, color: start.color, width: start.width, points, device: this.options.device, time: Date.now() }))
     this.options.ink.endStep()
+    this.options.onInkChange()
   }
 
   drawCancel(): void {
@@ -436,9 +485,10 @@ export class PdfView implements ViewInputHost {
   }
 
   private erase(index: number, ax: number, ay: number, bx: number, by: number): void {
-    const sweep: EraserSweep = { ax, ay, bx, by, radius: ERASER_RADIUS_PX / this.layout.scale }
-    if (this.toolbar.current.eraserMode === "whole") this.options.ink.eraseWhole(index + 1, sweep)
-    else this.options.ink.erasePart(index + 1, sweep)
+    // WHY screen pixels: the eraser stays the same size on the screen at every zoom.
+    const sweep: EraserSweep = { ax, ay, bx, by, radius: this.toolbar.current.eraserSize / this.layout.scale }
+    const count = this.toolbar.current.eraserMode === "whole" ? this.options.ink.eraseWhole(index + 1, sweep) : this.options.ink.erasePart(index + 1, sweep)
+    if (count > 0) this.options.onInkChange()
   }
 
   // ---- Live strokes ---------------------------------------------------------
@@ -496,15 +546,17 @@ export class PdfView implements ViewInputHost {
 
   // ---- Undo -------------------------------------------------------------------
 
+  // Lock stops undo and redo too: the buttons hide, and the two-finger taps
+  // and Cmd+Z do nothing (Q-A 7.4 line 2).
   undo(): void {
-    if (this.live.active || this.eraserLast) return
-    this.options.ink.undoManager.undo()
+    if (this.live.active || this.eraserLast || this.viewState.locked) return
+    if (this.options.ink.undoManager.undo()) this.options.onInkChange()
     this.options.ink.endStep()
   }
 
   redo(): void {
-    if (this.live.active || this.eraserLast) return
-    this.options.ink.undoManager.redo()
+    if (this.live.active || this.eraserLast || this.viewState.locked) return
+    if (this.options.ink.undoManager.redo()) this.options.onInkChange()
     this.options.ink.endStep()
   }
 }

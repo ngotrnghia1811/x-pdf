@@ -12,6 +12,8 @@ import { TAP_MAX_MOVE_PX, TwoFingerTaps } from "../input/two-finger-taps"
 // - A plain wheel scrolls (the browser does it). Ctrl+wheel (a trackpad pinch
 //   in Chromium) and the gesture events of Safari on the Mac zoom.
 // - Cmd+Z is undo, Cmd+Shift+Z is redo.
+// - Lock (Q-A 7.4 line 2): the stylus and a mouse drag scroll like a finger.
+//   Nothing draws. Pinch zoom still works.
 //
 // WHY touch-action none and our own finger scroll: with native scroll, iOS
 // Safari takes a finger that moves and sends pointercancel. The pinch, the
@@ -31,6 +33,8 @@ export interface ViewInputHost {
   zoomEnd(): void
   undo(): void
   redo(): void
+  // True while Lock is on.
+  locked(): boolean
 }
 
 interface TouchPoint {
@@ -104,13 +108,14 @@ export class ViewInput {
   // ---- Pen and mouse ----------------------------------------------------
 
   private onDown(e: PointerEvent): void {
-    const kind = this.touchLog.classify(contactOf(e))
+    let kind = this.touchLog.classify(contactOf(e))
+    if (kind === "mouse" && e.button !== 0) return
+    if (this.host.locked()) kind = "finger"
     if (kind === "finger") {
       this.kinds.set(e.pointerId, kind)
       this.fingerDowns.set(e.pointerId, e)
       return this.touchDown(e)
     }
-    if (kind === "mouse" && e.button !== 0) return
     this.kinds.set(e.pointerId, kind)
     this.penDown(e)
   }
@@ -134,7 +139,7 @@ export class ViewInput {
       const stylus = (touch as Touch & { touchType?: string }).touchType === "stylus"
       const contact = { stylus, x: touch.clientX, y: touch.clientY, time: e.timeStamp }
       this.touchLog.add(contact)
-      if (!stylus) continue
+      if (!stylus || this.host.locked()) continue
       for (const [id, down] of this.fingerDowns) {
         if (sameContact(contactOf(down), contact)) this.fingerToStylus(id, down)
       }

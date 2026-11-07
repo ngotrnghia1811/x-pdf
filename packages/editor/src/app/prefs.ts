@@ -1,4 +1,6 @@
-import { HIGHLIGHTER_COLORS, PEN_COLORS, WIDTHS } from "./presets"
+import { HIGHLIGHTER_COLORS, PEN_COLORS } from "./presets"
+import { clampSize } from "./sizes"
+import { clampUiScale } from "./ui-scale"
 import { randomId, type InkTool } from "../ink/stroke-model"
 
 // The small values that stay on this device only, in localStorage.
@@ -16,6 +18,7 @@ export interface ToolPrefs {
   eraserMode: EraserMode
   pen: ToolPick
   highlighter: ToolPick
+  eraserSize: number // radius in CSS pixels
 }
 
 export interface ViewPrefs {
@@ -27,6 +30,8 @@ export interface ViewPrefs {
 const DEVICE_KEY = "x-pdf.device"
 const TOOLS_KEY = "x-pdf.tools"
 const OPEN_GROUPS_KEY = "x-pdf.open-groups"
+const VIEW_STATE_KEY = "x-pdf.view-state"
+const UI_SCALE_KEY = "x-pdf.ui-scale"
 const viewKey = (fileId: string): string => `x-pdf.view.${fileId}`
 
 function readJson(key: string): unknown {
@@ -56,24 +61,56 @@ export function deviceId(): string {
   return id
 }
 
-function pick(value: unknown, colors: { color: string }[], widths: number[], fallback: ToolPick): ToolPick {
+function pick(tool: InkTool, value: unknown, colors: { color: string }[]): ToolPick {
   const v = value as Partial<ToolPick> | null
-  if (!v || !colors.some((c) => c.color === v.color) || !widths.includes(v.width as number)) return fallback
-  return { color: v.color as string, width: v.width as number }
+  const color = colors.some((c) => c.color === v?.color) ? (v?.color as string) : (colors[0] as { color: string }).color
+  return { color, width: clampSize(tool, v?.width) }
+}
+
+// The tool state of the toolbar. Pure: it takes the saved value, so the unit
+// tests run it without localStorage.
+export function parseToolPrefs(saved: unknown): ToolPrefs {
+  const s = saved as Partial<ToolPrefs> | null
+  return {
+    tool: s?.tool === "highlighter" || s?.tool === "eraser" ? s.tool : "pen",
+    eraserMode: s?.eraserMode === "part" ? "part" : "whole",
+    pen: pick("pen", s?.pen, PEN_COLORS),
+    highlighter: pick("highlighter", s?.highlighter, HIGHLIGHTER_COLORS),
+    eraserSize: clampSize("eraser", s?.eraserSize),
+  }
 }
 
 export function loadToolPrefs(): ToolPrefs {
-  const saved = readJson(TOOLS_KEY) as Partial<ToolPrefs> | null
-  return {
-    tool: saved?.tool === "highlighter" || saved?.tool === "eraser" ? saved.tool : "pen",
-    eraserMode: saved?.eraserMode === "part" ? "part" : "whole",
-    pen: pick(saved?.pen, PEN_COLORS, WIDTHS.pen, { color: (PEN_COLORS[0] as { color: string }).color, width: WIDTHS.pen[1] }),
-    highlighter: pick(saved?.highlighter, HIGHLIGHTER_COLORS, WIDTHS.highlighter, { color: (HIGHLIGHTER_COLORS[0] as { color: string }).color, width: WIDTHS.highlighter[1] }),
-  }
+  return parseToolPrefs(readJson(TOOLS_KEY))
 }
 
 export function saveToolPrefs(prefs: ToolPrefs): void {
   writeJson(TOOLS_KEY, prefs)
+}
+
+// Lock and the hidden toolbar (Q-A 7.4 lines 2 and 3). One state for every
+// PDF on this device. Not synced.
+export interface ViewState {
+  locked: boolean
+  toolbarHidden: boolean
+}
+
+export function loadViewState(): ViewState {
+  const v = readJson(VIEW_STATE_KEY) as Partial<ViewState> | null
+  return { locked: v?.locked === true, toolbarHidden: v?.toolbarHidden === true }
+}
+
+export function saveViewState(state: ViewState): void {
+  writeJson(VIEW_STATE_KEY, state)
+}
+
+// The UI scale of Settings, Display (Q-A 7.4 line 4).
+export function loadUiScale(): number {
+  return clampUiScale(readJson(UI_SCALE_KEY))
+}
+
+export function saveUiScale(scale: number): void {
+  writeJson(UI_SCALE_KEY, clampUiScale(scale))
 }
 
 export function loadViewPrefs(fileId: string): ViewPrefs | null {
