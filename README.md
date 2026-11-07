@@ -65,20 +65,44 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The eraser has two modes: whole stroke and part of a stroke.
   - Undo and redo act only on the strokes of this device. Use the buttons, Cmd+Z and Cmd+Shift+Z, a two-finger double tap (undo) or a two-finger triple tap (redo).
   - Undo after a double tap comes about 0.45 s later, because the page waits for a third tap.
-  - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools, the colors, the slider, Undo and Redo hide.
+  - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools, the color button, the pins, the slider, Undo and Redo hide.
     - Lock holds for all PDFs on this device and stays after a restart. It does not sync. Strokes from other devices still show.
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
     - The pen still draws with the last tool while the toolbar is hidden.
-  - The toolbar has two rows at 768 px width and UI scale 100%. The first row holds the side panel button, Back, the tools, Undo, Redo, zoom, the page number, the bookmark and the search button. The second row holds the colors, the size slider, Lock and Settings.
+  - The toolbar shows icons, no words. The name of a button shows when the pointer rests on it. A screen reader reads the same name. The page number stays as text, "12 / 240".
+    - At UI scale 100% the toolbar has 1 row at 1180 px width and at the Mac window width of 1200 px. At 768 px width it has 2 rows. Each button has 44 px.
+    - From the left: side panel, Files, Pen, Highlighter, Eraser, Undo, Redo, Fit width, page number, bookmark, search, color, pinned colors, size slider, Lock, sync status, Settings, fold and hide.
+    - The sync status is a small dot. Its name is Synced, Syncing or Offline. The zoom in percent is in the name of the Fit button.
+    - The fold button shrinks the toolbar to a small bar. It has the current tool, its color, Undo and the unfold button. Each device keeps its own fold, also after a restart.
+    - Settings, Toolbar has a check box for each button. An unchecked button leaves the toolbar. Files and the cog always stay. Reset shows all buttons. Each device keeps its own choice.
+    - A shortcut works when its button is hidden. For example, Cmd+Z undoes when the Undo button is hidden.
+  - Color and pins:
+    - One color button shows the color of the current tool. A tap opens the picker: a grid of 24 colors, a color input that opens the color wheel of the system, and the Pin button.
+    - A pin is a color button on the toolbar. One tap picks the color. The picker stays open after a pick. Esc, a second tap on the color button or a tap outside closes it.
+    - Pin puts the current color on the toolbar. A long press of 0.5 s (finger, stylus or mouse) or a right-click on a pin removes it. No question follows, and the press does not pick the color.
+    - The pen and the highlighter each have their own pins and their own current color. The eraser has no color. The highlighter stays see-through in every color.
+    - The start pins are 6 pen colors and 3 highlighter colors. Each tool holds 12 pins at most. At the limit the picker says "12 pins at most. Remove one first."
+    - The pins sync to all devices through the library. If two devices change the pins at the same time, the last write stays. The current color of each tool is per device.
+    - Old strokes keep their colors. Export draws any color.
   - The side panel button is at the left end of the toolbar. It opens and closes the side panel.
     - Below 900 px width (the iPad mini 5) the panel lies over the page, and a pick of a page closes it. On a wider screen it sits beside the page and stays open.
     - Open or closed stays after a restart. It is per device and does not sync. Both panels start closed.
     - Pages: a picture of each page with its number. The page that you see has a frame. Tap a picture to go to the page.
       - Each device makes its own pictures, one at a time, visible ones first. A picture redraws about 1 s after its ink changes.
-      - The button "..." on a picture (a long press on an iPad, a right click on a Mac) opens the page menu: Add blank page after, Add lined page after, Add grid page after, Add pages from another PDF, Rotate left, Rotate right, Bookmark or Remove bookmark, and Delete page.
+      - The button "..." on a picture (a long press on an iPad, a right click on a Mac) opens the page menu. It has 4 lines: "Add page ›", "Rotate ›", Bookmark or Remove bookmark, and Delete page.
+        - "Add page ›" opens a fold with a back line. The switch "After | Before" is at the top. After is the default each time the menu opens.
+        - The fold has Blank, Lined, Grid, "Copy of this page" and "From another PDF". Each line adds the page or pages after or before this page, as the switch says.
+        - "Copy of this page" makes a new page with a new page id, the same source and rotation, and a copy of the ink. A bookmark is not copied. One Undo removes the copy.
+        - "Rotate ›" opens a fold with Left and Right.
       - The button "+" at the end of the list adds a page at the end. The page is blank, or it has the kind of the notebook.
       - Drag a picture to move the page. On an iPad, press and hold, then drag. On a Mac, drag with the mouse. A normal swipe scrolls the list.
       - Delete page asks first. Undo brings the page back with its ink. The last page of a PDF cannot go.
+      - Select (button at the top of the Pages tab) marks many pages:
+        - A tap on a picture marks or unmarks it with a check mark. It does not go to the page. A drag does not move pages in this mode.
+        - The bar shows "N selected", Copy, Delete and Done. Copy and Delete are off when no page is marked.
+        - Copy puts copies of the marked pages, in their order and with their ink, right after the last marked page. One Undo removes all copies. The marks clear after a copy.
+        - Delete asks once ("Delete 3 pages?"). One Undo brings all pages back. If all pages are marked, Delete says "A PDF keeps at least one page." and does nothing.
+        - Done, Lock, a closed side panel and another file leave the select mode.
     - Contents: the table of contents that the PDF holds. Tap an entry to go to its page. A button folds the nested entries. An entry of a deleted page is grey and does nothing. A PDF with none shows "This PDF has no table of contents."
     - Bookmarks: the pages that you marked, with their pictures. Tap one to go to it.
   - The page number "12 / 240" in the toolbar shows the place of the page in the page list. Tap it, type a number and press Enter to go to that page.
@@ -89,7 +113,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A joined page says "Downloading" until this device has the bytes of the other PDF.
   - Rotate turns the page and its ink together. The ink keeps its place in the page.
   - Page tools change the page list only. The PDF file and the PDF file in the Mac folder keep their bytes. Export writes the added, moved, rotated and deleted pages into a new PDF.
-  - Lock hides the page tools that change the page list: the "+" button, the page menu items, the drag, and the join. Pages, Contents, Bookmarks, the bookmark button, the page number and Search still work.
+  - Lock hides the page tools that change the page list: the "+" button, the Select button, the page menu items except Bookmark, the drag, and the join. It also hides the color button and the pins. Pages, Contents, Bookmarks, the bookmark button, the page number and Search still work.
   - The search button in the toolbar opens the tool panel on the right side. Cmd+F opens it on a Mac and puts the cursor in the field. Esc closes it.
     - Below 900 px width the tool panel lies over the page. On a wider screen it sits beside the page. Only one panel lies over the page at a time.
     - Search is the first tool in the panel. Export is the second. A later tool gets its own titled section.
@@ -221,7 +245,13 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 
 - Click the cog button in the file list or in the PDF view. Close with Close or Esc. The iPads use the same window.
 - Type in the search box to find a section or a line. "No match" shows when nothing fits.
-- Display: the UI scale from 80% to 150%, in steps of 10%. It scales the toolbar, the list and the dialogs, not the PDF zoom.
+- Display: the theme and the UI scale.
+  - Theme: System (the default), Light, Dark, Sepia, Solarized light, Solarized dark or Nord. System follows the light or dark mode of the device and changes at once when the device changes.
+  - A theme colors the toolbar, the panels, the file list, Settings, the dialogs, the menus and the area around the pages. It never changes a PDF page, a blank, lined or grid page, the ink, the page pictures or Export.
+  - The colors of Sepia, Solarized light, Solarized dark and Nord come from the x-editor themes of the same name. x-editor has no plain dark theme, so Dark is its high-contrast dark theme with softer colors and a blue accent. Solarized light and Solarized dark have another accent, so that text reads at 4.5 to 1.
+  - The Mac app tells the main process the area color of the theme. The next start opens the window with that color, so no white flash shows.
+  - UI scale: from 80% to 150%, in steps of 10%. It scales the toolbar, the list and the dialogs, not the PDF zoom.
+- Toolbar: a check box for each toolbar button, and Reset. Files and the cog always show, with the note "Always shown, so you can reach Settings."
 - Folder (Macs only): the path, "Change...", "Show in Finder", the state of the link or its error, and the switch "Keep ink copies".
   - Keep ink copies is off by default and belongs to this Mac. Each Mac keeps its own copies in its own folder.
   - When it is on, the Mac rewrites `<name> (ink).pdf` about 5 seconds after the last change of the ink or the page list of a PDF. A change that comes from another device counts too.
@@ -233,7 +263,7 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
   - On the Mac that runs the hub, "Address for the iPads" shows the address to open on an iPad.
 - Storage: the "kept" state of the storage, and the used and free space.
 - About: the app version, the git commit of the build and the build id of the service worker.
-- Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`. The page keeps the UI scale in the local storage of the page.
+- Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`. The page keeps the theme, the UI scale, the choice of toolbar buttons and the fold of the toolbar in the local storage of the page. The Mac app keeps the window color in `window-color.json` in the same folder.
 
 ## The pen test
 
@@ -319,6 +349,12 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The search tests (`packages/editor/tests/search.test.ts`) cover case and accents, matches across text items, mark boxes, and the skip of deleted and template pages.
   - The hub tests cover the cleanup that keeps the bytes named in `sources`, also for a trashed PDF.
   - The export tests (`export-plan.test.ts`, `export-pdf.test.ts`) build PDFs from a page list and read them back with pdf.js: page order, deleted pages, rotation, joined pages, template pages, ink paths, the highlighter, the outline, "Not on this device yet", the SHA-256 of the original, and the position of ink on pages with a crop box, a rotation and a UserUnit.
+  - The unit 1.6 tests cover:
+    - `toolbar-buttons.test.ts`: the default (all buttons shown), Files and the cog that always show, the saved list, Reset, and the parts that show in Lock, with the eraser and when folded.
+    - `pins.test.ts`: the start pins, add, remove, the limit of 12, the pins in the library with two devices, an old library that gets the start pins once, and a list that a broken device wrote.
+    - `themes.test.ts`: the table of colors, System that follows `prefers-color-scheme` (`resolveTheme`), the `:root` block of `style.css` that equals Light, and the contrast of 20 pairs of text and ground in each theme (at least 4.5 to 1).
+    - `page-copy.test.ts`: copy pages (new ids, new stroke ids, after or before, source and rotation, no bookmark, one Undo, two devices, a stroke from another device during the copy), delete many pages (one Undo, never all pages), the marks of the select mode, and Export of a copied page.
+    - `packages/desktop/tests/window-color.test.ts`: the window color file.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -338,7 +374,15 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - 35: the app opens the exported file: the page count, the turned page, the ink in the page, the lines of the lined page, the text of the kept pages and no text of the deleted page.
     - 36: Export in the menu of a file row. 37: Lock does not block Export.
     - 38: New notebook (lined, grid): the dialog, A4 size, lines in the page, the "+" adds a page of the same kind, and Export of the notebook.
+  - Unit 1.6 steps 39 to 46 (`scripts/check-editor-polish2.mjs`):
+    - 39: the icon toolbar. Rows at 1180, 1200 and 768 px, an icon and a name for each button, and the sync dot with its word.
+    - 40: Fold (the 4 parts, a smaller bar, a reload, Unfold). 41: Settings, Toolbar (search, Files and the cog fixed, hide Redo and Bookmark, Cmd+Z and Cmd+Shift+Z, a reload, Reset).
+    - 42: the color picker. A grid color and a color input color draw with that color. Pin, tap, right-click, a long press with the mouse and with the stylus, the limit of 12, and the highlighter with its own pins and a see-through stroke.
+    - 43: the six themes and System (`page.emulateMedia`). The frame colors change. The PDF page, a lined page and the ink keep their pixels.
+    - 44: the select mode (mark, Copy, Undo, Delete with the question, Undo, all pages marked, Done, a closed panel). 45: the nested page menu (After, Before, Copy of this page, Rotate). 46: Lock.
+    - The steps changed three older steps: the page menu helper opens the fold first, step 7b taps a pin (`.pin[data-color="#1f4fbf"]`) and step 16 looks for `.color-button` and `.pin`. Step 18a lists the Settings section Toolbar.
   - The screenshots go to `check-logs/`. Git ignores the folder.
+    - Unit 1.6: `editor-<browser>-p2-*.png`: `p2-toolbar-768`, `p2-toolbar-1180`, `p2-toolbar-folded`, `p2-settings-toolbar`, `p2-color-picker`, `p2-color-picker-highlighter`, `p2-theme-<theme>-view` and `-list` for each theme, `p2-select-mode`, `p2-page-menu`, `p2-add-page-fold` and `p2-rotate-fold`.
     - Unit 2.1: `editor-<browser>-30-export-768.png`, `31-export-1180.png`, `32-notebook-dialog-768.png`, `33-notebook-dialog-1180.png`, and `editor-<browser>-export-page-1.png` (page 1 of the exported file, drawn by the viewer). The exported files are in `check-logs/editor-<browser>-export-*.pdf`.
     - Unit 1.5: `editor-<browser>-11-pages-tab-768.png` to `21-toolbar-768.png` (Pages, page menu, lined and grid page with ink, rotated page with ink, Contents, Bookmarks, search at 768 and 1180 px, toolbar).
   - The hub data goes to a temp folder. The check deletes it at the end.
@@ -348,6 +392,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - An offline merge: A adds a page while B moves a page. Both survive and both devices show the same order.
     - Joined pages: A joins the pages of a second PDF and empties the Trash of it. The joined pages still show on A and on B, and the hub keeps their bytes.
   - Unit 2.1 step 17: A makes a grid notebook. B shows it, draws on it, and A shows the stroke. The "+" on B adds a grid page that A shows with the same kind.
+  - Unit 1.6 step 18: A pins a color and B shows the pin. B removes it and A loses it. A copies a page with its ink, B shows the copy with the ink after the page, and an Undo on A takes the copy away on B.
   - The check cuts only the WebSocket of B for the offline step.
   - The screenshots go to `check-logs/sync-*.png`.
 - `pnpm check:desktop` builds the editor and the Mac app, and starts two apps with Playwright Electron. It prints `PASS` at the end when no step failed.
@@ -363,6 +408,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The check never takes the focus (unit 2.1, Q-A 12.1). It sets `X_PDF_BACKGROUND=1` for each app, also for the installed app.
     - In this mode the app uses the activation policy "accessory" (no Dock icon, never the front app), shows its window with `showInactive()`, never calls `focus()`, and does not throttle the page.
     - Only the checks set the variable. The normal app opens in front, as before.
+  - Step 24 (unit 1.6): the theme Nord colors the app, and the app saves the area color in `window-color.json` in its app data. Light saves the Light color again.
   - Step 20: a watcher reads the front app every 150 ms with `lsappinfo` (no permission prompt) from before the first app starts to the end. The step fails if an app of the check, or any app named "Electron", is the front app. It prints the front app names that it saw.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
@@ -383,6 +429,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
   - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
+  - `toolbar-buttons.ts`: the 18 toolbar buttons, the saved choice of hidden buttons, and the rule for the parts that show (Lock, eraser, fold). Pure code.
+  - `pins.ts`: the start pins, add, remove and the limit of 12. Pure code. `presets.ts`: the start colors and the grid of 24 colors.
+  - `themes.ts`: the table of colors of the six themes, `resolveTheme` and the contrast rule. Pure code. `theme-apply.ts`: puts the theme on the root element and follows the device mode.
 - `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
 - `packages/editor/src/input/two-finger-taps.ts`: the tap rules for undo and redo. Pure code.
 - `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
@@ -390,6 +439,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `page-id.ts`: the page ids and the ink array names. `order-key.ts`: the order keys between two pages.
   - `page-model.ts`: builds the ordered visible pages from the maps. `page-list.ts`: the maps and the page actions.
   - `rotation.ts`: the turn of a point and of a canvas. `outline-map.ts`: maps the Contents of the PDF to the page list.
+  - `page-selection.ts`: the marks of the select mode (unit 1.6). Pure code. `page-list.ts` also copies pages with their ink and deletes many pages in one step.
 - `packages/editor/src/search/`: the text search inside a PDF (unit 1.5). Pure code except for the reading of the pages.
   - `page-text.ts`: folds the text and finds matches across text items. `mark-rects.ts`: the boxes of the yellow marks.
   - `search-engine.ts`: reads the pages a few at a time, counts the matches and keeps the current match.
@@ -400,6 +450,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `page-actions.ts`, `page-drag.ts`, `join-picker.ts`: the page menu, the drag to move and the list of PDFs to join.
   - `tool-panel.ts`, `search-section.ts`, `search-controller.ts`: the tool panel on the right and the search in it.
   - `export-section.ts`: the Export section of the tool panel.
+  - `color-picker.ts`: the color grid, the color input and the Pin button. `pin-bar.ts`: the pinned colors on the toolbar, with the long press and the right-click that remove a pin.
 - `packages/editor/src/export/`: Export, the notebook and Keep ink copies (unit 2.1). Pure code except where it says.
   - `export-plan.ts`: the page list and the ink of each page become the list of pages to write. `page-box.ts`: the visible box, the turn and the UserUnit of a PDF page.
   - `ink-content.ts`: the ink and the template lines as PDF drawing operators. `ink-copy-name.ts`: the rule for the name ` (ink).pdf`.
@@ -427,13 +478,14 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/hub/src/room-name.ts`, `origin-policy.ts`, `data-dir.ts`, `cleanup.ts`: the room names, the allowed origins, the data folder and the cleanup rules. Pure code.
 - `packages/hub/src/make-cert.ts`, `tls.ts`, `setup-page.ts`: the certificate and the setup page. The pen test uses them too.
 - `scripts/check-editor.mjs`: the browser check of the editor.
+- `scripts/check-editor-polish2.mjs`: the browser steps 39 to 46 of unit 1.6. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-sync.mjs`: the browser check of sync between two devices.
 - `packages/editor/src/folder/`: the PDF folder link (P17).
   - `folder-plan.ts`: compares the library, the manifest and the folder scan, and gives the changes. Pure code.
   - `folder-manifest.ts`, `folder-types.ts`: what the link last saw, and the types. Pure code.
   - `folder-link.ts`: runs the plan in rounds, changes the library, and asks the Mac app for the disk changes.
 - `packages/editor/src/host/host-api.ts`: the API of the Mac app for the page. A browser has none.
-- `packages/editor/src/settings/`: the Settings window and its sections. `settings-filter.ts` is the search rule. Pure code.
+- `packages/editor/src/settings/`: the Settings window and its sections. `settings-filter.ts` is the search rule. Pure code. `toolbar-section.ts`: the section Toolbar.
 - `packages/editor/src/list/ask-dialog.ts`: the name and yes dialogs of the page, and the dialog of a new notebook.
 - `packages/hub/src/hub-server.ts`: starts the HTTPS and the plain HTTP server of the hub. `server.ts` and the Mac app use it.
 - `packages/desktop/src/main/`: the main process of the Mac app.
@@ -443,6 +495,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `desktop-settings.ts`: the settings file (the hub switch, the hub address, the folder path and Keep ink copies). The reader never throws.
   - `app-protocol.ts`, `create-window.ts`, `app-menu.ts`, `app-paths.ts`: the page address `x-pdf://app/`, the window, the menus and the folders.
   - `background-mode.ts`: the mode of the checks that never takes the focus (`X_PDF_BACKGROUND=1`).
+  - `window-color.ts`: the area color of the theme in `window-color.json`. The next start uses it as the window background.
 - `packages/desktop/src/preload/preload.ts`: the narrow API `window.xPdfHost`.
 - `scripts/check-desktop.mjs`: the check of the Mac app.
 - `scripts/install-macs.mjs`: builds and installs the Mac app on this Mac and the my-mini.
