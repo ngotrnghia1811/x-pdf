@@ -190,7 +190,8 @@ The Mac app (`packages/desktop`) is the editor in an Electron window. It runs on
 - Options:
   - `--host this` or `--host my-mini`: install on one Mac only.
   - `--dest <folder>`: install into `<folder>` and not into `/Applications`. Use it for a test install.
-  - `--restart`: quit the running app first, and start it again after the install. The start uses `open -g`, so the app opens in the background and never takes the focus.
+  - `--restart`: quit the running app first, and start it again after the install. The start uses `open -g <app> --args --no-focus`, so the app opens in the background and never takes the focus.
+    - `open -g` alone still made the app the front app for a moment. The flag `--no-focus` makes the first window show with `showInactive()`.
 - The script keeps one backup of the replaced app, `x-pdf.app.previous`, next to the new app.
 - The app has no code signing and no auto-update. The first start can need a right-click on the app and Open.
 - On the MacBook, the script copies the TLS files of `.tls/` into `~/Library/Application Support/x-pdf/tls`. The hub inside the app needs them for the iPads.
