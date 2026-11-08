@@ -3,6 +3,7 @@ import type { InkDoc } from "../ink/ink-doc"
 import { hitItem, itemBox } from "../ink/item-geometry"
 import { rotatePoint } from "../pages/rotation"
 import { nearestWord, pageWords, selectedWords, wordAt, type Word } from "../search/select-words"
+import { measureText } from "../search/text-measure"
 import { host } from "../host/host-api"
 import type { PageColumn, PagePoint } from "./page-column"
 import { menuPosition } from "./lasso-overlay"
@@ -50,7 +51,7 @@ export class TextSelect {
         if (!found) return []
         const items = await found.pdf.textItems(found.index)
         const matrix = found.pdf.viewTransform(found.index, 0)
-        return matrix ? pageWords(items, matrix) : []
+        return matrix ? pageWords(items, matrix, measureText) : []
       })().catch(() => { this.cache.delete(point.key); return [] })
       // Only retain text geometry for recent pages of this open PDF.
       if (this.cache.size >= 12) this.cache.delete(this.cache.keys().next().value as string)

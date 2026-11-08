@@ -2,6 +2,7 @@ import type { PageEntry } from "../pages/page-model"
 import { matchRects, type MarkRect } from "../search/mark-rects"
 import type { TextItemLite } from "../search/page-text"
 import { SearchEngine, textKey } from "../search/search-engine"
+import { measureText } from "../search/text-measure"
 import type { PageColumn } from "./page-column"
 import type { PdfPool } from "./pdf-pool"
 import { SearchSection } from "./search-section"
@@ -142,6 +143,6 @@ export class SearchController {
     const found = this.options.pool.find(entry.source)
     const transform = found?.pdf.viewTransform(found.index, entry.rotation) ?? null
     if (!items || !transform) return []
-    return matches.map((ranges) => matchRects(items, ranges, transform))
+    return matches.map((ranges) => matchRects(items, ranges, transform, measureText))
   }
 }

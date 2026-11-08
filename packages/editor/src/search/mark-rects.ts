@@ -6,8 +6,9 @@ import type { ItemRange, TextItemLite } from "./page-text"
 // with the rotation of the PDF and the rotation that the user set. The marks
 // then follow a rotated page with no extra code.
 //
-// The box of a part of an item is an estimate. It assumes that the
-// characters of the item have the same width.
+// The box of a part of an item is an estimate. With `measure`, the part takes
+// its share of the item width from a font measure. Without it, the characters
+// of the item have the same width.
 
 export interface MarkRect {
   x: number
@@ -26,7 +27,16 @@ function multiply(m1: Matrix, m2: Matrix): number[] {
 }
 
 // `viewTransform` is the transform of the pdf.js viewport at scale 1.
-export function matchRects(items: readonly TextItemLite[], ranges: readonly ItemRange[], viewTransform: Matrix): MarkRect[] {
+// The share of the item width before `index`, from 0 to 1.
+function share(str: string, index: number, measure?: (text: string) => number): number {
+  if (index <= 0) return 0
+  if (index >= str.length) return 1
+  const total = measure ? measure(str) : 0
+  if (!measure || !(total > 0)) return index / str.length
+  return Math.min(1, Math.max(0, measure(str.slice(0, index)) / total))
+}
+
+export function matchRects(items: readonly TextItemLite[], ranges: readonly ItemRange[], viewTransform: Matrix, measure?: (text: string) => number): MarkRect[] {
   const rects: MarkRect[] = []
   for (const range of ranges) {
     const item = items[range.item]
@@ -39,8 +49,8 @@ export function matchRects(items: readonly TextItemLite[], ranges: readonly Item
     const uy = tx[1] / along
     const vx = tx[2]
     const vy = tx[3]
-    const f0 = range.from / item.str.length
-    const f1 = range.to / item.str.length
+    const f0 = share(item.str, range.from, measure)
+    const f1 = share(item.str, range.to, measure)
     const scale = Math.hypot(viewTransform[0] ?? 1, viewTransform[1] ?? 0)
     const x0 = tx[4] + ux * item.width * scale * f0
     const y0 = tx[5] + uy * item.width * scale * f0
