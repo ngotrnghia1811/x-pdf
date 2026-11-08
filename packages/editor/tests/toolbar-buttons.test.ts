@@ -14,12 +14,13 @@ describe("toolbar button choice", () => {
     for (const button of TOOLBAR_BUTTONS) expect(parts.has(button.id)).toBe(true)
   })
 
-  it("lists the 22 buttons of the bar with a name and an icon each", () => {
-    expect(TOOLBAR_BUTTONS).toHaveLength(22)
-    expect(new Set(TOOLBAR_BUTTONS.map((b) => b.id)).size).toBe(22)
+  it("lists the 23 buttons of the bar with a name and an icon each", () => {
+    expect(TOOLBAR_BUTTONS).toHaveLength(23)
+    expect(new Set(TOOLBAR_BUTTONS.map((b) => b.id)).size).toBe(23)
     // The lasso sits after the eraser (unit 2.2). The three tools of unit 3.1
     // follow the lasso.
     const ids = TOOLBAR_BUTTONS.map((b) => b.id)
+    expect(ids.indexOf("picture")).toBe(ids.indexOf("comment") + 1)
     expect(ids.indexOf("lasso")).toBe(ids.indexOf("eraser") + 1)
     expect(ids.slice(ids.indexOf("lasso") + 1, ids.indexOf("lasso") + 4)).toEqual(["select-text", "text", "comment"])
     for (const button of TOOLBAR_BUTTONS) expect(button.name.length).toBeGreaterThan(0)

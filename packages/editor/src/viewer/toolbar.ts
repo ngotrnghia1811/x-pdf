@@ -25,6 +25,7 @@ import { SizeSlider } from "./size-slider"
 // draw. The size, Lock, the fold and the hidden bar are tool states, not settings.
 
 export interface ToolbarActions {
+  picture(): void
   back(): void
   change(prefs: ToolPrefs): void
   undo(): void
@@ -131,6 +132,10 @@ export class Toolbar {
       this.toolButtons.set(tool, el)
       put(tool, el)
     }
+    const picture = button("Picture", "bar-button", "picture")
+    picture.dataset["action"] = "picture"
+    picture.addEventListener("click", () => actions.picture())
+    put("picture", picture)
     this.modeButton = button("Eraser mode", "bar-button mode", null)
     this.modeButton.dataset["action"] = "eraser-mode"
     this.modeButton.addEventListener("click", () => this.update({ ...this.prefs, eraserMode: this.prefs.eraserMode === "whole" ? "part" : "whole" }))

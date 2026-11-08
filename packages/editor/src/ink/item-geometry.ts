@@ -4,6 +4,7 @@ import type { Box, Transform } from "./lasso-transform"
 import { NOTE_UNITS, TEXT_BOX_MIN_WIDTH, TEXT_SIZE, type PageItem } from "./page-items"
 import type { FlatPoints } from "./point-codec"
 import { textHeight, wrapText, type TextLine } from "./text-layout"
+import { isPicture } from "./picture-item"
 
 // Where the items are, and how the lasso moves them. All values are in page
 // units of the unrotated page. Pure code.
@@ -41,6 +42,7 @@ export function highlightRects(item: Pick<PageItem, "boxes">): Rect[] {
 
 // The box of an item. A comment counts as a square of NOTE_UNITS.
 export function itemBox(item: PageItem): Box {
+  if (isPicture(item)) return { minX: item.x, minY: item.y, maxX: item.x + item.w, maxY: item.y + item.h }
   if (item.kind === "note") return { minX: item.x, minY: item.y, maxX: item.x + NOTE_UNITS, maxY: item.y + NOTE_UNITS }
   if (item.kind === "text") return { minX: item.x, minY: item.y, maxX: item.x + item.w, maxY: item.y + textHeight(textLines(item).length, item.size) }
   const rects = highlightRects(item)
@@ -80,7 +82,7 @@ export function selectItems(items: readonly PageItem[], loop: FlatPoints): PageI
       return inside / rects.length > SELECT_SHARE
     }
     const box = itemBox(item)
-    if (item.kind === "note") return pointInLoop(loop, (box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2)
+    if (item.kind === "note" || isPicture(item)) return pointInLoop(loop, (box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2)
     const points = [
       [box.minX, box.minY],
       [box.maxX, box.minY],
@@ -117,6 +119,8 @@ export function transformedFields(item: PageItem, t: Transform): ItemFields {
   const x = move(item.x, t.anchorX, t, t.dx)
   const y = move(item.y, t.anchorY, t, t.dy)
   if (item.kind === "note") return { x, y }
+  // WHY no size write for a move: a concurrent crop keeps its new dimensions.
+  if (isPicture(item)) return t.scale === 1 ? { x, y } : { x, y, w: item.w * t.scale, h: item.h * t.scale }
   const size = clampTextSize(item.size * t.scale)
   const factor = size / item.size
   return { x, y, size, w: Math.max(TEXT_BOX_MIN_WIDTH, item.w * factor) }

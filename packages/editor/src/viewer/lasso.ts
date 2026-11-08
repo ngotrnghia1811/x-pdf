@@ -27,6 +27,10 @@ import { paintSaved } from "./ink-paint"
 import { paintNoteGlyphs, paintTextBoxes, paintTextHighlights } from "./item-paint"
 import { LassoOverlay, type Covered, type ScreenRect } from "./lasso-overlay"
 import type { PageColumn } from "./page-column"
+import { isPicture } from "../ink/picture-item"
+import type { PictureCache } from "./picture-cache"
+import { PictureCrop } from "./picture-crop"
+import { hitItem } from "../ink/item-geometry"
 
 // The lasso: draw a loop around ink, then move, resize, recolor, duplicate or
 // delete it, or take a Screenshot of the area (Q-A 14.4).
@@ -76,6 +80,7 @@ export interface LassoOptions {
   screenshot(request: LassoRequest): void
   // The width that a panel covers at the left and at the right of the stage.
   covered(): Covered
+  pictures: PictureCache
 }
 
 interface Selection {
@@ -109,6 +114,7 @@ type Gesture =
 
 // True when two reads of one item show the same thing.
 function sameItem(a: PageItem, b: PageItem): boolean {
+  if (isPicture(a) && isPicture(b)) return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.crop.every((v, i) => v === b.crop[i])
   return a.x === b.x && a.y === b.y && a.w === b.w && a.size === b.size && a.color === b.color && a.text === b.text && a.boxes.length === b.boxes.length && a.boxes.every((v, i) => v === b.boxes[i])
 }
 
@@ -120,14 +126,25 @@ export class Lasso {
   // the selection that the action just made.
   private writing = false
   private frame = 0
+  private readonly crop: PictureCrop
 
   constructor(private readonly options: LassoOptions) {
+    this.crop = new PictureCrop(options.column, options.pictures, (key, id, fields) => {
+      this.write(() => ({ strokes: [], ids: this.updateItems(key, new Map([[id, fields]])) }))
+      this.inkChanged(key)
+      if (this.selection) this.show(this.selection)
+    })
     this.overlay = new LassoOverlay(
       {
         color: (hex) => this.recolor(hex),
         duplicate: () => this.duplicate(),
         remove: () => this.remove(),
         screenshot: () => this.screenshot(),
+        crop: () => {
+          const selection = this.selection
+          const item = selection?.items[0]
+          if (selection && selection.strokes.length === 0 && selection.items.length === 1 && item && isPicture(item)) this.crop.open(this.overlay.element, selection.key, item)
+        },
       },
       () => this.options.covered(),
     )
@@ -222,6 +239,7 @@ export class Lasso {
   // ---- Selection ----------------------------------------------------------------
 
   clear(): void {
+    this.crop.cancel()
     if (this.gesture && this.gesture.kind !== "loop") this.release(this.selection)
     this.gesture = null
     this.selection = null
@@ -231,7 +249,11 @@ export class Lasso {
 
   private finishLoop(loop: Extract<Gesture, { kind: "loop" }>): void {
     const scale = this.options.column.layout.scale
-    if (loopLength(loop.points) * scale < MIN_LOOP_LENGTH) return
+    if (loopLength(loop.points) * scale < MIN_LOOP_LENGTH) {
+      const picture = this.options.ink.items.list(loop.key).filter(isPicture).reverse().find((item) => hitItem(item, loop.points[0] as number, loop.points[1] as number, 0))
+      if (picture) this.select({ key: loop.key, strokes: [], items: [picture], box: itemBox(picture) })
+      return
+    }
     const strokes = selectStrokes(this.options.ink.strokes(loop.key), loop.points)
     const items = selectItems(this.options.ink.items.list(loop.key), loop.points)
     if (strokes.length + items.length > 0) {
@@ -252,7 +274,7 @@ export class Lasso {
   }
 
   private show(selection: Selection): void {
-    this.overlay.show(this.rectOf(selection.key, selection.box) ?? { left: 0, top: 0, width: 0, height: 0 }, { inkSelected: holdsInk(selection), count: selection.strokes.length + selection.items.length, colors: this.colors(selection) })
+    this.overlay.show(this.rectOf(selection.key, selection.box) ?? { left: 0, top: 0, width: 0, height: 0 }, { inkSelected: holdsInk(selection), count: selection.strokes.length + selection.items.length, colors: this.colors(selection), picture: selection.strokes.length === 0 && selection.items.length === 1 && selection.items[0]?.kind === "pic", canColor: selection.strokes.length > 0 || selection.items.some((item) => item.kind === "text" || item.kind === "hl") })
     this.place()
   }
 
@@ -273,6 +295,7 @@ export class Lasso {
     // WHY a new read: another device can move an item or edit a text box.
     const items = selection.items.map((item) => this.options.ink.items.get(key, item.id)).filter((item): item is PageItem => item !== null)
     if (kept.length === selection.strokes.length && items.length === selection.items.length && items.every((item, index) => sameItem(item, selection.items[index] as PageItem))) return
+    this.crop.cancel()
     if (kept.length + items.length === 0) return this.clear()
     selection.strokes = kept
     selection.items = items
@@ -298,6 +321,7 @@ export class Lasso {
   }
 
   destroy(): void {
+    this.crop.cancel()
     cancelAnimationFrame(this.frame)
     this.release(this.selection)
   }
@@ -338,10 +362,16 @@ export class Lasso {
   }
 
   private place(): void {
+    this.crop.place()
     const selection = this.selection
     if (!selection) return
     const rect = this.rectOf(selection.key, this.shownBox(selection))
     if (rect) this.overlay.place(rect)
+    if (this.gesture && this.gesture.kind !== "loop") {
+      const index = this.options.column.indexOfKey(selection.key)
+      const t = this.gesture.transform
+      this.options.column.surfaceAt(index)?.setPicturePreview(selection.items.filter(isPicture).map((item) => transformedItem(item, t)).filter(isPicture))
+    }
   }
 
   // The corner or the inside of the box that the press touches.
@@ -375,6 +405,7 @@ export class Lasso {
   private release(selection: Selection | null): void {
     if (!selection) return
     const index = this.options.column.indexOfKey(selection.key)
+    this.options.column.surfaceAt(index)?.setPicturePreview([])
     this.options.column.surfaceAt(index)?.setHidden(null)
   }
 
@@ -412,7 +443,7 @@ export class Lasso {
     // WHY two layers: a highlight multiplies onto the PDF, a pen stroke does not.
     for (const layer of ["highlight", "pen"] as const) {
       const strokes = selection.strokes.filter((stroke) => (stroke.tool === "highlighter") === (layer === "highlight"))
-      const items = selection.items.filter((item) => (item.kind === "hl") === (layer === "highlight"))
+       const items = selection.items.filter((item) => item.kind !== "pic" && (item.kind === "hl") === (layer === "highlight"))
       if (strokes.length + items.length === 0) continue
       onPage(
         selection.key,
@@ -476,7 +507,7 @@ export class Lasso {
     for (const stroke of selection.strokes) if (stroke.color !== hex) changes.set(stroke.id, strokeCopy(stroke, { color: hex }))
     // A comment has no color.
     const colored = new Map<string, ItemFields | null>()
-    for (const item of selection.items) if (item.kind !== "note" && item.color !== hex) colored.set(item.id, { color: hex })
+    for (const item of selection.items) if ((item.kind === "text" || item.kind === "hl") && item.color !== hex) colored.set(item.id, { color: hex })
     if (changes.size + colored.size === 0) return
     const next = this.write(() => ({
       strokes: changes.size > 0 ? this.options.ink.replaceStrokes(selection.key, changes) : selection.strokes,

@@ -1,6 +1,7 @@
 import * as Y from "yjs"
 import { cleanColor } from "../app/pins"
 import type { StrokeItem } from "./stroke-model"
+import { validCrop, type PictureItem } from "./picture-item"
 
 // The items of a page that are not strokes (unit 3.1): text boxes, text
 // highlights and comments. Pure code (the Yjs types only).
@@ -10,7 +11,7 @@ import type { StrokeItem } from "./stroke-model"
 // and a text that two devices can edit. Each item is a Y.Map under a random id
 // in one top-level Y.Map of the page (ink/item-store.ts).
 
-export type ItemKind = "text" | "hl" | "note"
+export type ItemKind = "text" | "hl" | "note" | "pic"
 
 export interface PageItem {
   id: string
@@ -47,7 +48,7 @@ export const TEXT_BOX_MIN_WIDTH = 24
 // screen the icon keeps one size in CSS pixels at every zoom.
 export const NOTE_UNITS = 20
 
-const KINDS: readonly string[] = ["text", "hl", "note"]
+const KINDS: readonly string[] = ["text", "hl", "note", "pic"]
 
 function number(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback
@@ -58,6 +59,17 @@ function number(value: unknown, fallback: number): number {
 export function readItem(id: string, map: Y.Map<unknown>): PageItem | null {
   const kind = map.get("k")
   if (typeof kind !== "string" || !KINDS.includes(kind)) return null
+  if (kind === "pic") {
+    const sha256 = map.get("sha256")
+    const crop = map.get("crop")
+    const device = map.get("device")
+    const values = ["x", "y", "w", "h", "naturalWidth", "naturalHeight", "t"].map((key) => map.get(key))
+    if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256) || !validCrop(crop) || typeof device !== "string" || !values.every((v) => typeof v === "number" && Number.isFinite(v))) return null
+    const [x, y, w, h, naturalWidth, naturalHeight, t] = values as number[]
+    if (!(w! > 0 && h! > 0 && naturalWidth! > 0 && naturalHeight! > 0)) return null
+    const item: PictureItem = { id, kind, sha256, crop: [...crop], device, x: x!, y: y!, w: w!, h: h!, naturalWidth: naturalWidth!, naturalHeight: naturalHeight!, t: t!, size: 0, color: "#000000", text: "", boxes: [] }
+    return item
+  }
   const boxes = map.get("b")
   const text = map.get("tx")
   const picked = map.get("h")

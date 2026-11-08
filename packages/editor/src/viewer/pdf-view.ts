@@ -32,6 +32,7 @@ import { takeScreenshot } from "./take-screenshot"
 import { ToolPanel } from "./tool-panel"
 import { Toolbar } from "./toolbar"
 import { ViewInput, type ViewInputHost } from "./view-input"
+import { PictureInsert } from "./picture-insert"
 
 // Below this width the panels lie over the page (Q-A 10.3 line 1).
 const NARROW_QUERY = "(max-width: 899px)"
@@ -71,6 +72,7 @@ export interface PdfViewOptions {
   candidates(): JoinCandidate[]
   // Writes the SHA-256 of a joined PDF into the file entry (library.addSources).
   keepSource(sha256: string): void
+  savePicture(bytes: Uint8Array): Promise<string>
   // The kind of page that the "+" at the end of the Pages tab adds.
   endPageKind: TemplateKind
   // The Export section of the tool panel.
@@ -91,6 +93,7 @@ export class PdfView implements ViewInputHost {
   private readonly lasso: Lasso
   // The text box, select text and comment tools (unit 3.1).
   private readonly tools: ItemTools
+  private readonly pictures: PictureInsert
   private pictureBusy = false
   private readonly liveCanvas: HTMLCanvasElement
   // The live highlights. WHY a second canvas: the page multiplies it onto the
@@ -155,6 +158,7 @@ export class PdfView implements ViewInputHost {
         settings: options.settingsButton,
       },
       {
+        picture: () => this.pictures.pick(),
         back: () => options.onBack(),
         change: (prefs) => {
           saveToolPrefs(prefs)
@@ -217,6 +221,7 @@ export class PdfView implements ViewInputHost {
       },
     })
     this.lasso = new Lasso({
+      pictures: options.pool.pictures,
       ink: options.ink,
       column: this.column,
       pins: options.pins,
@@ -225,6 +230,7 @@ export class PdfView implements ViewInputHost {
       screenshot: (request) => void this.screenshot(request),
       covered: () => this.coveredByPanels(),
     })
+    this.pictures = new PictureInsert({ column: this.column, ink: options.ink, device: options.device, locked: () => this.viewState.locked, save: (bytes) => options.savePicture(bytes), changed: () => options.onInkChange(), message: (text) => options.onError(text) })
     this.search = new SearchController({
       pool: options.pool,
       column: this.column,
@@ -272,7 +278,7 @@ export class PdfView implements ViewInputHost {
     const body = document.createElement("div")
     body.className = "view-body"
     body.append(this.sidePanel.element, stage, this.toolPanel.element)
-    view.append(this.toolbar.element, body)
+    view.append(this.toolbar.element, body, this.pictures.input)
     this.element = view
     // WHY: the style sheet reads the tool (the icons of comments ignore taps
     // while the lasso is on).
@@ -333,6 +339,7 @@ export class PdfView implements ViewInputHost {
     this.exportSection.destroy()
     this.lasso.destroy()
     this.tools.destroy()
+    this.pictures.destroy()
     this.input.destroy()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.liveFrame)
@@ -345,6 +352,7 @@ export class PdfView implements ViewInputHost {
 
   // The bytes of a PDF arrived: pages that waited for them render now.
   bytesArrived(): void {
+    this.options.pool.pictures.arrived()
     this.column.retryMissing()
     this.sidePanel.bytesArrived()
     this.search.bytesArrived()

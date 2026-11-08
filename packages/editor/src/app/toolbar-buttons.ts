@@ -15,6 +15,7 @@ export type ToolbarButtonId =
   | "select-text"
   | "text"
   | "comment"
+  | "picture"
   | "undo"
   | "redo"
   | "fit"
@@ -48,6 +49,7 @@ export const TOOLBAR_BUTTONS: readonly ToolbarButtonInfo[] = [
   { id: "select-text", name: "Select text", icon: "selectText", always: false },
   { id: "text", name: "Text box", icon: "text", always: false },
   { id: "comment", name: "Comment", icon: "comment", always: false },
+  { id: "picture", name: "Picture", icon: "picture", always: false },
   { id: "undo", name: "Undo", icon: "undo", always: false },
   { id: "redo", name: "Redo", icon: "redo", always: false },
   { id: "fit", name: "Fit width", icon: "fit", always: false },
@@ -97,7 +99,7 @@ export interface BarState {
 }
 
 // The tools and the controls that change the drawing hide in Lock mode (Q-A 7.4).
-const DRAWING: readonly ToolbarButtonId[] = ["pen", "highlighter", "eraser", "lasso", "select-text", "text", "comment", "undo", "redo", "color", "size"]
+const DRAWING: readonly ToolbarButtonId[] = ["pen", "highlighter", "eraser", "lasso", "select-text", "text", "comment", "picture", "undo", "redo", "color", "size"]
 
 // The parts of the bar that show now. The folded bar keeps the current tool,
 // its color, Undo and the button that unfolds (Q-A 13.4 line 1).

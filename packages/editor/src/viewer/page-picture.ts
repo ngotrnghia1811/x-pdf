@@ -5,6 +5,7 @@ import { rotationMatrix, type Matrix } from "../pages/rotation"
 import { paintOnPage } from "./ink-paint"
 import type { PdfPool } from "./pdf-pool"
 import { renderPageEntry } from "./render-page"
+import { isPicture } from "../ink/picture-item"
 
 // The PNG picture of an area of a page: the PDF page (or the lines of an
 // added page) and the ink, as the screen shows them.
@@ -30,6 +31,8 @@ export async function renderPagePicture(pool: PdfPool, entry: PageEntry, content
     // origin moves the area to the corner of the picture.
     const [a, b, c, d, e, f] = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
     const matrix: Matrix = [a, b, c, d, e - area.origin.x, f - area.origin.y]
+    ctx.setTransform(...matrix.map((n) => n * area.pixelsPerUnit) as Matrix)
+    for (const item of content.items) if (isPicture(item)) await pool.pictures.draw(ctx, item)
     paintOnPage(canvas, content, area.pixelsPerUnit, matrix)
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"))
     if (!blob) throw new PictureError("The browser could not make a PNG picture.")

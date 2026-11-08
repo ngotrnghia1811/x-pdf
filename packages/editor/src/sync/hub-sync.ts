@@ -1,5 +1,5 @@
 import type * as Y from "yjs"
-import type { FileInfo, Library } from "../library/library-model"
+import { namedBytes, type Library } from "../library/library-model"
 import { deletePdfBytes, getPdfBytes, listPdfKeys, putPdfBytes, sha256Hex } from "../storage/pdf-bytes"
 import { deleteInkDoc, inkDbName, listInkIds, openStoredDoc } from "../storage/yjs-stores"
 import { RoomLink, type LinkOptions } from "./room-link"
@@ -50,11 +50,6 @@ function readSignal(states: Map<number, Record<string, unknown>>): HubSignal | n
   return null
 }
 
-// The bytes that an entry names: its own PDF and its sources.
-function namedBytes(file: FileInfo): string[] {
-  return [file.sha256, ...file.sources]
-}
-
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -102,7 +97,7 @@ export class HubSync {
               this.scheduleSweep()
             }
           }
-        } else if ((event as Y.YMapEvent<unknown>).keysChanged?.has("sha256") || (event as Y.YMapEvent<unknown>).keysChanged?.has("sources")) {
+        } else if (["sha256", "sources", "pictures"].some((key) => (event as Y.YMapEvent<unknown>).keysChanged?.has(key))) {
           // WHY: the PDF folder of a Mac can give an entry new bytes (unit 1.3).
           // A joined page can name the bytes of another PDF (unit 1.5).
           const fileId = event.path[0]

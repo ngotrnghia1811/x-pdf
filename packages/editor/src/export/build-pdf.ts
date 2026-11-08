@@ -1,4 +1,4 @@
-import { degrees, EncryptedPDFError, PDFArray, PDFDict, PDFDocument, PDFName, PDFPage, type PDFFont, type PDFRef } from "@cantoo/pdf-lib"
+import { degrees, EncryptedPDFError, PDFArray, PDFDict, PDFDocument, PDFName, PDFPage, type PDFFont, type PDFRef, type PDFImage } from "@cantoo/pdf-lib"
 import type { ContentsNode } from "../pages/outline-map"
 import { writeOutline } from "./export-outline"
 import { planSources, planTakes, type ExportPage } from "./export-plan"
@@ -8,6 +8,7 @@ import { addComments } from "./comment-content"
 import { pageRotate, pageScale, visibleBox } from "./page-box"
 import { addContent } from "./pdf-content"
 import { HIGHLIGHTER_ALPHA } from "../app/presets"
+import { addPictures } from "./picture-content"
 
 // Writes the export: a new PDF of the whole file with the page list and the
 // ink drawn in (Q-A 12.5 line 2).
@@ -144,6 +145,7 @@ export async function buildExportPdf(pages: readonly ExportPage[], ownSha256: st
   let highlighter: PDFRef | null = null
   const highlighterState = (): PDFRef => (highlighter ??= out.context.register(out.context.obj({ Type: "ExtGState", ca: HIGHLIGHTER_ALPHA, CA: HIGHLIGHTER_ALPHA, BM: "Multiply" })))
   const refs: PDFRef[] = []
+  const pictures = new Map<string, PDFImage>()
 
   for (const [i, plan] of pages.entries()) {
     const copy = copies[i] ?? null
@@ -161,6 +163,7 @@ export async function buildExportPdf(pages: readonly ExportPage[], ownSha256: st
       if (lines !== "") addContent(page, lines)
     }
     if (plan.rotation !== 0) page.setRotation(degrees((pdfRotate + plan.rotation) % 360))
+    await addPictures(out, page, plan.items, matrix, pictures, options.loadBytes, () => new NotOnDeviceError())
     if (plan.strokes.length > 0 || plan.items.length > 0) {
       const lit = plan.strokes.some((stroke) => stroke.tool === "highlighter") || plan.items.some((item) => item.kind === "hl")
       const state = lit ? page.node.newExtGState("GInk", highlighterState()).toString() : ""

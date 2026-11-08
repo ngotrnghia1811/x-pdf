@@ -2,6 +2,7 @@ import * as Y from "yjs"
 import { LOCAL_ORIGIN } from "./local-origin"
 import { byTime, readItem, type PageItem } from "./page-items"
 import { randomId } from "./stroke-model"
+import { isPicture, type Crop, type PictureItem } from "./picture-item"
 
 // The items of the pages of one PDF: text boxes, text highlights and comments
 // (unit 3.1).
@@ -25,6 +26,8 @@ export interface ItemFields {
   size?: number
   color?: string
   boxes?: number[]
+  h?: number
+  crop?: Crop
 }
 
 export const itemsKey = (pageKey: string): string => `items-${pageKey}`
@@ -80,6 +83,10 @@ export class ItemStore {
     return this.put(key, { kind: "hl", x: 0, y: 0, w: 0, size: 0, color: input.color, text: input.text, boxes: input.boxes })
   }
 
+  addPicture(key: string, input: Omit<PictureItem, "id" | "t" | "kind" | "size" | "color" | "text" | "boxes">): string {
+    return this.putMany(key, [{ ...input, id: "", t: 0, kind: "pic", size: 0, color: "#000000", text: "", boxes: [] } as PictureItem])[0] as string
+  }
+
   // New items with the fields of `items` and new ids. Duplicate and the copy of
   // a page use it. Returns the new ids in the same order.
   addCopies(key: string, items: readonly PageItem[]): string[] {
@@ -100,6 +107,14 @@ export class ItemStore {
           continue
         }
         const item = map.get(id) as Y.Map<unknown>
+        if (item.get("k") === "pic") {
+          // WHY: an unchanged crop edge must not conflict with a remote move.
+          for (const field of ["x", "y", "w", "h", "crop"] as const) {
+            const value = fields[field]
+            if (value !== undefined && item.get(field) !== value) item.set(field, value)
+          }
+          continue
+        }
         if (fields.x !== undefined) item.set("x", fields.x)
         if (fields.y !== undefined) item.set("y", fields.y)
         if (fields.w !== undefined) item.set("w", fields.w)
@@ -141,6 +156,9 @@ export class ItemStore {
         item.set("t", now + index)
         item.set("x", source.x)
         item.set("y", source.y)
+        if (isPicture(source)) {
+          for (const field of ["sha256", "w", "h", "crop", "naturalWidth", "naturalHeight", "device"] as const) item.set(field, source[field])
+        }
         if (source.kind === "text") {
           item.set("w", source.w)
           item.set("s", source.size)
@@ -151,7 +169,7 @@ export class ItemStore {
           item.set("b", source.boxes)
           item.set("h", source.text)
         }
-        if (source.kind !== "hl") {
+        if (source.kind === "text" || source.kind === "note") {
           const text = new Y.Text()
           item.set("tx", text)
           if (source.text) text.insert(0, source.text)

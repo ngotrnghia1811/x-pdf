@@ -9,6 +9,8 @@ import { onFontReady } from "./note-font"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels, renderPageEntry } from "./render-page"
 import { RETRY_NOTE } from "./render-plan"
+import type { PictureItem } from "../ink/picture-item"
+import type { PictureCache } from "./picture-cache"
 
 // One page of the PDF view: its box, the page canvas, the ink canvas, the
 // search marks, the note "Downloading" and the note "Page did not load".
@@ -52,6 +54,9 @@ export class PageSurface {
   private readonly observer: () => void
   private readonly stopItems: () => void
   private readonly stopFont: () => void
+  private pictures: PictureCache | undefined
+  private stopPictures: (() => void) | undefined
+  private picturePreview: PictureItem[] = []
 
   constructor(
     entry: PageEntry,
@@ -86,7 +91,7 @@ export class PageSurface {
     this.retry.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") onRetry(this)
     })
-    this.el.append(this.pdfCanvas, this.layers.highlight, this.layers.pen, this.marks, this.note, this.retry)
+    this.el.append(this.pdfCanvas, this.layers.pictures, this.layers.highlight, this.layers.pen, this.marks, this.note, this.retry)
     this.array = ink.page(entry.inkKey)
     this.observer = () => {
       this.updateData()
@@ -105,6 +110,7 @@ export class PageSurface {
     this.array.unobserve(this.observer)
     this.stopItems()
     this.stopFont()
+    this.stopPictures?.()
     this.free()
   }
 
@@ -211,6 +217,10 @@ export class PageSurface {
   // WHY a new canvas: a render into the shown canvas makes it blank until
   // pdf.js ends. The old canvas stays until the new one is ready.
   async render(pool: PdfPool, pixelsPerUnit: number): Promise<SurfaceResult> {
+    if (!this.pictures) {
+      this.pictures = pool.pictures
+      this.stopPictures = pool.pictures.onChange(() => this.paintInk())
+    }
     const token = ++this.token
     const entry = this.entry
     const canvas = document.createElement("canvas")
@@ -277,6 +287,11 @@ export class PageSurface {
     this.paintInk()
   }
 
+  setPicturePreview(items: PictureItem[]): void {
+    this.picturePreview = items
+    this.paintInk()
+  }
+
   paintInk(): void {
     if (this.pixelsPerUnit === 0) return
     const entry = this.entry
@@ -285,7 +300,7 @@ export class PageSurface {
     const editing = this.editing
     const { strokes, items } = this.ink.content(entry.inkKey)
     const content = hidden || editing ? { strokes: strokes.filter((stroke) => !hidden?.has(stroke.id)), items: items.filter((item) => item.id !== editing && !hidden?.has(item.id)) } : { strokes, items }
-    this.layers.paint(content, this.pixelsPerUnit, matrix, this.pdfCanvas.width, this.pdfCanvas.height)
+    this.layers.paint({ ...content, items: [...content.items, ...this.picturePreview] }, this.pixelsPerUnit, matrix, this.pdfCanvas.width, this.pdfCanvas.height, false, this.pictures)
     this.countPixels()
   }
 

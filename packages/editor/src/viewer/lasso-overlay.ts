@@ -49,6 +49,7 @@ export interface MenuActions {
   duplicate(): void
   remove(): void
   screenshot(): void
+  crop(): void
 }
 
 export interface MenuState {
@@ -58,6 +59,8 @@ export interface MenuState {
   count: number
   // The pinned colors for the Color button.
   colors: string[]
+  picture?: boolean
+  canColor?: boolean
 }
 
 export class LassoOverlay {
@@ -66,6 +69,7 @@ export class LassoOverlay {
   private readonly menu: HTMLElement
   private readonly colorRow: HTMLElement
   private readonly colorButton: HTMLButtonElement
+  private readonly cropButton: HTMLButtonElement
   private readonly inkButtons: HTMLButtonElement[] = []
   private rect: ScreenRect | null = null
 
@@ -95,11 +99,12 @@ export class LassoOverlay {
       this.placeMenu()
     })
     const duplicate = this.button("duplicate", "Duplicate", () => this.actions.duplicate())
+    this.cropButton = this.button("crop", "Crop", () => this.actions.crop())
     const remove = this.button("delete", "Delete", () => this.actions.remove())
     remove.classList.add("danger")
     const screenshot = this.button("screenshot", "Screenshot", () => this.actions.screenshot())
     this.inkButtons.push(this.colorButton, duplicate, remove)
-    row.append(this.colorButton, duplicate, remove, screenshot)
+    row.append(this.colorButton, this.cropButton, duplicate, remove, screenshot)
     this.colorRow = document.createElement("div")
     this.colorRow.className = "lasso-colors"
     this.colorRow.hidden = true
@@ -127,6 +132,8 @@ export class LassoOverlay {
   show(rect: ScreenRect, state: MenuState): void {
     this.element.hidden = false
     for (const button of this.inkButtons) button.hidden = !state.inkSelected
+    this.cropButton.hidden = !state.picture
+    if (state.canColor === false) this.colorButton.hidden = true
     this.box.dataset["ink"] = String(state.inkSelected)
     this.box.dataset["count"] = String(state.count)
     this.setColors(state.colors)

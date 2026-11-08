@@ -62,6 +62,7 @@ export interface FileInfo {
   tags: TagColor[]
   // The SHA-256 of the other PDFs whose pages this PDF uses.
   sources: string[]
+  pictures: string[]
   // The page kind of a notebook, null for a PDF that came from outside.
   notebook: TemplateKind | null
 }
@@ -144,11 +145,27 @@ export class Library implements PinStore {
   readonly files: Y.Map<Entry>
   readonly groups: Y.Map<Entry>
   private readonly pinMap: Y.Map<unknown>
+  private readonly keptPictures = new Map<string, Set<string>>()
 
   constructor(readonly doc: Y.Doc) {
     this.files = doc.getMap("files")
     this.groups = doc.getMap("groups")
     this.pinMap = doc.getMap("pins")
+    // WHY the union: two offline inserts can replace the same plain array.
+    // Retain each locally known hash and repair the merged list before cleanup.
+    this.rememberPictures()
+    this.files.observeDeep(() => this.rememberPictures())
+  }
+
+  private rememberPictures(): void {
+    for (const id of this.keptPictures.keys()) if (!this.files.has(id)) this.keptPictures.delete(id)
+    this.files.forEach((entry, id) => {
+      const current = cleanSources(entry.get("pictures"))
+      const known = this.keptPictures.get(id) ?? new Set<string>()
+      for (const sha of current) known.add(sha)
+      this.keptPictures.set(id, known)
+      if (known.size > current.length) entry.set("pictures", [...known].sort())
+    })
   }
 
   // ---- Pinned colors ----------------------------------------------------
@@ -211,6 +228,7 @@ export class Library implements PinStore {
       changedAt: typeof changedAt === "number" ? changedAt : null,
       tags: cleanTags(entry.get("tags")),
       sources: cleanSources(entry.get("sources")),
+      pictures: cleanSources(entry.get("pictures")),
       notebook: notebookKind(entry.get("notebook")),
     }
   }
@@ -486,6 +504,14 @@ export class Library implements PinStore {
     entry.set("sources", next)
   }
 
+  addPictures(id: string, sha256: readonly string[]): void {
+    const entry = this.files.get(id)
+    if (!entry) return
+    const old = cleanSources(entry.get("pictures"))
+    const next = [...new Set([...old, ...cleanSources(sha256)])].sort()
+    if (next.length !== old.length) entry.set("pictures", next)
+  }
+
   // ---- Changes from the PDF folder of a Mac (unit 1.3) -------------------
   //
   // WHY no refusal: a change in Finder already happened on the disk. The
@@ -553,8 +579,12 @@ export class Library implements PinStore {
     this.doc.transact(() => {
       for (const id of fileIds) this.files.delete(id)
     })
-    const stillUsed = new Set(this.allFiles().flatMap((file) => [file.sha256, ...file.sources]))
-    const unusedSha256 = [...new Set(trashed.map((file) => file.sha256))].filter((sha) => !stillUsed.has(sha))
+    const stillUsed = new Set(this.allFiles().flatMap(namedBytes))
+    const unusedSha256 = [...new Set(trashed.flatMap(namedBytes))].filter((sha) => !stillUsed.has(sha))
     return { fileIds, unusedSha256 }
   }
+}
+
+export function namedBytes(file: Pick<FileInfo, "sha256" | "sources" | "pictures">): string[] {
+  return [file.sha256, ...file.sources, ...file.pictures]
 }

@@ -3,6 +3,7 @@
 // icon takes the text color of its button.
 
 const PATHS = {
+  picture: '<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="9" r="2" fill="currentColor"/><path d="M4 18l5-5 3 3 4-6 4 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
   // A folder with a tab, like the Files app.
   group: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l1.8 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" opacity="0.85"/>',
   // A page with a folded corner.

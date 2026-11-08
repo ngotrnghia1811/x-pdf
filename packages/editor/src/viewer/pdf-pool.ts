@@ -2,6 +2,7 @@ import type { PageSource } from "../pages/page-model"
 import { clientLog } from "../app/client-log-setup"
 import { openPdf, type OpenPdf } from "./pdf-document"
 import { makeResilientPdf } from "./resilient-pdf"
+import { PictureCache } from "./picture-cache"
 
 // The PDFs that the pages of one document use: the own PDF, and the other
 // PDFs that joined pages come from.
@@ -20,6 +21,7 @@ export interface PageInPdf {
 }
 
 export class PdfPool {
+  readonly pictures: PictureCache
   private readonly open = new Map<string, OpenPdf>()
   private readonly opening = new Map<string, Promise<OpenPdf | null>>()
   private readonly restartListeners = new Set<() => void>()
@@ -30,6 +32,7 @@ export class PdfPool {
     own: OpenPdf,
     private readonly load: LoadBytes,
   ) {
+    this.pictures = new PictureCache(load)
     this.open.set(ownSha256, own)
     own.onRestart?.(() => this.emitRestart())
   }
@@ -106,6 +109,7 @@ export class PdfPool {
   // WHY the own PDF stays open: main.ts closes it with the view.
   destroy(): void {
     this.dead = true
+    this.pictures.destroy()
     for (const [sha256, pdf] of this.open) if (sha256 !== this.ownSha256) void pdf.destroy()
     this.open.clear()
   }

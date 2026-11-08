@@ -52,7 +52,7 @@ export class Thumb {
     this.el = document.createElement("div")
     this.el.className = "thumb-frame"
     this.pdfCanvas = document.createElement("canvas")
-    this.el.append(this.pdfCanvas, this.layers.highlight, this.layers.pen)
+    this.el.append(this.pdfCanvas, this.layers.pictures, this.layers.highlight, this.layers.pen)
     this.fit()
     this.array = ink.page(entry.inkKey)
     this.observer = () => {
@@ -92,6 +92,7 @@ export class Thumb {
 
   retryMissing(): void {
     this.missing = false
+    this.inkDirty = true
     this.wake()
   }
 
@@ -148,7 +149,8 @@ export class Thumb {
     }
     this.inkDirty = false
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
-    this.layers.paint(this.ink.content(entry.inkKey), ppu, matrix, this.pdfCanvas.width, this.pdfCanvas.height, true)
+    const content = this.ink.content(entry.inkKey)
+    this.layers.paint(content, ppu, matrix, this.pdfCanvas.width, this.pdfCanvas.height, true, pool.pictures)
     canvasBudget.set(this.budgetKey(), this.pdfCanvas.width * this.pdfCanvas.height + this.layers.pixels())
   }
 }

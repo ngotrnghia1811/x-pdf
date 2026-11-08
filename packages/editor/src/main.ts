@@ -432,6 +432,20 @@ async function boot(): Promise<void> {
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((other) => ({ id: other.id, name: other.name, sha256: other.sha256, pageCount: other.pageCount, onDevice: hub.hasBytes(other.sha256) })),
       keepSource: (sha256) => library.addSources(fileId, [sha256]),
+      savePicture: async (bytes) => {
+        const sha256 = await sha256Hex(bytes)
+        hub.beginAdd(sha256)
+        try {
+          await putPdfBytes(sha256, bytes)
+          if (!library.file(fileId)) throw new Error("The PDF no longer exists.")
+          hub.endAdd(sha256, true)
+          library.addPictures(fileId, [sha256])
+          return sha256
+        } catch (error) {
+          hub.endAdd(sha256, false)
+          throw error
+        }
+      },
       endPageKind: file.notebook ?? "blank",
       exporter: {
         run: () => exporter.run(fileId, parts),

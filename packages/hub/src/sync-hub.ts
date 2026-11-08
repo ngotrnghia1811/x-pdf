@@ -8,7 +8,8 @@ import WebSocket, { WebSocketServer } from "ws"
 import * as awarenessProtocol from "y-protocols/awareness"
 import * as syncProtocol from "y-protocols/sync"
 import * as Y from "yjs"
-import { goneEntries, planCleanup } from "./cleanup"
+import { goneEntries, planCleanup, rememberEntryBytes } from "./cleanup"
+import { retainLibraryPictures } from "./picture-retention"
 import { FileStore, MAX_FILE_BYTES } from "./file-store"
 import { LIBRARY_ROOM, fileIdOfRoom, inkRoomName, isRoomName } from "./room-name"
 import { RoomStore } from "./room-store"
@@ -113,8 +114,10 @@ export function libraryEntries(doc: Y.Doc): Map<string, string[]> {
     if (!(value instanceof Y.Map)) return
     const sha256 = value.get("sha256")
     const sources: unknown = value.get("sources")
+    const pictures: unknown = value.get("pictures")
     const named = [typeof sha256 === "string" ? sha256 : ""]
     if (Array.isArray(sources)) for (const source of sources) if (typeof source === "string") named.push(source)
+    if (Array.isArray(pictures)) for (const picture of pictures) if (typeof picture === "string") named.push(picture)
     entries.set(id, named)
   })
   return entries
@@ -233,6 +236,8 @@ export async function createHub(options: HubOptions): Promise<Hub> {
         signal.ink[fileId] = (signal.ink[fileId] ?? 0) + 1
         publishSignal()
       } else {
+        retainLibraryPictures(doc, retainedPictures)
+        rememberEntryBytes(known, libraryEntries(doc))
         scheduleCleanup()
       }
     })
@@ -345,6 +350,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   // The cleanup (cleanup.ts). One run at a time.
   let known = new Map<string, string[]>()
+  const retainedPictures = new Map<string, Set<string>>()
   let cleanupTimer: ReturnType<typeof setTimeout> | null = null
   let cleanupRun: Promise<void> = Promise.resolve()
 
@@ -394,6 +400,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   const library = await openRoom(LIBRARY_ROOM)
   if (!library) throw new Error("The hub could not open the library.")
+  retainLibraryPictures(library.doc, retainedPictures)
   known = libraryEntries(library.doc)
   library.awareness.setLocalState({ hub: { ...signal, ink: {} } })
   const sweepTimer = setInterval(scheduleCleanup, sweepIntervalMs)

@@ -40,6 +40,7 @@ export class FileStore {
   }
 
   filePath(sha256: string): string {
+    // WHY .pdf: the hub stores bytes. The suffix stays for historical files.
     return path.join(this.dir, `${sha256}.pdf`)
   }
 

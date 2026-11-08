@@ -57,3 +57,9 @@ export function goneEntries(before: ReadonlyMap<string, readonly string[]>, afte
   for (const [id, sha256] of before) if (!after.has(id)) gone.set(id, sha256)
   return gone
 }
+
+export function rememberEntryBytes(known: Map<string, string[]>, entries: ReadonlyMap<string, readonly string[]>): void {
+  // WHY: insert and Empty Trash can arrive before the delayed cleanup runs.
+  // Keep those picture hashes so that the deletion needs no grace period.
+  for (const [id, bytes] of entries) known.set(id, [...new Set([...(known.get(id) ?? []), ...bytes])])
+}

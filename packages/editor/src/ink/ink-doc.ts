@@ -3,6 +3,7 @@ import type { EraserSweep } from "./eraser"
 import { pointBounds, splitStroke, sweepHitsStroke } from "./eraser"
 import { ItemStore } from "./item-store"
 import { LOCAL_ORIGIN } from "./local-origin"
+import { allowPictureUndoDelete } from "./picture-undo"
 import type { PageInk } from "./page-items"
 import { isStrokeItem, strokePiece, strokePoints, type StrokeItem } from "./stroke-model"
 import { inkKey, ownPageId } from "../pages/page-id"
@@ -45,7 +46,7 @@ export class InkDoc {
     // many strokes in many transactions, and it must be one undo step. The
     // caller ends each step with endStep(). A timeout of 0 would make each
     // touched stroke a step of its own.
-    this.undoManager = new Y.UndoManager([], { doc, trackedOrigins: new Set([LOCAL_ORIGIN]), captureTimeout: 24 * 60 * 60 * 1000 })
+    this.undoManager = new Y.UndoManager([], { doc, trackedOrigins: new Set([LOCAL_ORIGIN]), captureTimeout: 24 * 60 * 60 * 1000, deleteFilter: allowPictureUndoDelete })
     this.items = new ItemStore(doc, this.undoManager)
     for (let n = 1; n <= pageCount; n++) {
       this.page(pageKey(n))
