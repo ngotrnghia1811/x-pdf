@@ -180,6 +180,48 @@ const twoFingerTaps = (page, count) =>
     }
   }, count)
 
+// A two-finger move made of touch Pointer Events around the middle of the
+// scroller. `from` and `to` are the x offsets of the two fingers from the
+// middle, at the start and at the end. `dy` moves both fingers up or down.
+// `liftFirst` lifts the second finger first and moves the first finger 40 px
+// more before it lifts, as a hand often does at the end of a pinch.
+const twoFingerMove = (page, { from, to, dy = 0, steps = 20, liftFirst = false }) =>
+  page.evaluate(
+    async ({ from, to, dy, steps, liftFirst }) => {
+      const scroller = document.querySelector(".scroller")
+      const rect = scroller.getBoundingClientRect()
+      const mx = rect.left + rect.width / 2
+      const my = rect.top + rect.height / 2
+      const fire = (type, id, x, y) =>
+        scroller.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: "touch", isPrimary: id === 21, clientX: x, clientY: y, width: 50, height: 50, buttons: type === "pointerup" ? 0 : 1 }))
+      const wait = () => new Promise((r) => setTimeout(r, 16))
+      fire("pointerdown", 21, mx + from[0], my)
+      fire("pointerdown", 22, mx + from[1], my)
+      for (let i = 1; i <= steps; i++) {
+        await wait()
+        const y = my + (dy * i) / steps
+        fire("pointermove", 21, mx + from[0] + ((to[0] - from[0]) * i) / steps, y)
+        fire("pointermove", 22, mx + from[1] + ((to[1] - from[1]) * i) / steps, y)
+      }
+      const endY = my + dy
+      if (liftFirst) {
+        fire("pointerup", 22, mx + to[1], endY)
+        for (let i = 1; i <= 4; i++) {
+          await wait()
+          fire("pointermove", 21, mx + to[0], endY - 10 * i)
+        }
+        await wait()
+        fire("pointerup", 21, mx + to[0], endY - 40)
+      } else {
+        await wait()
+        fire("pointerup", 21, mx + to[0], endY)
+        fire("pointerup", 22, mx + to[1], endY)
+      }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    },
+    { from, to, dy, steps, liftFirst },
+  )
+
 // WHY a copy: a readback of the canvas of the page makes Chromium print a
 // warning about willReadFrequently. The check reads a copy instead, so a
 // warning of the page itself still shows.
@@ -1464,6 +1506,45 @@ async function checkBrowser(name, launcher, launchOptions) {
     expect(zoom1 > zoom0 * 1.3 && shift < 0.005 && after10.pixels > before10.pixels * 1.3, `${name}: 10 Ctrl+wheel zooms and the ink stays on its spot`, `zoom ${zoom0} -> ${zoom1}, ink center moved ${(shift * 100).toFixed(2)}% of the page, ink pixels ${before10.pixels} -> ${after10.pixels}`)
     await page.click('[data-action="fit"]')
     await page.waitForTimeout(300)
+
+    // 10b. Q-A 17.6: a pinch where one finger lifts first. The zoom must end,
+    // so the pages that scroll into view render again at the new zoom.
+    // WHY: before the fix every page except the shown one stayed white.
+    const zoomOf = () => page.evaluate(() => Number(document.querySelector(".pdf-view").dataset.zoom))
+    const zoom10b = await zoomOf()
+    await twoFingerMove(page, { from: [-60, 60], to: [-120, 120], liftFirst: true })
+    const zoom10b2 = await zoomOf()
+    await page.waitForTimeout(2000)
+    await page.evaluate(() => {
+      const scroller = document.querySelector(".scroller")
+      scroller.scrollTop = scroller.scrollHeight
+    })
+    const lastFits = await page
+      .waitForFunction(() => {
+        const last = [...document.querySelectorAll(".page")].at(-1)
+        const canvas = last?.querySelector("canvas.page-pdf")
+        return Boolean(last && canvas && last.dataset.rendered === "1" && canvas.width > 0 && Math.abs(canvas.width / devicePixelRatio - last.getBoundingClientRect().width) < 3)
+      }, null, { timeout: 10_000 })
+      .then(() => true)
+      .catch(() => false)
+    expect(zoom10b2 > zoom10b * 1.2 && lastFits, `${name}: 10b after a pinch that lifts one finger first, the last page renders at the new zoom`, `zoom ${zoom10b} -> ${zoom10b2}, last page rendered ${lastFits}`)
+    await page.click('[data-action="fit"]')
+    await page.waitForTimeout(300)
+
+    // 10c. Q-A 17.6 "Make scrolling works for both 1 or 2 fingers": two
+    // fingers that move together scroll and do not zoom.
+    await page.evaluate(() => (document.querySelector(".scroller").scrollTop = 0))
+    await page.waitForTimeout(100)
+    const zoom10c = await zoomOf()
+    const top10c = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    await twoFingerMove(page, { from: [-60, 60], to: [-60, 60], dy: -200 })
+    const zoom10c2 = await zoomOf()
+    const top10c2 = await page.evaluate(() => document.querySelector(".scroller").scrollTop)
+    expect(zoom10c2 === zoom10c && top10c2 > top10c + 100, `${name}: 10c two fingers that move together scroll and do not zoom`, `zoom ${zoom10c} -> ${zoom10c2}, scrollTop ${top10c} -> ${top10c2}`)
+    // WHY the wait: the scroll moves on with its inertia for about 1.5 s.
+    await page.waitForTimeout(2000)
+    await page.evaluate(() => (document.querySelector(".scroller").scrollTop = 0))
+    await page.waitForTimeout(100)
 
     // 11. Reload: the groups, the PDF and every stroke stay.
     await page.reload()

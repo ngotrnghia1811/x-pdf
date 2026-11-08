@@ -22,6 +22,8 @@ import { canvasPixels } from "./render-page"
 
 // A stroke starts only on a page or this close to it, in CSS pixels.
 const PAGE_EDGE_PX = 24
+// The longest time that a zoom can stay open with no zoom step.
+const ZOOM_END_MS = 400
 
 export interface ColumnEvents {
   // The zoom or the scale changed.
@@ -64,6 +66,7 @@ export class PageColumn {
   private layoutValue: Layout = { scale: 1, contentWidth: 0, contentHeight: 0, pages: [] }
   private zoomValue = 1
   private zooming = false
+  private zoomEndTimer = 0
   private updateFrame = 0
   private saveTimer = 0
   private renderErrorShown = false
@@ -124,6 +127,7 @@ export class PageColumn {
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.updateFrame)
     clearTimeout(this.saveTimer)
+    clearTimeout(this.zoomEndTimer)
     for (const surface of this.surfaces) surface.destroy()
   }
 
@@ -242,6 +246,13 @@ export class PageColumn {
     const v = (cy - before.y) / this.layoutValue.scale
     this.zoomValue = next
     this.zooming = true
+    // WHY a timer: while `zooming` is true, no page renders. If an input path
+    // misses its zoomEnd, the pages stay white (Q-A 15.4, 17.6). The timer
+    // ends the zoom 400 ms after the last zoom step in any case.
+    clearTimeout(this.zoomEndTimer)
+    this.zoomEndTimer = window.setTimeout(() => {
+      if (this.zooming) this.zoomEnd()
+    }, ZOOM_END_MS)
     this.applyLayout()
     const after = this.layoutValue.pages[index] as { x: number; y: number }
     this.scroller.scrollLeft = after.x + u * this.layoutValue.scale - vx
@@ -251,6 +262,7 @@ export class PageColumn {
 
   // The end of a pinch or a wheel zoom: render the pages at the new scale.
   zoomEnd(): void {
+    clearTimeout(this.zoomEndTimer)
     this.zooming = false
     this.scheduleUpdate()
     this.scheduleSave()

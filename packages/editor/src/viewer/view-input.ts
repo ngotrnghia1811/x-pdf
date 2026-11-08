@@ -1,12 +1,18 @@
 import { TouchLog, sameContact, type ContactKind, type PointerContact } from "../input/contact-kind"
 import { TAP_MAX_MOVE_PX, TwoFingerTaps } from "../input/two-finger-taps"
 
+// Two fingers zoom only after their distance changes by this part. Below it
+// they scroll. 8 percent is about 16 px for fingers 200 px apart.
+export const PINCH_START_RATIO = 0.08
+
 // Sorts the input of the PDF view (Q-A 5.3 lines 1 and 2):
 // - The stylus draws or erases. It never scrolls. contact-kind.ts finds the
 //   stylus also when Safari reports it as pointerType "touch" (Q-A 6.2).
 // - pointerType "mouse" draws or erases with the left button.
-// - A finger never draws. One finger scrolls. Two fingers pinch to zoom
-//   around their center. Two-finger taps are undo and redo.
+// - A finger never draws. One or two fingers scroll. Two fingers pinch to
+//   zoom around their center once their distance changes by 8 percent.
+//   When one finger of two lifts, the other finger goes on to scroll.
+//   Two-finger taps are undo and redo.
 // - While a pen or mouse stroke is down, touches do nothing. WHY: the palm
 //   rests on the glass while the stylus writes.
 // - A plain wheel scrolls (the browser does it). Ctrl+wheel (a trackpad pinch
@@ -64,7 +70,7 @@ export class ViewInput {
   private readonly fingerDowns = new Map<number, PointerEvent>()
   private readonly touches = new Map<number, TouchPoint>()
   private mode: "none" | "pending" | "scroll" | "pinch" = "none"
-  private pinch: { distance: number; zoom: number; cx: number; cy: number } | null = null
+  private pinch: { distance: number; zoom: number; cx: number; cy: number; zooming: boolean } | null = null
   private velocity = { x: 0, y: 0, time: 0 }
   private inertiaFrame = 0
   private tapTimer = 0
@@ -274,14 +280,29 @@ export class ViewInput {
       const cx = (a.x + b.x) / 2
       const cy = (a.y + b.y) / 2
       if (!this.pinch) {
-        this.pinch = { distance, zoom: this.host.zoom(), cx, cy }
+        this.pinch = { distance, zoom: this.host.zoom(), cx, cy, zooming: false }
         return
       }
       // Pan with the center, then zoom around it.
-      this.host.scroller.scrollLeft -= cx - this.pinch.cx
-      this.host.scroller.scrollTop -= cy - this.pinch.cy
+      const panX = cx - this.pinch.cx
+      const panY = cy - this.pinch.cy
+      this.host.scroller.scrollLeft -= panX
+      this.host.scroller.scrollTop -= panY
+      const dt = Math.max(1, e.timeStamp - this.velocity.time)
+      this.velocity = { x: 0.8 * (panX / dt) + 0.2 * this.velocity.x, y: 0.8 * (panY / dt) + 0.2 * this.velocity.y, time: e.timeStamp }
       this.pinch.cx = cx
       this.pinch.cy = cy
+      // WHY a start ratio (Q-A 17.6 "Make scrolling works for both 1 or 2
+      // fingers"): two fingers that scroll never keep the same distance. The
+      // zoom starts only when the distance changes clearly, and then it starts
+      // from the zoom of that moment, so it does not jump.
+      if (!this.pinch.zooming) {
+        if (Math.abs(distance / this.pinch.distance - 1) < PINCH_START_RATIO) return
+        this.pinch.zooming = true
+        this.pinch.distance = distance
+        this.pinch.zoom = this.host.zoom()
+        return
+      }
       this.host.zoomTo((this.pinch.zoom * distance) / this.pinch.distance, cx, cy)
     }
   }
@@ -291,8 +312,16 @@ export class ViewInput {
     this.taps.pointerUp(e.pointerId, e.timeStamp)
     this.scheduleTapTick()
     if (this.touches.size > 0) {
-      // One finger of a pinch went up. The other finger does nothing more.
-      if (this.mode === "pinch") this.mode = "none"
+      // One finger of a pinch went up. The zoom ends here, and the other
+      // finger goes on to scroll.
+      // WHY zoomEnd here: before this fix the mode became "none", so the zoom
+      // never ended. The page column then rendered no page again, and every
+      // page except the shown one stayed white on the iPads (Q-A 15.4, 17.6).
+      if (this.mode === "pinch") {
+        this.host.zoomEnd()
+        this.mode = "scroll"
+        this.pinch = null
+      }
       return
     }
     const tap = this.tapCandidate
@@ -304,7 +333,7 @@ export class ViewInput {
 
   private resetTouchMode(): void {
     if (this.touches.size > 0) return
-    if (this.mode === "pinch") this.host.zoomEnd()
+    if (this.mode === "pinch" || this.mode === "scroll") this.host.zoomEnd()
     this.mode = "none"
     this.pinch = null
   }

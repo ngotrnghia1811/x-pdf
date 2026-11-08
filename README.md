@@ -56,7 +56,9 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - Delete moves a PDF to Trash. Trash has Restore and Empty Trash.
   - New PDFs go to the selected group. On a Mac you can also drag a PDF onto the window.
 - PDF view:
-  - The stylus draws on the iPads. One finger scrolls. Two fingers pinch to zoom. Touches do nothing while the pen is down.
+  - The stylus draws on the iPads. One or two fingers scroll. Two fingers zoom when their distance changes by 8 percent or more. Touches do nothing while the pen is down (Q-A 17.6).
+    - When one finger of two lifts, the zoom ends and the other finger scrolls. A zoom also ends 0.4 s after its last change.
+    - WHY: before this fix a pinch that lifted one finger first never ended the zoom. No page rendered again, so the other pages stayed white on the iPads (Q-A 15.4, Q-A 17.6).
   - The page takes a contact as the stylus when Safari reports a pen, when the Touch has touchType `stylus`, or when the contact is 1 px or smaller. WHY: Safari can report the stylus as a finger, for example after a color tap.
   - On a Mac, a mouse or trackpad drag draws with the pen tool. Pinch or Ctrl+wheel zooms.
   - The size slider sets the size of the current tool. Each tool keeps its own size on this device.
@@ -436,6 +438,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
+    - 10b: a pinch that lifts one finger first. The last page must render at the new zoom. 10c: two fingers that move together scroll and do not zoom (Q-A 17.6).
   - Unit 1.4 steps: the size slider, a touch after a slider tap, Lock, hide the toolbar, Settings search and UI scale, the file list (icons, picture, date, color tags, search, 3 levels) and drag to move.
     - WebKit runs the file list at 768 px width with a long press drag. Chromium runs it at 1180 px with the mouse.
   - Unit 1.5 steps 21 to 33:
