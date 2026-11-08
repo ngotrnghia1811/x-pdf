@@ -1,5 +1,7 @@
 import type { PinStore } from "../app/pins"
 import type { InkDoc } from "../ink/ink-doc"
+import { itemBox, selectItems, transformedFields, transformedItem, unionBox } from "../ink/item-geometry"
+import type { ItemFields } from "../ink/item-store"
 import { loopLength, MIN_LOOP_LENGTH, selectStrokes } from "../ink/lasso-select"
 import {
   copyTransform,
@@ -18,14 +20,21 @@ import {
   type Transform,
 } from "../ink/lasso-transform"
 import { pointBounds } from "../ink/eraser"
+import type { PageItem } from "../ink/page-items"
 import { strokeCopy, type StrokeItem } from "../ink/stroke-model"
 import { rotatePoint } from "../pages/rotation"
 import { paintSaved } from "./ink-paint"
+import { paintNoteGlyphs, paintTextBoxes, paintTextHighlights } from "./item-paint"
 import { LassoOverlay, type Covered, type ScreenRect } from "./lasso-overlay"
 import type { PageColumn } from "./page-column"
 
 // The lasso: draw a loop around ink, then move, resize, recolor, duplicate or
 // delete it, or take a Screenshot of the area (Q-A 14.4).
+//
+// Unit 3.1: the loop also selects text boxes, text highlights and comments.
+// A resize scales the font size and the width of a text box together. A
+// comment moves but keeps its size. The items change in place (the Y.Map of
+// the item), so a move of an item is one transaction with the strokes.
 //
 // WHY view state: the selection belongs to this screen. It never enters Yjs,
 // and another device sees only the result, at pen up.
@@ -72,14 +81,36 @@ export interface LassoOptions {
 interface Selection {
   key: string
   strokes: StrokeItem[]
-  // The bounds of the strokes (or of the loop, when no stroke is inside).
+  items: PageItem[]
+  // The bounds of the strokes and items (or of the loop, when nothing is inside).
   box: Box
+}
+
+// What an action leaves selected: the new strokes and the ids of the items.
+interface Next {
+  strokes: StrokeItem[]
+  ids: string[]
+}
+
+function holdsInk(selection: Selection): boolean {
+  return selection.strokes.length + selection.items.length > 0
+}
+
+function boundsOf(strokes: StrokeItem[], items: PageItem[]): Box | null {
+  let box = selectionBounds(strokes)
+  for (const item of items) box = unionBox(box, itemBox(item))
+  return box
 }
 
 type Gesture =
   | { kind: "loop"; key: string; index: number; points: number[]; color: string }
   | { kind: "move"; origin: { x: number; y: number }; transform: Transform }
   | { kind: "resize"; corner: Corner; transform: Transform }
+
+// True when two reads of one item show the same thing.
+function sameItem(a: PageItem, b: PageItem): boolean {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.size === b.size && a.color === b.color && a.text === b.text && a.boxes.length === b.boxes.length && a.boxes.every((v, i) => v === b.boxes[i])
+}
 
 export class Lasso {
   readonly overlay: LassoOverlay
@@ -116,7 +147,7 @@ export class Lasso {
   // nothing (a press outside any page).
   start(event: PointerEvent): boolean {
     const selection = this.selection
-    if (selection && selection.strokes.length > 0) {
+    if (selection && holdsInk(selection)) {
       const hit = this.hit(selection, event)
       if (hit) {
         this.begin(selection, hit, event)
@@ -202,8 +233,9 @@ export class Lasso {
     const scale = this.options.column.layout.scale
     if (loopLength(loop.points) * scale < MIN_LOOP_LENGTH) return
     const strokes = selectStrokes(this.options.ink.strokes(loop.key), loop.points)
-    if (strokes.length > 0) {
-      this.select({ key: loop.key, strokes, box: selectionBounds(strokes) as Box })
+    const items = selectItems(this.options.ink.items.list(loop.key), loop.points)
+    if (strokes.length + items.length > 0) {
+      this.select({ key: loop.key, strokes, items, box: boundsOf(strokes, items) as Box })
       return
     }
     // A loop with no ink: the box of the loop holds the Screenshot only.
@@ -211,7 +243,7 @@ export class Lasso {
     if (!page) return
     const box = pointBounds(loop.points, 0)
     if ((box.maxX - box.minX) * scale < MIN_AREA_PX || (box.maxY - box.minY) * scale < MIN_AREA_PX) return
-    this.select({ key: loop.key, strokes: [], box })
+    this.select({ key: loop.key, strokes: [], items: [], box })
   }
 
   private select(selection: Selection): void {
@@ -220,27 +252,31 @@ export class Lasso {
   }
 
   private show(selection: Selection): void {
-    this.overlay.show(this.rectOf(selection.key, selection.box) ?? { left: 0, top: 0, width: 0, height: 0 }, { inkSelected: selection.strokes.length > 0, count: selection.strokes.length, colors: this.colors(selection.strokes) })
+    this.overlay.show(this.rectOf(selection.key, selection.box) ?? { left: 0, top: 0, width: 0, height: 0 }, { inkSelected: holdsInk(selection), count: selection.strokes.length + selection.items.length, colors: this.colors(selection) })
     this.place()
   }
 
   // The pinned colors of the tool of the selection. WHY: ink of the
-  // highlighter only gets the highlighter colors.
-  private colors(strokes: StrokeItem[]): string[] {
-    const highlighter = strokes.length > 0 && strokes.every((stroke) => stroke.tool === "highlighter")
+  // highlighter and text highlights only get the highlighter colors.
+  private colors(selection: Selection): string[] {
+    const lit = selection.strokes.filter((stroke) => stroke.tool === "highlighter").length + selection.items.filter((item) => item.kind === "hl").length
+    const highlighter = lit > 0 && lit === selection.strokes.length + selection.items.length
     return this.options.pins.pins(highlighter ? "highlighter" : "pen")
   }
 
   // The ink changed on page `key`, from this device or from another one.
   inkChanged(key: string): void {
     const selection = this.selection
-    if (this.writing || !selection || selection.key !== key || selection.strokes.length === 0) return
+    if (this.writing || !selection || selection.key !== key || !holdsInk(selection)) return
     const alive = new Set(this.options.ink.strokes(key).map((stroke) => stroke.id))
     const kept = selection.strokes.filter((stroke) => alive.has(stroke.id))
-    if (kept.length === selection.strokes.length) return
-    if (kept.length === 0) return this.clear()
+    // WHY a new read: another device can move an item or edit a text box.
+    const items = selection.items.map((item) => this.options.ink.items.get(key, item.id)).filter((item): item is PageItem => item !== null)
+    if (kept.length === selection.strokes.length && items.length === selection.items.length && items.every((item, index) => sameItem(item, selection.items[index] as PageItem))) return
+    if (kept.length + items.length === 0) return this.clear()
     selection.strokes = kept
-    selection.box = selectionBounds(kept) as Box
+    selection.items = items
+    selection.box = boundsOf(kept, items) as Box
     this.place()
     this.options.repaint()
   }
@@ -329,8 +365,8 @@ export class Lasso {
   private begin(selection: Selection, hit: { kind: "move" } | { kind: "resize"; corner: Corner }, event: PointerEvent): void {
     const page = this.pageOf(selection.key)
     const point = page ? this.options.column.pagePoint(event.clientX, event.clientY, page.index) : null
-    // The strokes show on the live canvas now. The page canvas hides them.
-    this.options.column.surfaceAt(page?.index ?? -1)?.setHidden(new Set(selection.strokes.map((stroke) => stroke.id)))
+    // The strokes and items show on the live canvas now. The page canvas hides them.
+    this.options.column.surfaceAt(page?.index ?? -1)?.setHidden(new Set([...selection.strokes.map((stroke) => stroke.id), ...selection.items.map((item) => item.id)]))
     this.gesture = hit.kind === "move" ? { kind: "move", origin: { x: point?.x ?? 0, y: point?.y ?? 0 }, transform: NO_TRANSFORM } : { kind: "resize", corner: hit.corner, transform: NO_TRANSFORM }
     this.options.repaint()
   }
@@ -376,13 +412,26 @@ export class Lasso {
     // WHY two layers: a highlight multiplies onto the PDF, a pen stroke does not.
     for (const layer of ["highlight", "pen"] as const) {
       const strokes = selection.strokes.filter((stroke) => (stroke.tool === "highlighter") === (layer === "highlight"))
-      if (strokes.length === 0) continue
+      const items = selection.items.filter((item) => (item.kind === "hl") === (layer === "highlight"))
+      if (strokes.length + items.length === 0) continue
       onPage(
         selection.key,
         (ctx) => {
           // p' = anchor + (p - anchor) * scale + move, as one canvas transform.
-          ctx.transform(t.scale, 0, 0, t.scale, t.anchorX * (1 - t.scale) + t.dx, t.anchorY * (1 - t.scale) + t.dy)
-          for (const stroke of strokes) paintSaved(ctx, stroke)
+          // WHY the items by their new fields: a font size keeps its range.
+          ctx.transform(1, 0, 0, 1, t.dx, t.dy)
+          for (const stroke of strokes) {
+            ctx.save()
+            ctx.transform(t.scale, 0, 0, t.scale, t.anchorX * (1 - t.scale), t.anchorY * (1 - t.scale))
+            paintSaved(ctx, stroke)
+            ctx.restore()
+          }
+          const moved = items.map((item) => transformedItem(item, { ...t, dx: 0, dy: 0 }))
+          if (layer === "highlight") paintTextHighlights(ctx, moved)
+          else {
+            paintTextBoxes(ctx, moved)
+            paintNoteGlyphs(ctx, moved)
+          }
         },
         layer,
       )
@@ -392,11 +441,11 @@ export class Lasso {
   // ---- Actions -------------------------------------------------------------------
 
   // One action: one Yjs transaction, one undo step of this device.
-  private write(run: () => StrokeItem[]): StrokeItem[] {
+  private write(run: () => Next): Next {
     const ink = this.options.ink
     ink.endStep()
     this.writing = true
-    let result: StrokeItem[]
+    let result: Next
     try {
       result = run()
     } finally {
@@ -409,8 +458,15 @@ export class Lasso {
 
   private apply(selection: Selection, transform: Transform): void {
     const changes = new Map<string, StrokeItem | null>(selection.strokes.map((stroke) => [stroke.id, transformStroke(stroke, transform)]))
-    const next = this.write(() => this.options.ink.replaceStrokes(selection.key, changes))
+    const moved = new Map<string, ItemFields | null>(selection.items.map((item) => [item.id, transformedFields(item, transform)]))
+    const next = this.write(() => ({ strokes: this.options.ink.replaceStrokes(selection.key, changes), ids: this.updateItems(selection.key, moved) }))
     this.keep(selection, next)
+  }
+
+  // Changes the items. Returns the ids of the items that are still there.
+  private updateItems(key: string, changes: ReadonlyMap<string, ItemFields | null>): string[] {
+    this.options.ink.items.update(key, changes)
+    return [...changes.keys()].filter((id) => this.options.ink.items.get(key, id) !== null)
   }
 
   private recolor(hex: string): void {
@@ -418,8 +474,14 @@ export class Lasso {
     if (!selection) return
     const changes = new Map<string, StrokeItem | null>()
     for (const stroke of selection.strokes) if (stroke.color !== hex) changes.set(stroke.id, strokeCopy(stroke, { color: hex }))
-    if (changes.size === 0) return
-    const next = this.write(() => this.options.ink.replaceStrokes(selection.key, changes))
+    // A comment has no color.
+    const colored = new Map<string, ItemFields | null>()
+    for (const item of selection.items) if (item.kind !== "note" && item.color !== hex) colored.set(item.id, { color: hex })
+    if (changes.size + colored.size === 0) return
+    const next = this.write(() => ({
+      strokes: changes.size > 0 ? this.options.ink.replaceStrokes(selection.key, changes) : selection.strokes,
+      ids: this.updateItems(selection.key, new Map(selection.items.map((item) => [item.id, colored.get(item.id) ?? {}]))),
+    }))
     this.keep(selection, next)
   }
 
@@ -429,9 +491,10 @@ export class Lasso {
     if (!selection || !page) return
     const transform = copyTransform(selection.box, { width: page.entry.width, height: page.entry.height })
     const copies = selection.strokes.map((stroke) => transformStroke(stroke, transform))
+    const itemCopies = selection.items.map((item) => transformedItem(item, transform))
     const next = this.write(() => {
       this.options.ink.addStrokes(selection.key, copies)
-      return copies
+      return { strokes: copies, ids: this.options.ink.items.addCopies(selection.key, itemCopies) }
     })
     this.keep(selection, next)
   }
@@ -440,21 +503,24 @@ export class Lasso {
     const selection = this.selection
     if (!selection) return
     const changes = new Map<string, StrokeItem | null>(selection.strokes.map((stroke) => [stroke.id, null]))
-    this.write(() => this.options.ink.replaceStrokes(selection.key, changes))
+    const gone = new Map<string, ItemFields | null>(selection.items.map((item) => [item.id, null]))
+    this.write(() => ({ strokes: this.options.ink.replaceStrokes(selection.key, changes), ids: this.updateItems(selection.key, gone) }))
     this.clear()
   }
 
   private screenshot(): void {
     const selection = this.selection
     if (!selection) return
-    this.options.screenshot({ key: selection.key, box: selection.box, ink: selection.strokes.length > 0 })
+    this.options.screenshot({ key: selection.key, box: selection.box, ink: holdsInk(selection) })
   }
 
-  // The new strokes are the selection now.
-  private keep(selection: Selection, next: StrokeItem[]): void {
-    if (next.length === 0) return this.clear()
-    selection.strokes = next
-    selection.box = selectionBounds(next) as Box
+  // The new strokes and items are the selection now.
+  private keep(selection: Selection, next: Next): void {
+    const items = next.ids.map((id) => this.options.ink.items.get(selection.key, id)).filter((item): item is PageItem => item !== null)
+    if (next.strokes.length + items.length === 0) return this.clear()
+    selection.strokes = next.strokes
+    selection.items = items
+    selection.box = boundsOf(next.strokes, items) as Box
     this.show(selection)
   }
 }

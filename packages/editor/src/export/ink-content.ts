@@ -1,3 +1,5 @@
+import { highlightRects } from "../ink/item-geometry"
+import type { PageItem } from "../ink/page-items"
 import { savedOutline } from "../ink/stroke-outline"
 import type { StrokeItem } from "../ink/stroke-model"
 import { LINE_COLOR, LINE_WIDTH, templateLines } from "../viewer/template-art"
@@ -58,6 +60,13 @@ function strokeOperators(stroke: StrokeItem): string {
   return path === "" ? "" : `${colorOperands(stroke.color)} rg\n${path}`
 }
 
+// The boxes of one text highlight as filled rectangles.
+function highlightOperators(item: PageItem): string {
+  const rects = highlightRects(item)
+  if (rects.length === 0) return ""
+  return [`${colorOperands(item.color)} rg`, ...rects.map((r) => `${num(r.x)} ${num(r.y)} ${num(r.width)} ${num(r.height)} re`), "f"].join("\n")
+}
+
 // The matrix that maps the ink space to the PDF space of a page.
 //
 // The ink space is the page as pdf.js shows it at scale 1 with the /Rotate of
@@ -73,12 +82,12 @@ export function inkMatrix(box: { x0: number; y0: number; x1: number; y1: number 
   return [k, 0, 0, -k, box.x0, box.y1]
 }
 
-// The content of the ink of one page: first the highlighter strokes, then the
-// pen strokes, like the screen. `highlighterState` is the name of the graphics
-// state with the opacity of the highlighter, for example "/GInk".
-// Returns "" when no stroke makes a path.
-export function inkContent(strokes: readonly StrokeItem[], matrix: PdfMatrix, highlighterState: string): string {
-  const highlighters = strokes.filter((s) => s.tool === "highlighter").map(strokeOperators).filter(Boolean)
+// The content of the ink of one page: first the highlighter strokes and the
+// text highlights, then the pen strokes, like the screen. `highlighterState` is
+// the name of the graphics state with the opacity of the highlighter, for
+// example "/GInk". Returns "" when no stroke or highlight makes a path.
+export function inkContent(strokes: readonly StrokeItem[], matrix: PdfMatrix, highlighterState: string, items: readonly PageItem[] = []): string {
+  const highlighters = [...strokes.filter((s) => s.tool === "highlighter").map(strokeOperators), ...items.filter((i) => i.kind === "hl").map(highlightOperators)].filter(Boolean)
   const pens = strokes.filter((s) => s.tool === "pen").map(strokeOperators).filter(Boolean)
   if (highlighters.length === 0 && pens.length === 0) return ""
   const parts = [`q ${matrix.map(num).join(" ")} cm`]

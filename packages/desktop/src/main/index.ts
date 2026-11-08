@@ -174,6 +174,14 @@ function registerIpc(): void {
   handle(CHANNELS.showInFinder, (relative: string) => showInFinder(relative))
   handle(CHANNELS.setWindowColor, (color: string) => setWindowColor(color))
   handle(CHANNELS.copyImage, (png: Uint8Array) => copyImage(png))
+  handle(CHANNELS.copyText, async (text: string) => {
+    if (typeof text !== "string" || text.length > 1_000_000) throw new Error("Invalid text")
+    if (process.env["X_PDF_TEST"] === "1") {
+      ;(globalThis as { xPdfCopiedText?: string }).xPdfCopiedText = text
+      return
+    }
+    await clipboard.write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }) })])
+  })
 }
 
 // WHY only the first window: a later window comes from a click of the user

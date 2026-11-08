@@ -175,7 +175,7 @@ export class PageList {
   // Copies pages with their ink (Q-A 13.4 lines 6 and 7). The copies keep the
   // view order of the sources and go after or before the page `refId`. Each
   // copy is a new page with a new id, the same source and rotation, and new
-  // stroke ids. A bookmark is not copied. It is one undo step. Returns the ids
+  // stroke and item ids. A bookmark is not copied. It is one undo step. Returns the ids
   // of the copies.
   copyPages(ids: readonly string[], refId: string, placement: Placement = "after"): string[] {
     const entries = this.entries()
@@ -198,7 +198,8 @@ export class PageList {
       // WHY now: the array of the copy joins the undo scope before the step,
       // so Undo removes the copied strokes with the page.
       this.ink.page(inkKey(id))
-      return { id, key, info, rotation: source.rotation, strokes: this.ink.strokes(source.inkKey) }
+      this.ink.items.map(inkKey(id))
+      return { id, key, info, rotation: source.rotation, strokes: this.ink.strokes(source.inkKey), items: this.ink.items.list(source.inkKey) }
     })
     this.step(() => {
       for (const copy of copies) {
@@ -206,6 +207,9 @@ export class PageList {
         this.order.set(copy.id, copy.key)
         if (copy.rotation !== 0) this.rotation.set(copy.id, copy.rotation)
         if (copy.strokes.length > 0) this.ink.page(inkKey(copy.id)).push(copy.strokes.map((stroke) => ({ ...stroke, id: randomId() })))
+        // WHY: the text boxes, text highlights and comments go with the page.
+        // Each copy gets a new id and its own text.
+        if (copy.items.length > 0) this.ink.items.addCopies(inkKey(copy.id), copy.items)
       }
     })
     return copies.map((copy) => copy.id)

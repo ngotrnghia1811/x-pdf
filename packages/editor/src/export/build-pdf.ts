@@ -1,8 +1,10 @@
-import { degrees, EncryptedPDFError, PDFArray, PDFDict, PDFDocument, PDFName, PDFPage, type PDFRef } from "@cantoo/pdf-lib"
+import { degrees, EncryptedPDFError, PDFArray, PDFDict, PDFDocument, PDFName, PDFPage, type PDFFont, type PDFRef } from "@cantoo/pdf-lib"
 import type { ContentsNode } from "../pages/outline-map"
 import { writeOutline } from "./export-outline"
 import { planSources, planTakes, type ExportPage } from "./export-plan"
 import { inkContent, inkMatrix, templateContent } from "./ink-content"
+import { hasText, textContent } from "./text-content"
+import { addComments } from "./comment-content"
 import { pageRotate, pageScale, visibleBox } from "./page-box"
 import { addContent } from "./pdf-content"
 import { HIGHLIGHTER_ALPHA } from "../app/presets"
@@ -28,6 +30,9 @@ export interface BuildOptions {
   loadBytes: (sha256: string) => Promise<Uint8Array | null>
   // The table of contents of the own PDF, mapped to the pages of the export.
   outline?: readonly ContentsNode[]
+  // The bytes of the font of the text boxes. Called only when a text box has
+  // a letter to write.
+  loadFont?: () => Promise<Uint8Array>
   // Lets the page breathe. The default waits for the next task of the browser.
   yieldNow?: () => Promise<void>
 }
@@ -105,10 +110,34 @@ async function copySourcePages(out: PDFDocument, pages: readonly ExportPage[], o
   return copies
 }
 
+// Embeds the font of the text boxes with a subset: the file keeps only the
+// letters that the text boxes use. No kerning and no ligature, so the advance
+// widths are the ones of the screen layout (ink/text-layout.ts).
+//
+// WHY ccmp and locl off: they split a Vietnamese letter into a base letter and
+// a mark. @cantoo/pdf-lib then writes the wrong text for the base glyph (a
+// search for "the" would not find "Thẹ"). The font holds each Vietnamese letter
+// as one glyph, so the text is complete without them.
+async function embedNoteFont(out: PDFDocument, options: BuildOptions): Promise<PDFFont> {
+  if (!options.loadFont) throw new ExportError("The font of the text boxes is missing.")
+  let bytes: Uint8Array
+  try {
+    bytes = await options.loadFont()
+  } catch {
+    throw new ExportError("The font of the text boxes did not load. Try again when the app is online.")
+  }
+  // WHY a dynamic import: the reader of fonts is large, and most exports
+  // hold no text box.
+  const fontkit = await import("@cantoo/fontkit")
+  out.registerFontkit((fontkit.default ?? fontkit) as Parameters<PDFDocument["registerFontkit"]>[0])
+  return out.embedFont(bytes, { subset: true, features: { kern: false, liga: false, clig: false, calt: false, ccmp: false, locl: false } })
+}
+
 export async function buildExportPdf(pages: readonly ExportPage[], ownSha256: string, options: BuildOptions): Promise<Uint8Array> {
   const wait = makeYielder(options.yieldNow)
   const out = await PDFDocument.create()
   const copies = await copySourcePages(out, pages, ownSha256, options, wait)
+  const font = pages.some((plan) => hasText(plan.items)) ? await embedNoteFont(out, options) : null
   // WHY once: every page that has a highlighter stroke points to this state.
   // WHY Multiply (Q-A 15.4): the highlight is a background, like on the screen.
   // Black text under it stays black in Preview and Acrobat.
@@ -132,11 +161,18 @@ export async function buildExportPdf(pages: readonly ExportPage[], ownSha256: st
       if (lines !== "") addContent(page, lines)
     }
     if (plan.rotation !== 0) page.setRotation(degrees((pdfRotate + plan.rotation) % 360))
-    if (plan.strokes.length > 0) {
-      const state = plan.strokes.some((stroke) => stroke.tool === "highlighter") ? page.node.newExtGState("GInk", highlighterState()).toString() : ""
-      const content = inkContent(plan.strokes, matrix, state)
+    if (plan.strokes.length > 0 || plan.items.length > 0) {
+      const lit = plan.strokes.some((stroke) => stroke.tool === "highlighter") || plan.items.some((item) => item.kind === "hl")
+      const state = lit ? page.node.newExtGState("GInk", highlighterState()).toString() : ""
+      const content = inkContent(plan.strokes, matrix, state, plan.items)
       if (content !== "") addContent(page, content)
     }
+    if (font && hasText(plan.items)) {
+      const name = page.node.newFontDictionary(font.name, font.ref).toString()
+      const text = textContent(plan.items, matrix, name, (line) => font.encodeText(line).toString())
+      if (text !== "") addContent(page, text)
+    }
+    addComments(out, page, plan.items, matrix)
     await wait()
   }
 

@@ -12,6 +12,9 @@ export type ToolbarButtonId =
   | "highlighter"
   | "eraser"
   | "lasso"
+  | "select-text"
+  | "text"
+  | "comment"
   | "undo"
   | "redo"
   | "fit"
@@ -42,6 +45,9 @@ export const TOOLBAR_BUTTONS: readonly ToolbarButtonInfo[] = [
   { id: "highlighter", name: "Highlighter", icon: "highlighter", always: false },
   { id: "eraser", name: "Eraser", icon: "eraser", always: false },
   { id: "lasso", name: "Lasso", icon: "lasso", always: false },
+  { id: "select-text", name: "Select text", icon: "selectText", always: false },
+  { id: "text", name: "Text box", icon: "text", always: false },
+  { id: "comment", name: "Comment", icon: "comment", always: false },
   { id: "undo", name: "Undo", icon: "undo", always: false },
   { id: "redo", name: "Redo", icon: "redo", always: false },
   { id: "fit", name: "Fit width", icon: "fit", always: false },
@@ -91,7 +97,7 @@ export interface BarState {
 }
 
 // The tools and the controls that change the drawing hide in Lock mode (Q-A 7.4).
-const DRAWING: readonly ToolbarButtonId[] = ["pen", "highlighter", "eraser", "lasso", "undo", "redo", "color", "size"]
+const DRAWING: readonly ToolbarButtonId[] = ["pen", "highlighter", "eraser", "lasso", "select-text", "text", "comment", "undo", "redo", "color", "size"]
 
 // The parts of the bar that show now. The folded bar keeps the current tool,
 // its color, Undo and the button that unfolds (Q-A 13.4 line 1).
@@ -99,7 +105,10 @@ export function shownParts(state: BarState): Set<BarPart> {
   // WHY `always` here too: a caller must never lose the way to Settings.
   const shown = new Set<BarPart>(TOOLBAR_BUTTONS.filter((b) => b.always || !state.hidden.has(b.id)).map((b) => b.id))
   if (state.locked) for (const id of DRAWING) shown.delete(id)
-  if (state.tool === "eraser") shown.delete("color")
+  if (state.tool === "eraser" || state.tool === "comment") shown.delete("color")
+  // WHY: the select text tool takes its words from the PDF. It has a color
+  // but no size. A comment has neither.
+  if (state.tool === "select-text" || state.tool === "comment") shown.delete("size")
   // WHY: the lasso has no color and no width. The Color button of its own menu
   // recolors the selection.
   if (state.tool === "lasso") {

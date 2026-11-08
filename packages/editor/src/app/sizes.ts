@@ -1,13 +1,15 @@
+import { TEXT_SIZE } from "../ink/page-items"
 import type { InkTool } from "../ink/stroke-model"
 
 // The tools that have a size. The lasso has none.
-export type SizedTool = InkTool | "eraser"
+export type SizedTool = InkTool | "eraser" | "text"
 
 // The size ranges of the slider in the toolbar (Q-A 7.3, Q-A 7.4 line 1).
 // Pure code.
 //
 // - Pen and highlighter: the stroke width in page units (1 unit is 1/72 inch
 //   on a printed page). The defaults are the old "Medium" dots.
+// - Text: the size of the font in points, which are page units (unit 3.1).
 // - Eraser: the radius in CSS pixels. WHY screen pixels: the eraser stays the
 //   same size under the stylus at every zoom, as in unit 1.1.
 
@@ -22,6 +24,7 @@ export const SIZE_RANGES: Record<SizedTool, SizeRange> = {
   pen: { min: 0.5, max: 8, step: 0.5, default: 2 },
   highlighter: { min: 4, max: 30, step: 1, default: 12 },
   eraser: { min: 4, max: 40, step: 1, default: 8 },
+  text: { min: TEXT_SIZE.min, max: TEXT_SIZE.max, step: TEXT_SIZE.step, default: TEXT_SIZE.default },
 }
 
 // A size on the steps of the range. WHY a clamp and no reset: a size that

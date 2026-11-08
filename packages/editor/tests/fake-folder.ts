@@ -176,6 +176,7 @@ export class FakeFolder {
       showInFinder: notUsed,
       setWindowColor: notUsed,
       copyImage: notUsed,
+      copyText: notUsed,
       onCommand: notUsed,
       onState: notUsed,
       onFolderChange: () => undefined,

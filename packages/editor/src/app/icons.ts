@@ -35,6 +35,12 @@ const PATHS = {
   eraser: '<path d="M4 15.2l8.7-8.7a2 2 0 0 1 2.8 0l3.5 3.5a2 2 0 0 1 0 2.8L12.3 19.5H8.2a2 2 0 0 1-1.4-.6l-2.8-2.5a1.4 1.4 0 0 1 0-1.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 10.2l6.3 6.3" stroke="currentColor" stroke-width="1.8"/><path d="M12.5 19.5H20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   // The lasso: a dashed loop with a small tail.
   lasso: '<path d="M12 4.5c4.7 0 8 2.1 8 4.9s-3.3 4.9-8 4.9-8-2.1-8-4.9 3.3-4.9 8-4.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="3.2 2.6"/><path d="M9.5 14c-.4 1.7-1.5 2.5-3 2.5s-1.8 1.5.2 2.5c1.2.6 3.8.4 4.6-1.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  // Select text: lines of text with a bar of color under one word and a caret.
+  selectText: '<path d="M4 7h16M4 17h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="4" y="10" width="11" height="4.2" rx="1" fill="currentColor" opacity="0.4"/><path d="M17.5 11v5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  // A text box: a letter T.
+  text: '<path d="M7.5 8V6.5h9V8M12 6.5v11M10 17.5h4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  // A comment: a note with a folded corner.
+  comment: '<path d="M5 5.5h14v10.2l-4.2 4H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14.8 19.7v-4h4.2M8.5 10h7M8.5 13h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
 
   // An eraser mode: a whole line, or a line with a gap.
   eraserWhole: '<path d="M3.5 15c3-8 5.5 5 8.5-2.5s5-3.5 8-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 20l14-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>',

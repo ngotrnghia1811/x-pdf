@@ -4,6 +4,7 @@ import type { PageEntry } from "../pages/page-model"
 import type { PageList } from "../pages/page-list"
 import { buildExportPdf } from "./build-pdf"
 import { planExport } from "./export-plan"
+import { loadNoteFontBytes } from "./font-bytes"
 
 // One export of a file: the parts that a PDF export reads, and the call that
 // joins the plan and the writer. The parts come from the open file or from the
@@ -31,7 +32,7 @@ async function readOutline(parts: ExportParts, entries: readonly PageEntry[]): P
 
 export async function exportPdfBytes(parts: ExportParts, loadBytes: LoadBytes): Promise<Uint8Array> {
   const entries = parts.pageList.entries()
-  const pages = planExport(entries, parts.ownSha256, (key) => parts.ink.strokes(key))
+  const pages = planExport(entries, parts.ownSha256, (key) => parts.ink.strokes(key), (key) => parts.ink.items.list(key))
   const outline = await readOutline(parts, entries)
-  return buildExportPdf(pages, parts.ownSha256, { loadBytes, outline })
+  return buildExportPdf(pages, parts.ownSha256, { loadBytes, outline, loadFont: loadNoteFontBytes })
 }

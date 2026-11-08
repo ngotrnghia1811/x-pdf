@@ -117,6 +117,19 @@ describe("a PDF with changes", () => {
     expect(hasChanges(rotated)).toBe(true)
   })
 
+  it("is true for a text box or a comment, also after the user deleted it", () => {
+    const doc = new Y.Doc()
+    const map = doc.getMap<Y.Map<unknown>>("items-page-1")
+    expect(hasChanges(doc)).toBe(false)
+    map.set("a", new Y.Map())
+    expect(hasChanges(doc)).toBe(true)
+    map.delete("a")
+    expect(hasChanges(doc)).toBe(true)
+    const loaded = new Y.Doc()
+    Y.applyUpdate(loaded, Y.encodeStateAsUpdate(doc))
+    expect(hasChanges(loaded)).toBe(true)
+  })
+
   it("is true for a document that loads from an update and was never read", () => {
     const source = new Y.Doc()
     source.getArray("page-abcdef").push([{ id: "s" }])

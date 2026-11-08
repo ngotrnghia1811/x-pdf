@@ -41,6 +41,7 @@ export class Thumb {
   private inkTimer = 0
   private readonly array
   private readonly observer: () => void
+  private readonly stopItems: () => void
 
   constructor(
     entry: PageEntry,
@@ -62,6 +63,7 @@ export class Thumb {
       }, INK_DELAY_MS)
     }
     this.array.observe(this.observer)
+    this.stopItems = ink.items.observe(entry.inkKey, this.observer)
   }
 
   private fit(): void {
@@ -115,6 +117,7 @@ export class Thumb {
 
   destroy(): void {
     this.array.unobserve(this.observer)
+    this.stopItems()
     this.free()
   }
 
@@ -145,7 +148,7 @@ export class Thumb {
     }
     this.inkDirty = false
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
-    this.layers.paint(this.ink.strokes(entry.inkKey), ppu, matrix, this.pdfCanvas.width, this.pdfCanvas.height)
+    this.layers.paint(this.ink.content(entry.inkKey), ppu, matrix, this.pdfCanvas.width, this.pdfCanvas.height, true)
     canvasBudget.set(this.budgetKey(), this.pdfCanvas.width * this.pdfCanvas.height + this.layers.pixels())
   }
 }

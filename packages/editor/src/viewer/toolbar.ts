@@ -121,6 +121,9 @@ export class Toolbar {
       ["highlighter", "Highlighter", "highlighter"],
       ["eraser", "Eraser", "eraser"],
       ["lasso", "Lasso", "lasso"],
+      ["select-text", "Select text", "selectText"],
+      ["text", "Text box", "text"],
+      ["comment", "Comment", "comment"],
     ] as const) {
       const el = button(name, "bar-button tool", iconName)
       el.dataset["tool"] = tool
@@ -332,14 +335,30 @@ export class Toolbar {
 
   // ---- Color and pins -----------------------------------------------------
 
-  // The pen or the highlighter. The eraser has no color, and its colors are
-  // never asked for: the color parts hide with it.
+  // The tool whose color the bar shows. The eraser, the lasso and the comment
+  // have no color, and their colors are never asked for: the color parts hide
+  // with them. The text tool takes the pen colors. The select text tool takes
+  // the highlighter colors and keeps its own last pick.
+  private get colorSlot(): "pen" | "highlighter" | "text" | "selectText" {
+    switch (this.prefs.tool) {
+      case "highlighter":
+        return "highlighter"
+      case "text":
+        return "text"
+      case "select-text":
+        return "selectText"
+      default:
+        return "pen"
+    }
+  }
+
   private get inkTool(): InkTool {
-    return this.prefs.tool === "highlighter" ? "highlighter" : "pen"
+    const slot = this.colorSlot
+    return slot === "highlighter" || slot === "selectText" ? "highlighter" : "pen"
   }
 
   private colorNow(): string {
-    return this.prefs[this.inkTool].color
+    return this.prefs[this.colorSlot].color
   }
 
   private pinsNow(): string[] {
@@ -351,8 +370,8 @@ export class Toolbar {
   }
 
   private setColor(color: string): void {
-    const tool = this.inkTool
-    this.update({ ...this.prefs, [tool]: { ...this.prefs[tool], color } })
+    const slot = this.colorSlot
+    this.update({ ...this.prefs, [slot]: { ...this.prefs[slot], color } })
   }
 
   private pinNow(): void {
@@ -368,10 +387,11 @@ export class Toolbar {
 
   // ---- Size and drawing ---------------------------------------------------
 
-  // The tool that the size slider shows. The lasso has no slider, so the value
-  // is never used for it.
+  // The tool that the size slider shows. The lasso, the select text tool and
+  // the comment have no slider, so the value is never used for them.
   private get sizeTool(): SizedTool {
-    return this.prefs.tool === "lasso" ? "pen" : this.prefs.tool
+    const { tool } = this.prefs
+    return tool === "lasso" || tool === "select-text" || tool === "comment" ? "pen" : tool
   }
 
   private setSize(value: number): void {
@@ -422,7 +442,7 @@ export class Toolbar {
     this.slider.show(SIZE_RANGES[sized], sized === "eraser" ? this.prefs.eraserSize : this.prefs[sized].width)
     this.paintPreview()
 
-    if (tool !== "eraser") {
+    if (tool !== "eraser" && tool !== "comment") {
       const color = this.colorNow()
       this.colorButton.style.setProperty("--swatch", color)
       this.colorButton.title = `Color: ${colorName(color)}`

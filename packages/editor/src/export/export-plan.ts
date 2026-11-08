@@ -1,3 +1,4 @@
+import type { PageItem } from "../ink/page-items"
 import type { StrokeItem } from "../ink/stroke-model"
 import type { PageEntry, TemplateKind } from "../pages/page-model"
 import type { Rotation } from "../pages/rotation"
@@ -23,11 +24,13 @@ export interface ExportPage {
   // The turn that the user set. It adds to the /Rotate of the PDF page.
   rotation: Rotation
   strokes: StrokeItem[]
+  // The text boxes, text highlights and comments (unit 3.1).
+  items: PageItem[]
 }
 
 // `entries` are the visible pages in view order: deleted pages are not in the
 // list. `ownSha256` is the SHA-256 of the PDF of the file itself.
-export function planExport(entries: readonly PageEntry[], ownSha256: string, strokesOf: (inkKey: string) => StrokeItem[]): ExportPage[] {
+export function planExport(entries: readonly PageEntry[], ownSha256: string, strokesOf: (inkKey: string) => StrokeItem[], itemsOf: (inkKey: string) => PageItem[] = () => []): ExportPage[] {
   return entries.map((entry) => {
     const source: ExportSource =
       entry.source.kind === "own"
@@ -35,7 +38,7 @@ export function planExport(entries: readonly PageEntry[], ownSha256: string, str
         : entry.source.kind === "joined"
           ? { kind: "pdf", sha256: entry.source.sha256, n: entry.source.n }
           : { kind: "template", template: entry.source.template }
-    return { id: entry.id, source, width: entry.width, height: entry.height, rotation: entry.rotation, strokes: strokesOf(entry.inkKey) }
+    return { id: entry.id, source, width: entry.width, height: entry.height, rotation: entry.rotation, strokes: strokesOf(entry.inkKey), items: itemsOf(entry.inkKey) }
   })
 }
 

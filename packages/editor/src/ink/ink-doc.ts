@@ -1,6 +1,9 @@
 import * as Y from "yjs"
 import type { EraserSweep } from "./eraser"
 import { pointBounds, splitStroke, sweepHitsStroke } from "./eraser"
+import { ItemStore } from "./item-store"
+import { LOCAL_ORIGIN } from "./local-origin"
+import type { PageInk } from "./page-items"
 import { isStrokeItem, strokePiece, strokePoints, type StrokeItem } from "./stroke-model"
 import { inkKey, ownPageId } from "../pages/page-id"
 
@@ -12,14 +15,17 @@ import { inkKey, ownPageId } from "../pages/page-id"
 // Unit 1.5 adds pages with random ids ("page-<id>") and five top-level maps
 // for the page list (pages/page-list.ts). The same rule holds for them.
 //
-// WHY the local origin: the UndoManager tracks only the changes of this
-// device. A stroke that comes from another device (unit 1.2) has another
-// origin, so undo never removes it (Q-A 5.3 line 5).
+// WHY the local origin (ink/local-origin.ts): the UndoManager tracks only the
+// changes of this device. A stroke that comes from another device (unit 1.2)
+// has another origin, so undo never removes it (Q-A 5.3 line 5).
+//
+// The text boxes, text highlights and comments of unit 3.1 sit in the
+// ItemStore (ink/item-store.ts). They share the UndoManager with the strokes.
 //
 // Every method that takes `key` takes the key of the page array, which is
 // `inkKey(pageId)` or `pageKey(pageNumber)`.
 
-export const LOCAL_ORIGIN = Symbol("x-pdf local ink change")
+export { LOCAL_ORIGIN }
 
 // The key of page `pageNumber` of the own PDF.
 export function pageKey(pageNumber: number): string {
@@ -28,6 +34,7 @@ export function pageKey(pageNumber: number): string {
 
 export class InkDoc {
   readonly undoManager: Y.UndoManager
+  readonly items: ItemStore
   private readonly pages = new Map<string, Y.Array<StrokeItem>>()
 
   constructor(
@@ -39,7 +46,11 @@ export class InkDoc {
     // caller ends each step with endStep(). A timeout of 0 would make each
     // touched stroke a step of its own.
     this.undoManager = new Y.UndoManager([], { doc, trackedOrigins: new Set([LOCAL_ORIGIN]), captureTimeout: 24 * 60 * 60 * 1000 })
-    for (let n = 1; n <= pageCount; n++) this.page(pageKey(n))
+    this.items = new ItemStore(doc, this.undoManager)
+    for (let n = 1; n <= pageCount; n++) {
+      this.page(pageKey(n))
+      this.items.map(pageKey(n))
+    }
   }
 
   // The array of a page. It also joins the undo scope.
@@ -55,6 +66,11 @@ export class InkDoc {
 
   strokes(key: string): StrokeItem[] {
     return this.page(key).toArray().filter(isStrokeItem)
+  }
+
+  // What a page shows: its strokes and its items.
+  content(key: string): PageInk {
+    return { strokes: this.strokes(key), items: this.items.list(key) }
   }
 
   // Call this at the start and at the end of each user action (a stroke or

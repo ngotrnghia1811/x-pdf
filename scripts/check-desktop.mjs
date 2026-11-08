@@ -19,6 +19,7 @@ import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 import { _electron, chromium } from "playwright"
+import { checkDesktopItems } from "./check-desktop-items.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -922,6 +923,7 @@ async function main() {
   await library(a3)
 
   // 16. The folder tree of A, and the problems of the pages.
+  await checkDesktopItems(A, a3, shot, { makePdf, library, openPdf, until, expect, sha256, openSettings, closeSettings, pdfLib })
   const listing = tree(A.folder, true)
   writeFileSync(path.join(LOG_DIR, "desktop-A-folder-tree.txt"), `${listing.join("\n")}\n`)
   report("PASS", "16 screenshots and the folder tree", `${path.join(LOG_DIR, "desktop-A-file-list.png")}, desktop-A-settings.png, desktop-A-settings-about.png, desktop-B-file-list.png, desktop-A-folder-tree.txt`)

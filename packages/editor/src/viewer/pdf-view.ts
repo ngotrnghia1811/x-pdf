@@ -20,6 +20,7 @@ import { canvasBudget } from "./canvas-budget"
 import { paintLive } from "./ink-paint"
 import type { JoinCandidate } from "./join-picker"
 import { ExportSection, type ExportSectionHost } from "./export-section"
+import { ItemTools } from "./item-tools"
 import { Lasso, type LassoRequest } from "./lasso"
 import { NOT_COVERED, type Covered } from "./lasso-overlay"
 import { PageActions } from "./page-actions"
@@ -88,6 +89,8 @@ export class PdfView implements ViewInputHost {
   readonly scroller: HTMLElement
   private readonly column: PageColumn
   private readonly lasso: Lasso
+  // The text box, select text and comment tools (unit 3.1).
+  private readonly tools: ItemTools
   private pictureBusy = false
   private readonly liveCanvas: HTMLCanvasElement
   // The live highlights. WHY a second canvas: the page multiplies it onto the
@@ -157,6 +160,8 @@ export class PdfView implements ViewInputHost {
           saveToolPrefs(prefs)
           // WHY: another tool leaves the selection behind (Q-A 14.4 line 1).
           if (prefs.tool !== "lasso") this.lasso.clear()
+          this.tools.prefsChanged(prefs)
+          this.element.dataset["activeTool"] = prefs.tool
         },
         undo: () => this.undo(),
         redo: () => this.redo(),
@@ -181,19 +186,26 @@ export class PdfView implements ViewInputHost {
           this.toolbar.setZoom(zoom)
           this.toolbar.setScale(scale)
           this.lasso.reposition()
+          this.tools.reposition()
         },
         moved: () => {
           // WHY: the live canvas does not scroll. A remote live stroke must move.
           if (this.remoteLive && this.remoteLive.strokes().length > 0) this.scheduleLivePaint()
           this.lasso.reposition()
+          this.tools.reposition()
         },
         resized: () => {
           this.sizeLiveCanvas()
           this.scheduleLivePaint()
           this.lasso.reposition()
+          this.tools.reposition()
         },
         position: () => this.showPosition(),
-        inkChanged: (surface) => this.lasso.inkChanged(surface.entry.inkKey),
+        inkChanged: (surface) => {
+          this.lasso.inkChanged(surface.entry.inkKey)
+          this.tools?.refreshNotes()
+          this.tools?.select.reposition()
+        },
         pagesChanged: () => {
           this.lasso.pagesChanged()
           this.sidePanel.pagesChanged()
@@ -242,12 +254,29 @@ export class PdfView implements ViewInputHost {
       this.setViewState({ ...this.viewState, toolbarHidden: false })
     })
     stage.append(this.scroller, this.liveHighlight, this.liveCanvas, this.lasso.overlay.element, this.showBarButton)
+    this.tools = new ItemTools({
+      ink: options.ink,
+      column: this.column,
+      stage,
+      scroller: this.scroller,
+      pool: options.pool,
+      colors: () => options.pins.pins("highlighter"),
+      message: (text) => options.onError(text),
+      prefs: () => this.toolbar.current,
+      locked: () => this.viewState.locked,
+      changed: () => options.onInkChange(),
+      undo: () => this.undo(),
+      redo: () => this.redo(),
+    })
     // The panels sit beside the stage. On a narrow screen they lie over it.
     const body = document.createElement("div")
     body.className = "view-body"
     body.append(this.sidePanel.element, stage, this.toolPanel.element)
     view.append(this.toolbar.element, body)
     this.element = view
+    // WHY: the style sheet reads the tool (the icons of comments ignore taps
+    // while the lasso is on).
+    view.dataset["activeTool"] = options.tools.tool
     this.paintViewState()
     const onNarrow = (): void => this.setViewState(this.fitPanels(this.viewState))
     this.narrow.addEventListener("change", onNarrow)
@@ -303,6 +332,7 @@ export class PdfView implements ViewInputHost {
     this.search.destroy()
     this.exportSection.destroy()
     this.lasso.destroy()
+    this.tools.destroy()
     this.input.destroy()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.liveFrame)
@@ -385,6 +415,7 @@ export class PdfView implements ViewInputHost {
     if (state.locked) {
       this.drawCancel()
       this.lasso.clear()
+      this.tools.lockOn()
     }
     this.paintViewState()
     this.options.onViewState(state)
@@ -426,10 +457,12 @@ export class PdfView implements ViewInputHost {
   // ---- Drawing ----------------------------------------------------------------
 
   drawStart(event: PointerEvent): boolean {
+    if (this.tools.consume(event)) return false
     if (this.viewState.locked) return false
     const prefs = this.toolbar.current
     // WHY before the page test: a corner handle can lie outside the page.
     if (prefs.tool === "lasso") return this.lasso.start(event)
+    if (prefs.tool === "text" || prefs.tool === "select-text" || prefs.tool === "comment") return this.tools.start(event)
     const point = this.column.pagePoint(event.clientX, event.clientY)
     if (!point?.inside) return false
     this.options.ink.endStep()
@@ -491,8 +524,18 @@ export class PdfView implements ViewInputHost {
     this.grow.stop()
   }
 
+  // A finger tap (view-input.ts). The text box and comment tools use it.
+  fingerTap(event: PointerEvent): void {
+    this.tools.fingerTap(event)
+  }
+
   drawMove(events: PointerEvent[], predicted: PointerEvent[]): void {
     if (this.lasso.active) return this.lasso.move(events)
+    if (this.tools.active) {
+      const last = events[events.length - 1]
+      if (last) this.tools.move(last)
+      return
+    }
     if (this.eraserLast) {
       for (const e of events) {
         const point = this.column.pagePoint(e.clientX, e.clientY)
@@ -547,6 +590,7 @@ export class PdfView implements ViewInputHost {
     this.hold.stop()
     this.stopGrow()
     if (this.lasso.active) return this.lasso.end(event)
+    if (this.tools.active) return this.tools.end(event)
     if (this.eraserLast) {
       this.eraserLast = null
       this.options.ink.endStep()
@@ -571,6 +615,7 @@ export class PdfView implements ViewInputHost {
     this.hold.stop()
     this.stopGrow()
     this.lasso.cancel()
+    this.tools.cancel()
     this.eraserLast = null
     this.live.cancel()
     this.options.ink.endStep()
@@ -625,6 +670,7 @@ export class PdfView implements ViewInputHost {
   }
 
   private paintLiveStroke(): void {
+    this.tools.refreshNoteVisibility()
     const ctx = this.liveCanvas.getContext("2d")
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -699,7 +745,7 @@ export class PdfView implements ViewInputHost {
         pool: this.options.pool,
         entry,
         pageNumber: index + 1,
-        strokes: this.options.ink.strokes(request.key),
+        content: this.options.ink.content(request.key),
         box: request.box,
         ink: request.ink,
         name: this.options.title,

@@ -35,6 +35,9 @@ export interface ViewInputHost {
   redo(): void
   // True while Lock is on.
   locked(): boolean
+  // One finger touched the page and lifted with no move (a tap). WHY: a finger
+  // never draws, but the text box and comment tools use a tap.
+  fingerTap(event: PointerEvent): void
 }
 
 interface TouchPoint {
@@ -65,6 +68,9 @@ export class ViewInput {
   private velocity = { x: 0, y: 0, time: 0 }
   private inertiaFrame = 0
   private tapTimer = 0
+  // The pointerdown of a finger that may become a tap. A second finger or a
+  // move clears it.
+  private tapCandidate: PointerEvent | null = null
   private gestureZoom: number | null = null
   private wheelTimer = 0
   private readonly taps: TwoFingerTaps
@@ -84,7 +90,9 @@ export class ViewInput {
     // WHY preventDefault: iOS can still start a selection or the magnifier on
     // a long press.
     this.on(el, "touchstart", (e) => this.onTouchStart(e as TouchEvent), { passive: false })
-    this.on(el, "contextmenu", (e) => e.preventDefault())
+    this.on(el, "contextmenu", (e) => {
+      if (!(e.target as Element | null)?.closest?.("[data-no-draw]")) e.preventDefault()
+    })
     // Safari gesture events: a trackpad pinch on the Mac. On the iPad the
     // pointer events handle the pinch, so these only stop the page zoom.
     this.on(el, "gesturestart", (e) => this.onGesture(e, "start"), { passive: false })
@@ -137,6 +145,9 @@ export class ViewInput {
   }
 
   private onTouchStart(e: TouchEvent): void {
+    // WHY: a field or a button on the page (the text box, a comment icon) needs
+    // its own touch to focus and to tap.
+    if ((e.target as Element | null)?.closest?.("[data-no-draw]")) return
     e.preventDefault()
     for (const touch of Array.from(e.changedTouches)) {
       const stylus = (touch as Touch & { touchType?: string }).touchType === "stylus"
@@ -217,6 +228,7 @@ export class ViewInput {
     if (this.drawPointer !== null) return
     this.stopInertia()
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
+    this.tapCandidate = this.touches.size === 1 ? e : null
     this.taps.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp)
     this.scheduleTapTick()
     try {
@@ -246,6 +258,7 @@ export class ViewInput {
     if (this.mode === "pending") {
       const moved = list.some((t) => Math.hypot(t.x - t.startX, t.y - t.startY) > TAP_MAX_MOVE_PX)
       if (!moved) return
+      this.tapCandidate = null
       this.mode = list.length >= 2 ? "pinch" : "scroll"
     }
     if (this.mode === "scroll" && list.length === 1) {
@@ -282,6 +295,9 @@ export class ViewInput {
       if (this.mode === "pinch") this.mode = "none"
       return
     }
+    const tap = this.tapCandidate
+    this.tapCandidate = null
+    if (tap && tap.pointerId === e.pointerId && this.mode === "pending" && e.timeStamp - tap.timeStamp < 600) this.host.fingerTap(e)
     if (this.mode === "scroll" && e.timeStamp - this.velocity.time < 80) this.startInertia(this.velocity.x, this.velocity.y)
     this.resetTouchMode()
   }

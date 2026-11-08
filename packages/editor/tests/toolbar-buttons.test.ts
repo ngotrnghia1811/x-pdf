@@ -14,12 +14,14 @@ describe("toolbar button choice", () => {
     for (const button of TOOLBAR_BUTTONS) expect(parts.has(button.id)).toBe(true)
   })
 
-  it("lists the 19 buttons of the bar with a name and an icon each", () => {
-    expect(TOOLBAR_BUTTONS).toHaveLength(19)
-    expect(new Set(TOOLBAR_BUTTONS.map((b) => b.id)).size).toBe(19)
-    // The lasso sits after the eraser (unit 2.2).
+  it("lists the 22 buttons of the bar with a name and an icon each", () => {
+    expect(TOOLBAR_BUTTONS).toHaveLength(22)
+    expect(new Set(TOOLBAR_BUTTONS.map((b) => b.id)).size).toBe(22)
+    // The lasso sits after the eraser (unit 2.2). The three tools of unit 3.1
+    // follow the lasso.
     const ids = TOOLBAR_BUTTONS.map((b) => b.id)
     expect(ids.indexOf("lasso")).toBe(ids.indexOf("eraser") + 1)
+    expect(ids.slice(ids.indexOf("lasso") + 1, ids.indexOf("lasso") + 4)).toEqual(["select-text", "text", "comment"])
     for (const button of TOOLBAR_BUTTONS) expect(button.name.length).toBeGreaterThan(0)
   })
 
@@ -56,7 +58,7 @@ describe("toolbar button choice", () => {
 describe("parts of the bar that show now", () => {
   it("hides the drawing controls in Lock mode and keeps the rest", () => {
     const parts = shownParts(state({ locked: true }))
-    for (const id of ["pen", "highlighter", "eraser", "lasso", "undo", "redo", "color", "size", "pins"] as const) expect(parts.has(id)).toBe(false)
+    for (const id of ["pen", "highlighter", "eraser", "lasso", "select-text", "text", "comment", "undo", "redo", "color", "size", "pins"] as const) expect(parts.has(id)).toBe(false)
     for (const id of ["side-panel", "files", "fit", "page-number", "bookmark", "search", "lock", "sync", "settings", "fold", "hide"] as const) expect(parts.has(id)).toBe(true)
   })
 
@@ -73,6 +75,23 @@ describe("parts of the bar that show now", () => {
     for (const id of ["color", "pins", "size", "eraser-mode"] as const) expect(parts.has(id)).toBe(false)
     expect(parts.has("lasso")).toBe(true)
     expect(parts.has("undo")).toBe(true)
+  })
+
+  it("gives the text tool a color and a size", () => {
+    const parts = shownParts(state({ tool: "text" }))
+    for (const id of ["color", "pins", "size"] as const) expect(parts.has(id)).toBe(true)
+  })
+
+  it("gives the select text tool a color but no size", () => {
+    const parts = shownParts(state({ tool: "select-text" }))
+    expect(parts.has("color") && parts.has("pins")).toBe(true)
+    expect(parts.has("size")).toBe(false)
+  })
+
+  it("gives the comment tool no color, no pins and no size", () => {
+    const parts = shownParts(state({ tool: "comment" }))
+    for (const id of ["color", "pins", "size"] as const) expect(parts.has(id)).toBe(false)
+    expect(parts.has("comment")).toBe(true)
   })
 
   it("follows the color button for the pins", () => {
@@ -92,6 +111,11 @@ describe("parts of the bar that show now", () => {
 
   it("folds the lasso to the lasso and Undo", () => {
     expect([...shownParts(state({ folded: true, tool: "lasso" }))].sort()).toEqual(["fold", "lasso", "undo"])
+  })
+
+  it("folds a text tool to the tool, its color and Undo", () => {
+    expect([...shownParts(state({ folded: true, tool: "text" }))].sort()).toEqual(["color", "fold", "text", "undo"])
+    expect([...shownParts(state({ folded: true, tool: "comment" }))].sort()).toEqual(["comment", "fold", "undo"])
   })
 
   it("folds the eraser to the eraser and Undo", () => {

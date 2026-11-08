@@ -5,6 +5,7 @@ import { rotationMatrix } from "../pages/rotation"
 import type { MarkRect } from "../search/mark-rects"
 import { canvasBudget } from "./canvas-budget"
 import { InkLayers } from "./ink-layers"
+import { onFontReady } from "./note-font"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels, renderPageEntry } from "./render-page"
 import { RETRY_NOTE } from "./render-plan"
@@ -45,8 +46,12 @@ export class PageSurface {
   renderingPpu = 0
   private token = 0
   private hidden: ReadonlySet<string> | null = null
+  // The text box that the text editor edits. The editor shows its text.
+  private editing: string | null = null
   private readonly array
   private readonly observer: () => void
+  private readonly stopItems: () => void
+  private readonly stopFont: () => void
 
   constructor(
     entry: PageEntry,
@@ -89,11 +94,17 @@ export class PageSurface {
       onInk(this)
     }
     this.array.observe(this.observer)
+    // The text boxes, the text highlights and the comments (unit 3.1).
+    this.stopItems = ink.items.observe(entry.inkKey, this.observer)
+    // WHY: a canvas draws a text box only when the font is loaded.
+    this.stopFont = onFontReady(() => this.paintInk())
     this.updateData()
   }
 
   destroy(): void {
     this.array.unobserve(this.observer)
+    this.stopItems()
+    this.stopFont()
     this.free()
   }
 
@@ -113,7 +124,10 @@ export class PageSurface {
     this.el.dataset["kind"] = this.entry.source.kind === "template" ? this.entry.source.template : this.entry.source.kind
     this.el.dataset["rotation"] = String(this.entry.rotation)
     const strokes = this.ink.strokes(this.entry.inkKey)
+    const items = this.ink.items.list(this.entry.inkKey)
     this.el.dataset["strokes"] = String(strokes.length)
+    // WHY: the browser checks read the count and the kinds of the items.
+    this.el.dataset["items"] = items.map((item) => item.kind).join(",")
     // WHY: the browser checks read which strokes are clean shapes.
     this.el.dataset["shapes"] = strokes.flatMap((stroke) => strokeShape(stroke) ?? []).join(",")
     this.el.dataset["bookmarked"] = String(this.entry.bookmarked)
@@ -243,11 +257,23 @@ export class PageSurface {
     }
   }
 
-  // WHY: the lasso draws the strokes that it drags on the live canvas. The
-  // page canvas must not show them at the old place meanwhile. Pass null to
-  // show all strokes again.
+  // WHY: the lasso draws the strokes and items that it drags on the live
+  // canvas, and the text editor shows the text that it edits. The page canvas
+  // must not show them at the old place meanwhile. Pass null to show all
+  // again.
   setHidden(ids: ReadonlySet<string> | null): void {
     this.hidden = ids
+    this.paintInk()
+  }
+
+  isHidden(id: string): boolean {
+    return this.hidden?.has(id) ?? false
+  }
+
+  // The id of the text box in the editor, or null. The page canvas does not
+  // draw that box meanwhile.
+  setEditing(id: string | null): void {
+    this.editing = id
     this.paintInk()
   }
 
@@ -256,8 +282,10 @@ export class PageSurface {
     const entry = this.entry
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
     const hidden = this.hidden
-    const strokes = this.ink.strokes(entry.inkKey)
-    this.layers.paint(hidden ? strokes.filter((stroke) => !hidden.has(stroke.id)) : strokes, this.pixelsPerUnit, matrix, this.pdfCanvas.width, this.pdfCanvas.height)
+    const editing = this.editing
+    const { strokes, items } = this.ink.content(entry.inkKey)
+    const content = hidden || editing ? { strokes: strokes.filter((stroke) => !hidden?.has(stroke.id)), items: items.filter((item) => item.id !== editing && !hidden?.has(item.id)) } : { strokes, items }
+    this.layers.paint(content, this.pixelsPerUnit, matrix, this.pdfCanvas.width, this.pdfCanvas.height)
     this.countPixels()
   }
 

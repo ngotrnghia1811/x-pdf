@@ -508,8 +508,8 @@ button,
 .view-bar {
   display: flex;
   align-items: center;
-  gap: 0.125rem;
-  padding: 0.375rem 0.5rem;
+  gap: 0;
+  padding: 0.375rem 0.25rem;
   padding-top: calc(0.375rem + env(safe-area-inset-top));
   background: var(--bar);
   border-bottom: 1px solid var(--line);
@@ -531,7 +531,7 @@ button,
 
 .bar-group {
   display: flex;
-  gap: 0.125rem;
+  gap: 0;
   flex: none;
 }
 
@@ -592,13 +592,14 @@ button,
 .size-control {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0;
   flex: none;
 }
 
 /* WHY touch-action none: a drag on the slider never scrolls the page. */
 .size-slider {
-  width: 5.5rem;
+  /* Keep the three new tools in the 1180 px row, with 44 px hit targets. */
+  width: 3rem;
   height: 2.75rem;
   display: flex;
   align-items: center;
@@ -633,8 +634,8 @@ button,
 .size-preview {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  min-width: 2.5rem;
+  gap: 0.125rem;
+  min-width: 0;
 }
 
 .size-dot {
@@ -746,6 +747,72 @@ button,
 .thumb-hl,
 .live-hl {
   mix-blend-mode: multiply;
+}
+
+/* ---- Text boxes (unit 3.1, viewer/text-editor.ts) ----
+   Noto Sans Regular, SIL Open Font License (src/assets/fonts/OFL.txt). The
+   screen and the Export wrap the lines with its advance widths. */
+@font-face {
+  font-family: "Noto Sans";
+  src: url("./assets/fonts/NotoSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+.text-editor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  /* The field sits in page units, so a press on it never reaches the page. */
+  pointer-events: auto;
+  z-index: 3;
+}
+
+.text-edit {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* The wrap adds the advance width of each letter (ink/text-layout.ts). */
+  font-kerning: none;
+  font-variant-ligatures: none;
+  text-rendering: optimizeSpeed;
+  letter-spacing: 0;
+  outline-style: dashed;
+  outline-color: var(--accent, #1f3a6e);
+  -webkit-text-size-adjust: none;
+  touch-action: manipulation;
+}
+
+.text-edit:focus {
+  outline-style: dashed;
+}
+
+/* The grab area for the width. It is wider than the bar that shows. */
+.text-handle {
+  position: absolute;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.text-handle::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: var(--handle-bar, 3px);
+  margin-left: calc(var(--handle-bar, 3px) / -2);
+  border-radius: 999px;
+  background: var(--accent, #1f3a6e);
+  opacity: 0.8;
 }
 
 /* ---- Lasso (viewer/lasso-overlay.ts) ----
@@ -867,9 +934,9 @@ button,
 /* The sync status: Synced, Syncing or Offline. The compact form in the toolbar
    is a dot of the state color. Its title and label hold the word. */
 .sync-status.compact {
-  width: 1.5rem;
+  width: 1rem;
   height: 1.5rem;
-  margin: 0 0.125rem;
+  margin: 0;
   padding: 0;
   border: 0;
   display: inline-flex;
@@ -1073,6 +1140,7 @@ button,
 
 .view-bar .bar-end {
   margin-left: auto;
+  gap: 0;
 }
 
 /* ---- Settings: search and Display ---- */
@@ -1438,8 +1506,8 @@ button,
 }
 
 .bar-button.page-number {
-  min-width: 3.5rem;
-  padding: 0 0.375rem;
+  min-width: 2.75rem;
+  padding: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1853,3 +1921,16 @@ button,
   border-radius: 0.5rem;
   font: inherit;
 }
+/* Typed notes and word selection stay outside the drawing input. */
+.note-icons { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.note-icon { position: absolute; pointer-events: auto; width: 44px; height: 44px; padding: 0; color: #694d00; background: #f5c542; border: 1px solid #7a5b00; border-radius: 5px; font-size: 1.4rem; }
+.pdf-view[data-active-tool="lasso"] .note-icon { pointer-events: none; }
+.comment-card, .text-select-menu { position: absolute; z-index: 8; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; box-shadow: 0 3px 14px #0003; max-width: calc(100% - 8px); }
+.comment-card { width: 300px; }
+.comment-edit { display: block; box-sizing: border-box; width: 100%; min-height: 120px; max-height: 220px; resize: vertical; font: 16px/1.4 "Noto Sans", sans-serif; color: inherit; background: var(--surface); border: 1px solid var(--line); }
+.comment-card button, .text-select-menu button { min-width: 44px; min-height: 44px; }
+.text-select-menu { display: flex; flex-wrap: wrap; gap: 4px; }
+.text-select-colors { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+.text-selection { position: absolute; inset: 0; pointer-events: none; }
+.text-selection span { position: absolute; background: #548cff55; }
+[hidden].comment-card, [hidden].text-select-menu { display: none; }

@@ -1,4 +1,4 @@
-import type { StrokeItem } from "../ink/stroke-model"
+import type { PageInk } from "../ink/page-items"
 import type { Matrix } from "../pages/rotation"
 import { hasHighlighter, paintHighlights, paintPens } from "./ink-paint"
 
@@ -18,17 +18,19 @@ export class InkLayers {
     this.pen.className = penClass
   }
 
-  // Sizes the canvases to `width` x `height` pixels and draws the strokes.
-  paint(strokes: readonly StrokeItem[], pixelsPerUnit: number, matrix: Matrix, width: number, height: number): void {
+  // Sizes the canvases to `width` x `height` pixels and draws the ink. A
+  // picture (`notes`) also draws a small note for each comment. The page shows
+  // a comment as a button instead.
+  paint(content: PageInk, pixelsPerUnit: number, matrix: Matrix, width: number, height: number, notes = false): void {
     if (this.pen.width !== width) this.pen.width = width
     if (this.pen.height !== height) this.pen.height = height
-    paintPens(this.pen, strokes, pixelsPerUnit, matrix)
-    const lit = hasHighlighter(strokes)
+    paintPens(this.pen, content, pixelsPerUnit, matrix, notes)
+    const lit = hasHighlighter(content)
     const wide = lit ? width : 0
     const high = lit ? height : 0
     if (this.highlight.width !== wide) this.highlight.width = wide
     if (this.highlight.height !== high) this.highlight.height = high
-    if (lit) paintHighlights(this.highlight, strokes, pixelsPerUnit, matrix)
+    if (lit) paintHighlights(this.highlight, content, pixelsPerUnit, matrix)
   }
 
   pixels(): number {

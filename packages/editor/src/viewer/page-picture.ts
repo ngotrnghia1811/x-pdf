@@ -1,5 +1,5 @@
 import type { PictureArea } from "../export/picture-area"
-import type { StrokeItem } from "../ink/stroke-model"
+import type { PageInk } from "../ink/page-items"
 import type { PageEntry } from "../pages/page-model"
 import { rotationMatrix, type Matrix } from "../pages/rotation"
 import { paintOnPage } from "./ink-paint"
@@ -14,7 +14,7 @@ import { renderPageEntry } from "./render-page"
 
 export class PictureError extends Error {}
 
-export async function renderPagePicture(pool: PdfPool, entry: PageEntry, strokes: StrokeItem[], area: PictureArea): Promise<Blob> {
+export async function renderPagePicture(pool: PdfPool, entry: PageEntry, content: PageInk, area: PictureArea): Promise<Blob> {
   const canvas = document.createElement("canvas")
   // WHY try/finally: Safari counts the memory of every canvas until it is
   // released. A failed picture must not keep a big canvas.
@@ -26,11 +26,11 @@ export async function renderPagePicture(pool: PdfPool, entry: PageEntry, strokes
     if (result === "cancelled") throw new PictureError("The picture was cancelled. Try again.")
     const ctx = canvas.getContext("2d")
     if (!ctx) throw new PictureError("The browser gave no canvas for the picture.")
-    // The strokes are in the unrotated page. The matrix turns them, then the
+    // The ink is in the unrotated page. The matrix turns them, then the
     // origin moves the area to the corner of the picture.
     const [a, b, c, d, e, f] = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
     const matrix: Matrix = [a, b, c, d, e - area.origin.x, f - area.origin.y]
-    paintOnPage(canvas, strokes, area.pixelsPerUnit, matrix)
+    paintOnPage(canvas, content, area.pixelsPerUnit, matrix)
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"))
     if (!blob) throw new PictureError("The browser could not make a PNG picture.")
     return blob

@@ -259,7 +259,7 @@ describe("the notebook PDF", () => {
   it("is a page that the export can copy with ink", async () => {
     const bytes = await makeNotebookPdf("lined")
     const hash = sha(bytes)
-    const plan: ExportPage[] = [{ id: "p1", source: { kind: "pdf", sha256: hash, n: 1 }, width: 595.28, height: 841.89, rotation: 0, strokes: [PEN] }]
+    const plan: ExportPage[] = [{ id: "p1", source: { kind: "pdf", sha256: hash, n: 1 }, width: 595.28, height: 841.89, rotation: 0, strokes: [PEN], items: [] }]
     const out = await readPdf(await buildExportPdf(plan, hash, { loadBytes: async () => bytes, yieldNow: noWait }))
     expect(out.pages[0]?.operators).toContain("paint:fill")
     expect(out.pages[0]?.operators).toContain("paint:stroke")

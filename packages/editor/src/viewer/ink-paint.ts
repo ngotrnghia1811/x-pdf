@@ -1,8 +1,10 @@
 import { HIGHLIGHTER_ALPHA } from "../app/presets"
+import type { PageInk } from "../ink/page-items"
 import type { FlatPoints } from "../ink/point-codec"
 import { savedOutline, strokeOutline } from "../ink/stroke-outline"
 import type { ShapeKind, StrokeItem } from "../ink/stroke-model"
 import type { Matrix } from "../pages/rotation"
+import { paintNoteGlyphs, paintTextBoxes, paintTextHighlights } from "./item-paint"
 
 // Draws strokes on a canvas.
 
@@ -54,37 +56,46 @@ function prepare(canvas: HTMLCanvasElement, pixelsPerUnit: number, matrix: Matri
   return ctx
 }
 
-export function hasHighlighter(strokes: readonly StrokeItem[]): boolean {
-  return strokes.some((stroke) => stroke.tool === "highlighter")
+// True when the page has a highlighter stroke or a text highlight, so it
+// needs the highlight canvas.
+export function hasHighlighter(content: PageInk): boolean {
+  return content.strokes.some((stroke) => stroke.tool === "highlighter") || content.items.some((item) => item.kind === "hl")
 }
 
-// Draws the highlighter strokes of a page on a canvas that the page multiplies.
-export function paintHighlights(canvas: HTMLCanvasElement, strokes: readonly StrokeItem[], pixelsPerUnit: number, matrix: Matrix = IDENTITY): void {
+// Draws the highlights of a page (highlighter strokes and text highlights) on
+// a canvas that the page multiplies.
+export function paintHighlights(canvas: HTMLCanvasElement, content: PageInk, pixelsPerUnit: number, matrix: Matrix = IDENTITY): void {
   const ctx = prepare(canvas, pixelsPerUnit, matrix)
   if (!ctx) return
+  ctx.globalCompositeOperation = "multiply"
   ctx.globalAlpha = HIGHLIGHTER_ALPHA
-  for (const stroke of strokes) {
+  for (const stroke of content.strokes) {
     if (stroke.tool !== "highlighter") continue
     ctx.fillStyle = stroke.color
     ctx.fill(strokePath(stroke))
   }
   ctx.globalAlpha = 1
+  paintTextHighlights(ctx, content.items)
+  ctx.globalCompositeOperation = "source-over"
 }
 
-// Draws the pen strokes of a page.
-export function paintPens(canvas: HTMLCanvasElement, strokes: readonly StrokeItem[], pixelsPerUnit: number, matrix: Matrix = IDENTITY): void {
+// Draws the pen strokes and the text boxes of a page. A picture also gets a
+// small note for each comment.
+export function paintPens(canvas: HTMLCanvasElement, content: PageInk, pixelsPerUnit: number, matrix: Matrix = IDENTITY, notes = false): void {
   const ctx = prepare(canvas, pixelsPerUnit, matrix)
   if (!ctx) return
-  for (const stroke of strokes) {
+  for (const stroke of content.strokes) {
     if (stroke.tool !== "pen") continue
     ctx.fillStyle = stroke.color
     ctx.fill(strokePath(stroke))
   }
+  paintTextBoxes(ctx, content.items)
+  if (notes) paintNoteGlyphs(ctx, content.items)
 }
 
-// Draws all the strokes on a canvas that already holds the page, for a picture.
-// The highlighter multiplies onto the page like it does on the screen.
-export function paintOnPage(canvas: HTMLCanvasElement, strokes: readonly StrokeItem[], pixelsPerUnit: number, matrix: Matrix = IDENTITY): void {
+// Draws all the ink on a canvas that already holds the page, for a picture.
+// The highlights multiply onto the page like they do on the screen.
+export function paintOnPage(canvas: HTMLCanvasElement, content: PageInk, pixelsPerUnit: number, matrix: Matrix = IDENTITY): void {
   const ctx = canvas.getContext("2d")
   if (!ctx) return
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -92,18 +103,21 @@ export function paintOnPage(canvas: HTMLCanvasElement, strokes: readonly StrokeI
   ctx.setTransform(a * pixelsPerUnit, b * pixelsPerUnit, c * pixelsPerUnit, d * pixelsPerUnit, e * pixelsPerUnit, f * pixelsPerUnit)
   ctx.globalCompositeOperation = "multiply"
   ctx.globalAlpha = HIGHLIGHTER_ALPHA
-  for (const stroke of strokes) {
+  for (const stroke of content.strokes) {
     if (stroke.tool !== "highlighter") continue
     ctx.fillStyle = stroke.color
     ctx.fill(strokePath(stroke))
   }
-  ctx.globalCompositeOperation = "source-over"
   ctx.globalAlpha = 1
-  for (const stroke of strokes) {
+  paintTextHighlights(ctx, content.items)
+  ctx.globalCompositeOperation = "source-over"
+  for (const stroke of content.strokes) {
     if (stroke.tool !== "pen") continue
     ctx.fillStyle = stroke.color
     ctx.fill(strokePath(stroke))
   }
+  paintTextBoxes(ctx, content.items)
+  paintNoteGlyphs(ctx, content.items)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
 }
 

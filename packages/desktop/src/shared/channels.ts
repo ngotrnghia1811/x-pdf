@@ -12,6 +12,7 @@ export const CHANNELS = {
   showInFinder: "x-pdf:show-in-finder",
   setWindowColor: "x-pdf:set-window-color",
   copyImage: "x-pdf:copy-image",
+  copyText: "x-pdf:copy-text",
   // Events from the main process to the page.
   folderChanged: "x-pdf:folder-changed",
   command: "x-pdf:command",

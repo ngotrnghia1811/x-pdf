@@ -1,5 +1,5 @@
 import { cleanColor, START_PINS } from "./pins"
-import { clampSize } from "./sizes"
+import { clampSize, type SizedTool } from "./sizes"
 import { parseTheme, type ThemeChoice } from "./themes"
 import { hiddenToSaved, parseHiddenButtons, type ToolbarButtonId } from "./toolbar-buttons"
 import { clampUiScale } from "./ui-scale"
@@ -7,7 +7,8 @@ import { randomId, type InkTool } from "../ink/stroke-model"
 
 // The small values that stay on this device only, in localStorage.
 
-export type Tool = InkTool | "eraser" | "lasso"
+export type Tool = InkTool | "eraser" | "lasso" | "text" | "select-text" | "comment"
+const TOOLS: readonly Tool[] = ["pen", "highlighter", "eraser", "lasso", "text", "select-text", "comment"]
 export type EraserMode = "whole" | "part"
 
 export interface ToolPick {
@@ -20,6 +21,10 @@ export interface ToolPrefs {
   eraserMode: EraserMode
   pen: ToolPick
   highlighter: ToolPick
+  // The text tool: the color of a new text box and its font size (the width).
+  text: ToolPick
+  // The select text tool: the color of its text highlights. The width is not used.
+  selectText: ToolPick
   eraserSize: number // radius in CSS pixels
 }
 
@@ -67,7 +72,7 @@ export function deviceId(): string {
 
 // WHY any clean color: the picker gives any color (Q-A 13.4 line 4), so the
 // saved color is no longer one of the start colors.
-function pick(tool: InkTool, value: unknown, fallback: string): ToolPick {
+function pick(tool: SizedTool, value: unknown, fallback: string): ToolPick {
   const v = value as Partial<ToolPick> | null
   return { color: cleanColor(v?.color) ?? fallback, width: clampSize(tool, v?.width) }
 }
@@ -77,10 +82,12 @@ function pick(tool: InkTool, value: unknown, fallback: string): ToolPick {
 export function parseToolPrefs(saved: unknown): ToolPrefs {
   const s = saved as Partial<ToolPrefs> | null
   return {
-    tool: s?.tool === "highlighter" || s?.tool === "eraser" || s?.tool === "lasso" ? s.tool : "pen",
+    tool: s?.tool && TOOLS.includes(s.tool) ? s.tool : "pen",
     eraserMode: s?.eraserMode === "part" ? "part" : "whole",
     pen: pick("pen", s?.pen, START_PINS.pen[0] as string),
     highlighter: pick("highlighter", s?.highlighter, START_PINS.highlighter[0] as string),
+    text: pick("text", s?.text, START_PINS.pen[0] as string),
+    selectText: pick("highlighter", s?.selectText, START_PINS.highlighter[0] as string),
     eraserSize: clampSize("eraser", s?.eraserSize),
   }
 }
