@@ -143,7 +143,9 @@ async function installOn(host, head, bundle) {
       [
         `cd ${quote(`${tmp}/src`)} || exit 1`,
         "export npm_config_confirm_modules_purge=false pnpm_config_confirm_modules_purge=false CI=true",
-        "{ pnpm install --frozen-lockfile && pnpm --filter @x-pdf/editor build && pnpm --filter @x-pdf/desktop build && cd packages/desktop && rm -rf release && pnpm exec electron-builder --mac dir --arm64 --publish never; } > ../build.log 2>&1 || { tail -20 ../build.log; exit 1; }",
+        // WHY a full path for the log: the block changes into packages/desktop,
+        // so a relative path names another file after that step.
+        `{ pnpm install --frozen-lockfile && pnpm --filter @x-pdf/editor build && pnpm --filter @x-pdf/desktop build && cd packages/desktop && rm -rf release && pnpm exec electron-builder --mac dir --arm64 --publish never; } > ${quote(`${tmp}/build.log`)} 2>&1 || { tail -20 ${quote(`${tmp}/build.log`)}; exit 1; }`,
         `echo "BUILT=$(find "$PWD/release" -maxdepth 2 -type d -name ${APP} | head -1)"`,
       ].join("\n"),
       1_200_000,
