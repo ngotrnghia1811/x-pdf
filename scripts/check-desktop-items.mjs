@@ -41,7 +41,7 @@ export async function checkDesktopItems(A, page, shot, kit) {
   await page.click('[data-tool="pen"]')
   await page.click('[data-action="tool-panel"]')
   await page.click('[data-action="export"]')
-  await until(() => page.evaluate(() => document.getElementById("message")?.textContent?.startsWith("Exported")), 20_000)
+  await page.waitForFunction(() => document.getElementById("message")?.textContent?.startsWith('Saved "Unit31 (ink).pdf"'), null, { timeout: 20_000 })
   await page.click('[data-action="tool-panel"]')
   const out = await pdfLib.PDFDocument.load(readFileSync(copy))
   const first = out.getPage(0)

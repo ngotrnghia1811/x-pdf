@@ -398,7 +398,7 @@ function rectPath(left, top, right, bottom, perSide = 14) {
 }
 
 async function openSettings(page) {
-  await page.click('[data-action="settings"]')
+  await page.click('[data-action="settings"]:visible')
   await page.waitForSelector(".settings-dialog[open]")
 }
 
@@ -971,6 +971,7 @@ try {
   await main()
 } catch (error) {
   report("FAIL", "the check could not finish", error instanceof Error ? error.message.split("\n")[0] : String(error))
+  console.error(error)
   writeFileSync(path.join(LOG_DIR, "desktop-error.log"), error instanceof Error ? (error.stack ?? error.message) : String(error))
 } finally {
   stopFocusWatch()
