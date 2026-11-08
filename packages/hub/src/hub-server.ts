@@ -13,6 +13,7 @@
 import http from "node:http"
 import https from "node:https"
 import type { IncomingMessage, ServerResponse } from "node:http"
+import { ClientLogFile, handleLogRequest } from "./client-log"
 import { APP_ORIGIN, isAllowedOrigin, isAllowedPlainOrigin } from "./origin-policy"
 import { HUB_HOST, certNames, lanIpv4 } from "./paths"
 import { CA_CONTENT_TYPE, CA_DER_PATH, CA_PEM_PATH, setupPageHtml } from "./setup-page"
@@ -67,7 +68,7 @@ function answerPreflight(req: IncomingMessage, res: ServerResponse): void {
   req.resume()
   if (!isAllowedPlainOrigin(req.headers.origin)) return sendText(res, 403, "Forbidden\n")
   allowAppPage(req, res)
-  res.setHeader("access-control-allow-methods", "GET, HEAD, PUT")
+  res.setHeader("access-control-allow-methods", "GET, HEAD, PUT, POST")
   res.setHeader("access-control-allow-headers", "content-type")
   res.setHeader("access-control-max-age", "600")
   res.writeHead(204)
@@ -90,13 +91,31 @@ export async function startHubServer(options: HubServerOptions): Promise<HubServ
     ...(options.log ? { log: options.log } : {}),
   })
 
+  // WHY here and not in the hub: the log is no sync data. It sits in the data
+  // folder next to rooms/ and files/.
+  const clientLog = new ClientLogFile(options.dataDir)
+  const allowHttps = (origin: string | undefined): boolean => isAllowedOrigin(origin, { hosts, port: options.httpsPort })
+  const answerLog = (req: IncomingMessage, res: ServerResponse, allow: (origin: string | undefined) => boolean): void => {
+    if (!allow(req.headers.origin)) {
+      req.resume()
+      return sendText(res, 403, "Forbidden\n")
+    }
+    void handleLogRequest(req, res, clientLog)
+  }
+
   const httpsServer = https.createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
+    if (new URL(req.url ?? "/", "http://x").pathname === "/log") return answerLog(req, res, allowHttps)
     if (!hub.handleRequest(req, res)) serveStatic(options.staticDir, req, res)
   })
   hub.attach(httpsServer)
 
   const httpServer = http.createServer((req, res) => {
     const pathname = new URL(req.url ?? "/", "http://x").pathname
+    if (pathname === "/log") {
+      if (req.method === "OPTIONS") return answerPreflight(req, res)
+      allowAppPage(req, res)
+      return answerLog(req, res, isAllowedPlainOrigin)
+    }
     if (pathname.startsWith("/files/")) {
       if (req.method === "OPTIONS") return answerPreflight(req, res)
       allowAppPage(req, res)

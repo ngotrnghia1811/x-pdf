@@ -108,6 +108,9 @@ export class ViewInput {
   // ---- Pen and mouse ----------------------------------------------------
 
   private onDown(e: PointerEvent): void {
+    // WHY: a button on the page (the note "Page did not load", a note icon)
+    // takes its own tap. It never starts a stroke or a scroll.
+    if ((e.target as Element | null)?.closest?.("[data-no-draw]")) return
     let kind = this.touchLog.classify(contactOf(e))
     if (kind === "mouse" && e.button !== 0) return
     if (this.host.locked()) kind = "finger"

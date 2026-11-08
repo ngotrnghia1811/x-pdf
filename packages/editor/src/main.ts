@@ -1,4 +1,5 @@
 import "./style.css"
+import { clientLog, startClientLog } from "./app/client-log-setup"
 import { deviceId, forgetViewPrefs, loadHiddenButtons, loadToolPrefs, loadUiScale, loadViewState, saveHiddenButtons, saveUiScale, saveViewState } from "./app/prefs"
 import { ThemeController } from "./app/theme-apply"
 import { THEMES } from "./app/themes"
@@ -31,6 +32,7 @@ import { syncServerUrl } from "./sync/room-link"
 import { countPages, openPdf, type OpenPdf } from "./viewer/pdf-document"
 import { PdfPool } from "./viewer/pdf-pool"
 import { PdfView } from "./viewer/pdf-view"
+import { makeResilientPdf } from "./viewer/resilient-pdf"
 
 // The start of the editor page. Two screens: the file list and the PDF view.
 // The address "#/file/<id>" shows a PDF, so a reload opens the same PDF.
@@ -103,6 +105,7 @@ async function boot(): Promise<void> {
   const libraryStore = await openStoredDoc(LIBRARY_DB)
   const library = new Library(libraryStore.doc)
   const device = deviceId()
+  startClientLog(config ? config.hubHttp : "", device)
   // The buttons that Settings, Toolbar hides. One list for this device.
   let hiddenButtons: ReadonlySet<ToolbarButtonId> = loadHiddenButtons()
   let current: OpenView | null = null
@@ -370,7 +373,16 @@ async function boot(): Promise<void> {
     try {
       const bytes = await getPdfBytes(file.sha256)
       if (!bytes) throw new Error("the PDF file is not on this device")
-      pdf = await openPdf(bytes)
+      // WHY the wrapper: a hung render or a failed worker opens the PDF again
+      // from the bytes of this device (resilient-pdf.ts).
+      pdf = makeResilientPdf(await openPdf(bytes), {
+        reopen: async () => {
+          const again = await getPdfBytes(file.sha256)
+          if (!again) throw new Error("the PDF file is not on this device")
+          return openPdf(again)
+        },
+        log: (kind, text) => clientLog.add(kind, text),
+      })
       store = await openStoredDoc(inkDbName(fileId))
     } catch (error) {
       if (store) await store.close()

@@ -3,12 +3,14 @@ import { strokeShape } from "../ink/stroke-model"
 import { entryShownSize, type PageEntry } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
 import type { MarkRect } from "../search/mark-rects"
+import { canvasBudget } from "./canvas-budget"
 import { paintStrokes } from "./ink-paint"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels, renderPageEntry } from "./render-page"
+import { RETRY_NOTE } from "./render-plan"
 
 // One page of the PDF view: its box, the page canvas, the ink canvas, the
-// search marks and the note "Downloading".
+// search marks, the note "Downloading" and the note "Page did not load".
 //
 // WHY two canvases: the saved ink of a page is drawn again only when it
 // changes, and the page is drawn again only when the scale changes.
@@ -17,6 +19,10 @@ import { canvasPixels, renderPageEntry } from "./render-page"
 
 export type SurfaceResult = "done" | "stale" | "missing"
 
+function area(canvas: HTMLCanvasElement): number {
+  return canvas.width * canvas.height
+}
+
 export class PageSurface {
   readonly el: HTMLElement
   entry: PageEntry
@@ -24,10 +30,17 @@ export class PageSurface {
   private readonly inkCanvas: HTMLCanvasElement
   private readonly marks: HTMLElement
   private readonly note: HTMLElement
+  private readonly retry: HTMLButtonElement
   // The canvas pixels for each page unit now. 0 when the canvases are free.
   pixelsPerUnit = 0
   // The bytes of the PDF of this page are not on this device yet.
   waiting = false
+  // The render failed or timed out. The note "Page did not load" shows. The
+  // column renders the page again after a tap or after a worker restart.
+  failed = false
+  // The scale of the render that runs now, or 0. WHY: a hung render must not
+  // start a new canvas and a new render at each scroll.
+  renderingPpu = 0
   private token = 0
   private hidden: ReadonlySet<string> | null = null
   private readonly array
@@ -37,6 +50,7 @@ export class PageSurface {
     entry: PageEntry,
     private readonly ink: InkDoc,
     onInk: (surface: PageSurface) => void,
+    onRetry: (surface: PageSurface) => void,
   ) {
     this.entry = entry
     this.el = document.createElement("div")
@@ -51,7 +65,23 @@ export class PageSurface {
     this.note.className = "page-note"
     this.note.textContent = "Downloading"
     this.note.hidden = true
-    this.el.append(this.pdfCanvas, this.inkCanvas, this.marks, this.note)
+    // WHY data-no-draw: a tap on the button must not start a stroke
+    // (view-input.ts). WHY pointerup: iOS sends no click after the touchstart
+    // that the view stops.
+    this.retry = document.createElement("button")
+    this.retry.type = "button"
+    this.retry.className = "page-retry"
+    this.retry.dataset["noDraw"] = "1"
+    this.retry.textContent = RETRY_NOTE
+    this.retry.hidden = true
+    this.retry.addEventListener("pointerup", (event) => {
+      event.preventDefault()
+      onRetry(this)
+    })
+    this.retry.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") onRetry(this)
+    })
+    this.el.append(this.pdfCanvas, this.inkCanvas, this.marks, this.note, this.retry)
     this.array = ink.page(entry.inkKey)
     this.observer = () => {
       this.updateData()
@@ -91,18 +121,35 @@ export class PageSurface {
 
   // ---- Canvases -------------------------------------------------------------
 
-  free(): void {
+  private budgetKey(): string {
+    return `page:${this.entry.id}`
+  }
+
+  // The pixels that this page keeps now, for the canvas budget.
+  private countPixels(): void {
+    canvasBudget.set(this.budgetKey(), area(this.pdfCanvas) + area(this.inkCanvas))
+  }
+
+  // Frees the canvases. Returns true when the page had a picture.
+  free(): boolean {
     this.token += 1
     this.waiting = false
+    this.renderingPpu = 0
     this.note.hidden = true
+    this.retry.hidden = true
+    this.failed = false
     delete this.el.dataset["missing"]
-    if (this.pixelsPerUnit === 0 && this.pdfCanvas.width === 0) return
+    delete this.el.dataset["failed"]
+    canvasBudget.set(`${this.budgetKey()}:new`, 0)
+    if (this.pixelsPerUnit === 0 && this.pdfCanvas.width === 0) return false
     this.pixelsPerUnit = 0
     for (const canvas of [this.pdfCanvas, this.inkCanvas]) {
       canvas.width = 0
       canvas.height = 0
     }
+    canvasBudget.set(this.budgetKey(), 0)
     delete this.el.dataset["rendered"]
+    return true
   }
 
   // The bytes may be here now: try again at the next update.
@@ -110,6 +157,42 @@ export class PageSurface {
     if (!this.waiting) return
     this.waiting = false
     delete this.el.dataset["missing"]
+  }
+
+  // The render failed. The page shows the note and waits for a tap, or for a
+  // worker restart. The old canvas, if any, stays.
+  fail(): void {
+    this.failed = true
+    this.retry.hidden = false
+    this.el.dataset["failed"] = "1"
+  }
+
+  clearFailure(): void {
+    this.failed = false
+    this.retry.hidden = true
+    delete this.el.dataset["failed"]
+  }
+
+  // Tells whether iOS dropped the pixels of the page canvas. The canvas has a
+  // white background, so every pixel has an alpha of 255. A pixel with alpha 0
+  // means that the pixels are gone. WHY the middle: it costs one pixel read.
+  pixelsLost(): boolean {
+    if (this.pixelsPerUnit === 0 || this.pdfCanvas.width === 0) return false
+    try {
+      const ctx = this.pdfCanvas.getContext("2d")
+      if (!ctx) return true
+      const data = ctx.getImageData(this.pdfCanvas.width >> 1, this.pdfCanvas.height >> 1, 1, 1).data
+      return data[3] === 0
+    } catch {
+      return false
+    }
+  }
+
+  // Marks the page as not drawn, so the next update renders it again. The old
+  // canvas stays until the new one is ready.
+  forgetRender(): void {
+    this.pixelsPerUnit = 0
+    delete this.el.dataset["rendered"]
   }
 
   // WHY a new canvas: a render into the shown canvas makes it blank until
@@ -122,33 +205,45 @@ export class PageSurface {
     const size = canvasPixels(entry, pixelsPerUnit)
     canvas.width = size.width
     canvas.height = size.height
-    const result = await renderPageEntry(pool, entry, canvas, pixelsPerUnit, "view")
-    if (result === "cancelled" || token !== this.token) {
-      canvas.width = 0
-      canvas.height = 0
-      return "stale"
+    const newKey = `${this.budgetKey()}:new`
+    canvasBudget.set(newKey, area(canvas))
+    this.renderingPpu = pixelsPerUnit
+    let kept = false
+    try {
+      const result = await renderPageEntry(pool, entry, canvas, pixelsPerUnit, "view")
+      if (result === "cancelled" || token !== this.token) return "stale"
+      if (result === "missing") {
+        this.waiting = true
+        this.note.hidden = false
+        this.el.dataset["missing"] = "1"
+        return "missing"
+      }
+      this.note.hidden = true
+      this.clearFailure()
+      delete this.el.dataset["missing"]
+      const old = this.pdfCanvas
+      this.el.replaceChild(canvas, old)
+      old.width = 0
+      old.height = 0
+      this.pdfCanvas = canvas
+      kept = true
+      this.pixelsPerUnit = pixelsPerUnit
+      this.inkCanvas.width = canvas.width
+      this.inkCanvas.height = canvas.height
+      this.paintInk()
+      this.el.dataset["rendered"] = "1"
+      return "done"
+    } finally {
+      // WHY: a canvas that nobody uses must not keep its memory. This also
+      // holds when pdf.js throws.
+      if (!kept) {
+        canvas.width = 0
+        canvas.height = 0
+      }
+      if (token === this.token) this.renderingPpu = 0
+      canvasBudget.set(newKey, 0)
+      this.countPixels()
     }
-    if (result === "missing") {
-      canvas.width = 0
-      canvas.height = 0
-      this.waiting = true
-      this.note.hidden = false
-      this.el.dataset["missing"] = "1"
-      return "missing"
-    }
-    this.note.hidden = true
-    delete this.el.dataset["missing"]
-    const old = this.pdfCanvas
-    this.el.replaceChild(canvas, old)
-    old.width = 0
-    old.height = 0
-    this.pdfCanvas = canvas
-    this.pixelsPerUnit = pixelsPerUnit
-    this.inkCanvas.width = canvas.width
-    this.inkCanvas.height = canvas.height
-    this.paintInk()
-    this.el.dataset["rendered"] = "1"
-    return "done"
   }
 
   // WHY: the lasso draws the strokes that it drags on the live canvas. The

@@ -14,6 +14,7 @@ import type { PageList } from "../pages/page-list"
 import type { TemplateKind } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
 import type { RemoteLiveStroke } from "../sync/live-message"
+import { canvasBudget } from "./canvas-budget"
 import { paintLive } from "./ink-paint"
 import type { JoinCandidate } from "./join-picker"
 import { ExportSection, type ExportSectionHost } from "./export-section"
@@ -294,6 +295,9 @@ export class PdfView implements ViewInputHost {
     this.input.destroy()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.liveFrame)
+    this.liveCanvas.width = 0
+    this.liveCanvas.height = 0
+    canvasBudget.set("live", 0)
   }
 
   // The bytes of a PDF arrived: pages that waited for them render now.
@@ -539,6 +543,7 @@ export class PdfView implements ViewInputHost {
     const box = this.liveCanvas.getBoundingClientRect()
     this.liveCanvas.width = Math.round(box.width * dpr)
     this.liveCanvas.height = Math.round(box.height * dpr)
+    canvasBudget.set("live", this.liveCanvas.width * this.liveCanvas.height)
   }
 
   private scheduleLivePaint(): void {

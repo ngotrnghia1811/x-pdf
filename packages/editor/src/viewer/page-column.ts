@@ -1,11 +1,15 @@
+import { clientLog } from "../app/client-log-setup"
 import { loadViewPrefs, saveViewPrefs } from "../app/prefs"
 import type { InkDoc } from "../ink/ink-doc"
 import { entryShownSize, type PageEntry } from "../pages/page-model"
 import type { PageList } from "../pages/page-list"
 import { unrotatePoint } from "../pages/rotation"
-import { canvasScale, clampZoom, fitWidthScale, layoutPages, pageAt, pagesToRender, PAGE_MARGIN, type Layout } from "./layout"
+import { canvasBudget, chooseWithinBudget, type PageCandidate } from "./canvas-budget"
+import { canvasScale, clampZoom, fitWidthScale, layoutPages, pageAt, pagesInView, pagesToRender, PAGE_MARGIN, type Layout } from "./layout"
 import { PageSurface } from "./page-surface"
+import { needsRender } from "./render-plan"
 import type { PdfPool } from "./pdf-pool"
+import { canvasPixels } from "./render-page"
 
 // The column of pages in the PDF view: the scroll box, one surface for each
 // page of the page list, the layout, the zoom and the rendering.
@@ -67,6 +71,24 @@ export class PageColumn {
   private readonly cleanups: (() => void)[] = []
 
   constructor(private readonly options: ColumnOptions) {
+    // A new worker: pages that failed get one more try without a tap.
+    this.cleanups.push(
+      options.pool.onRestart(() => {
+        for (const surface of this.surfaces) surface.clearFailure()
+        this.scheduleUpdate()
+      }),
+    )
+    // WHY: iOS can drop the pixels of a canvas when the app goes to the
+    // background or under memory pressure. The page then comes back empty.
+    const onShown = (): void => {
+      if (document.visibilityState === "visible") this.recheckPixels("the page came back")
+    }
+    document.addEventListener("visibilitychange", onShown)
+    window.addEventListener("pageshow", onShown)
+    this.cleanups.push(() => {
+      document.removeEventListener("visibilitychange", onShown)
+      window.removeEventListener("pageshow", onShown)
+    })
     this.scroller = document.createElement("div")
     this.scroller.className = "scroller"
     this.content = document.createElement("div")
@@ -147,7 +169,12 @@ export class PageColumn {
       if (surface) {
         surface.setEntry(entry)
       } else {
-        surface = new PageSurface(entry, this.options.ink, (changed) => this.options.events.inkChanged(changed))
+        surface = new PageSurface(
+          entry,
+          this.options.ink,
+          (changed) => this.options.events.inkChanged(changed),
+          (tapped) => this.retryPage(tapped),
+        )
         this.byId.set(entry.id, surface)
         this.content.append(surface.el)
       }
@@ -360,21 +387,65 @@ export class PageColumn {
     this.scheduleUpdate()
   }
 
-  private update(): void {
+  // The page that the user tapped on the note "Page did not load".
+  private retryPage(surface: PageSurface): void {
+    clientLog.add("retry-tap", `page ${this.surfaces.indexOf(surface) + 1}`)
+    surface.clearFailure()
+    surface.forgetRender()
+    this.scheduleUpdate()
+  }
+
+  // Marks the rendered pages whose pixels are gone, so they render again.
+  recheckPixels(reason: string): void {
+    this.surfaces.forEach((surface, index) => {
+      if (!surface.pixelsLost()) return
+      clientLog.add("pixels-lost", `page ${index + 1}, ${reason}`)
+      surface.forgetRender()
+    })
+    this.scheduleUpdate()
+  }
+
+  // The scale of a page canvas on this screen.
+  private scaleOf(surface: PageSurface): number {
+    return canvasScale(entryShownSize(surface.entry), this.layoutValue.scale, window.devicePixelRatio || 1)
+  }
+
+  // The pages that may keep canvases: the visible pages, and the pages before
+  // and after them while the canvas budget allows (canvas-budget.ts).
+  private wantedPages(): Set<number> {
     const top = this.scroller.scrollTop
-    const wanted = new Set(pagesToRender(this.layoutValue, top, top + this.scroller.clientHeight))
+    const bottom = top + this.scroller.clientHeight
+    const inView = new Set(pagesInView(this.layoutValue, top, bottom))
+    const candidates: PageCandidate[] = pagesToRender(this.layoutValue, top, bottom).map((index) => {
+      const surface = this.surfaces[index] as PageSurface
+      const ppu = this.scaleOf(surface)
+      const size = canvasPixels(surface.entry, ppu)
+      return { index, visible: inView.has(index), cost: 2 * size.width * size.height }
+    })
+    return chooseWithinBudget(candidates, canvasBudget.totalOutside("page:"), canvasBudget.limit)
+  }
+
+  private update(): void {
+    const wanted = this.wantedPages()
     this.surfaces.forEach((surface, index) => {
       if (!wanted.has(index)) {
-        surface.free()
+        if (surface.free()) {
+          const found = this.options.pool.find(surface.entry.source)
+          found?.pdf.releasePage(found.index)
+        }
         return
       }
-      if (this.zooming || surface.waiting) return
-      const pixelsPerUnit = canvasScale(entryShownSize(surface.entry), this.layoutValue.scale, window.devicePixelRatio || 1)
-      if (Math.abs(pixelsPerUnit - surface.pixelsPerUnit) <= 1e-3) return
+      const pixelsPerUnit = this.scaleOf(surface)
+      if (!needsRender({ zooming: this.zooming, waiting: surface.waiting, failed: surface.failed, wanted: pixelsPerUnit, shown: surface.pixelsPerUnit, rendering: surface.renderingPpu })) return
       surface.render(this.options.pool, pixelsPerUnit).catch((error: unknown) => {
+        const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+        // WHY a log line for each failure: the hub log tells what happened on an iPad.
+        clientLog.add("render-failed", `page ${index + 1}, ${text}`)
+        surface.fail()
+        this.recheckPixels("after a failed render")
         if (this.renderErrorShown) return
         this.renderErrorShown = true
-        this.options.events.error(`Page ${index + 1} did not render: ${error instanceof Error ? error.message : String(error)}`)
+        this.options.events.error(`Page ${index + 1} did not render: ${text}`)
       })
     })
   }

@@ -1,6 +1,8 @@
+import { clientLog } from "../app/client-log-setup"
 import type { InkDoc } from "../ink/ink-doc"
 import { entryShownSize, type PageEntry } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
+import { canvasBudget } from "./canvas-budget"
 import { paintStrokes } from "./ink-paint"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels, renderPageEntry } from "./render-page"
@@ -16,8 +18,10 @@ import { canvasPixels, renderPageEntry } from "./render-page"
 // The picture draws again about 1 s after the last change.
 
 export const THUMB_CSS_WIDTH = 120
+let thumbCount = 0
 const INK_DELAY_MS = 1000
 const PAUSE_MS = 60
+const BUDGET_RETRY_MS = 2000
 
 export class Thumb {
   readonly el: HTMLElement
@@ -29,6 +33,11 @@ export class Thumb {
   private shownKey = ""
   private inkDirty = false
   private missing = false
+  // The picture was freed because the canvas budget was full. It draws again
+  // when it is in view and the budget allows.
+  trimmed = false
+  // WHY a counter: the canvas budget names the owner of each canvas.
+  private readonly owner = `thumb:${++thumbCount}`
   private inkTimer = 0
   private readonly array
   private readonly observer: () => void
@@ -76,7 +85,7 @@ export class Thumb {
 
   needsDraw(): boolean {
     if (!this.visible) return false
-    if (this.missing) return false
+    if (this.missing || this.trimmed) return false
     return this.shownKey !== this.lookKey() || this.inkDirty
   }
 
@@ -93,6 +102,17 @@ export class Thumb {
       canvas.width = 0
       canvas.height = 0
     }
+    canvasBudget.set(this.budgetKey(), 0)
+  }
+
+  private budgetKey(): string {
+    return this.owner
+  }
+
+  // Frees the picture and waits until it is in view with room in the budget.
+  trim(): void {
+    this.free()
+    this.trimmed = true
   }
 
   destroy(): void {
@@ -126,6 +146,7 @@ export class Thumb {
       this.inkCanvas.width = this.pdfCanvas.width
       this.inkCanvas.height = this.pdfCanvas.height
       this.shownKey = key
+      canvasBudget.set(this.budgetKey(), this.pdfCanvas.width * this.pdfCanvas.height * 2)
     }
     this.inkDirty = false
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
@@ -143,7 +164,7 @@ export class ThumbSet {
   constructor(
     private readonly pool: PdfPool,
     private readonly ink: InkDoc,
-    root: HTMLElement,
+    private readonly root: HTMLElement,
   ) {
     this.seen = new IntersectionObserver(
       (records) => {
@@ -191,17 +212,41 @@ export class ThumbSet {
     void this.pump()
   }
 
+  private inRealView(thumb: Thumb): boolean {
+    const box = thumb.el.getBoundingClientRect()
+    const area = this.root.getBoundingClientRect()
+    return box.bottom > area.top && box.top < area.bottom && box.width > 0
+  }
+
+  // WHY: the pictures far from the view are the first to go when the canvas
+  // budget is full. The pages in the view keep their canvases.
+  private trimFar(): void {
+    for (const thumb of this.thumbs) if (thumb.visible && !thumb.trimmed && !this.inRealView(thumb)) thumb.trim()
+  }
+
+  private untrimNear(): void {
+    for (const thumb of this.thumbs) if (thumb.trimmed && this.inRealView(thumb)) thumb.trimmed = false
+  }
+
   private async pump(): Promise<void> {
     this.running = true
     try {
       for (;;) {
         if (this.dead) return
+        if (canvasBudget.total() > canvasBudget.limit) {
+          this.trimFar()
+          // The budget may free up when the pages leave. Look again soon.
+          window.setTimeout(() => this.wake(), BUDGET_RETRY_MS)
+          return
+        }
+        this.untrimNear()
         const next = [...this.thumbs].find((thumb) => thumb.needsDraw())
         if (!next) return
         try {
           await next.draw(this.pool)
-        } catch {
+        } catch (error) {
           // A broken page gives no picture. The page view shows the error.
+          clientLog.add("thumb-failed", error instanceof Error ? `${error.name}: ${error.message}` : String(error))
           next.visible = false
         }
         await new Promise<void>((resolve) => window.setTimeout(resolve, PAUSE_MS))

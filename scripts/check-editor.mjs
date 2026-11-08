@@ -27,6 +27,7 @@ import { chromium, webkit } from "playwright"
 import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
 import { checkLasso } from "./check-editor-lasso.mjs"
 import { checkPolish2 } from "./check-editor-polish2.mjs"
+import { checkText } from "./check-editor-text.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -232,8 +233,12 @@ const pdfDark = (page, n) =>
     return dark
   }, n)
 
+// - The client log (POST /log) fails while step 12 stops the hub. The lines wait
+//   in the queue of the page, like the sync changes.
 const isExpectedNetworkLog = (text, url) =>
-  (/^Failed to load resource: the server responded with a status of 404/.test(text) && /\/files\/[0-9a-f]{64}$/.test(url)) || /^WebSocket connection to 'wss:\/\/[^']+\/sync\/[^']+' failed/.test(text)
+  (/^Failed to load resource: the server responded with a status of 404/.test(text) && /\/files\/[0-9a-f]{64}$/.test(url)) ||
+  /^WebSocket connection to 'wss:\/\/[^']+\/sync\/[^']+' failed/.test(text) ||
+  (/\/log$/.test(url) && /Failed to load resource|Fetch API cannot load|Load failed/.test(text))
 
 const waitRendered = (page) => page.waitForSelector('.page[data-page="1"][data-rendered="1"]', { timeout: 20_000 })
 
@@ -1290,8 +1295,14 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     // WHY: a run of the steps of one file only, to repair that file fast.
     // `X_PDF_CHECK_ONLY=lasso pnpm check:editor` runs the steps of unit 2.2 alone.
+    // `X_PDF_CHECK_ONLY=text` runs the steps of unit 3.1 alone.
     if (process.env.X_PDF_CHECK_ONLY === "lasso") {
       await checkLasso(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+    if (process.env.X_PDF_CHECK_ONLY === "text") {
+      await checkText(name, page, shot, kit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
@@ -1755,6 +1766,10 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     await checkLasso(name, page, shot, kit)
 
+    // ---- Unit 3.1 ---------------------------------------------------------------
+
+    await checkText(name, page, shot, kit)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     // The first lines of a Playwright error name the call and its selector.
@@ -1765,7 +1780,7 @@ async function checkBrowser(name, launcher, launchOptions) {
 }
 
 // The helpers that the steps of unit 1.6 use (check-editor-polish2.mjs).
-const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, logDir: LOG_DIR }
+const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, logDir: LOG_DIR, hubDataDir: () => dataDir }
 
 // ---- Main ------------------------------------------------------------------------
 

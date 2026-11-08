@@ -1,5 +1,7 @@
 import type { PageSource } from "../pages/page-model"
+import { clientLog } from "../app/client-log-setup"
 import { openPdf, type OpenPdf } from "./pdf-document"
+import { makeResilientPdf } from "./resilient-pdf"
 
 // The PDFs that the pages of one document use: the own PDF, and the other
 // PDFs that joined pages come from.
@@ -20,6 +22,7 @@ export interface PageInPdf {
 export class PdfPool {
   private readonly open = new Map<string, OpenPdf>()
   private readonly opening = new Map<string, Promise<OpenPdf | null>>()
+  private readonly restartListeners = new Set<() => void>()
   private dead = false
 
   constructor(
@@ -28,6 +31,18 @@ export class PdfPool {
     private readonly load: LoadBytes,
   ) {
     this.open.set(ownSha256, own)
+    own.onRestart?.(() => this.emitRestart())
+  }
+
+  // WHY: a document that repaired itself (resilient-pdf.ts) has a new worker.
+  // The views render the pages that failed once more.
+  onRestart(listener: () => void): () => void {
+    this.restartListeners.add(listener)
+    return () => this.restartListeners.delete(listener)
+  }
+
+  private emitRestart(): void {
+    for (const listener of this.restartListeners) listener()
   }
 
   // The PDF if it is open now.
@@ -50,11 +65,19 @@ export class PdfPool {
   private async openFromBytes(sha256: string): Promise<OpenPdf | null> {
     const bytes = await this.load(sha256)
     if (!bytes || this.dead) return null
-    const pdf = await openPdf(bytes)
+    const pdf = makeResilientPdf(await openPdf(bytes), {
+      reopen: async () => {
+        const again = await this.load(sha256)
+        if (!again) throw new Error("the PDF file is not on this device")
+        return openPdf(again)
+      },
+      log: (kind, text) => clientLog.add(kind, `joined ${sha256.slice(0, 8)}: ${text}`),
+    })
     if (this.dead) {
       void pdf.destroy()
       return null
     }
+    pdf.onRestart?.(() => this.emitRestart())
     this.open.set(sha256, pdf)
     return pdf
   }

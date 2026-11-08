@@ -1,6 +1,7 @@
 import * as pdfjs from "pdfjs-dist"
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist"
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
+import { testHooks } from "../app/test-hooks"
 import type { OutlineItem } from "../pages/outline-map"
 import type { Matrix } from "../pages/rotation"
 import type { TextItemLite } from "../search/page-text"
@@ -47,9 +48,16 @@ export interface OpenPdf {
   outline(): Promise<OutlineItem[]>
   // The text items of page `index` (from 0), for the search.
   textItems(index: number): Promise<TextItemLite[]>
+  // Lets pdf.js drop what it keeps for page `index` (operator list, images).
+  // WHY: pdf.js keeps them for every page that it drew. A page that left the
+  // view needs them no more, and the iPad mini 5 has 3 GB of memory.
+  releasePage(index: number): void
   // The transform of the viewport at scale 1: PDF space to the page as shown.
   viewTransform(index: number, turn: number): Matrix | null
   destroy(): Promise<void>
+  // Only a document that repairs itself (resilient-pdf.ts) has this. The
+  // listener runs after the worker was replaced. Returns the remover.
+  onRestart?(listener: () => void): () => void
 }
 
 function viewRotation(page: PDFPageProxy, turn: number): number {
@@ -90,6 +98,9 @@ export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
     async renderPage(index, canvas, pixelsPerUnit, options = {}) {
       const page = pages[index]
       if (!page) return false
+      const fault = testHooks().fault
+      if (fault === "hang") return new Promise<boolean>(() => undefined)
+      if (fault === "fail") throw new Error("forced render failure (test)")
       const slot = `${options.slot ?? "view"}:${index}`
       running.get(slot)?.cancel()
       const origin = options.origin ?? { x: 0, y: 0 }
@@ -120,6 +131,9 @@ export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
         return result
       }
       return walk(roots)
+    },
+    releasePage(index) {
+      pages[index]?.cleanup()
     },
     async textItems(index) {
       const page = pages[index]
@@ -152,21 +166,21 @@ export async function firstPagePicture(bytes: Uint8Array, width: number, height:
     data: bytes.slice(),
     ...DATA_FOLDERS,
   })
+  const canvas = document.createElement("canvas")
   try {
     const page = await (await task.promise).getPage(1)
     const base = page.getViewport({ scale: 1 })
     const scale = Math.min(width / base.width, height / base.height) * pixelRatio
     const viewport = page.getViewport({ scale })
-    const canvas = document.createElement("canvas")
     canvas.width = Math.max(1, Math.round(viewport.width))
     canvas.height = Math.max(1, Math.round(viewport.height))
     await page.render({ canvas, viewport, background: "#ffffff" }).promise
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8))
-    canvas.width = 0
-    canvas.height = 0
     if (!blob) throw new Error("the browser made no picture")
     return blob
   } finally {
+    canvas.width = 0
+    canvas.height = 0
     await task.destroy()
   }
 }

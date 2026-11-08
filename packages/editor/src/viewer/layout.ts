@@ -56,13 +56,19 @@ export function layoutPages(pages: PageSize[], scale: number, viewWidth: number)
   return { scale, contentWidth, contentHeight: y - PAGE_GAP * scale + PAGE_MARGIN * scale, pages: rects }
 }
 
-// The indexes of the pages that touch the band from top to bottom (CSS
-// pixels in the scroll content), plus one page before and one after.
-export function pagesToRender(layout: Layout, top: number, bottom: number): number[] {
+// The indexes of the pages that touch the band from top to bottom (CSS pixels
+// in the scroll content).
+export function pagesInView(layout: Layout, top: number, bottom: number): number[] {
   const visible: number[] = []
   layout.pages.forEach((rect, index) => {
     if (rect.y + rect.height >= top && rect.y <= bottom) visible.push(index)
   })
+  return visible
+}
+
+// The same, plus one page before and one after.
+export function pagesToRender(layout: Layout, top: number, bottom: number): number[] {
+  const visible = pagesInView(layout, top, bottom)
   if (visible.length === 0) return []
   const first = Math.max(0, (visible[0] as number) - 1)
   const last = Math.min(layout.pages.length - 1, (visible[visible.length - 1] as number) + 1)
