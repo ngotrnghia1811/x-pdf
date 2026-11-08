@@ -725,6 +725,132 @@ async function checkBrowser(name, launcher, launchOptions) {
     await a.click('[data-action="back"]')
     await b.click('[data-action="back"]')
 
+    // 19. Unit 2.2: A moves a selected stroke with the lasso. During the drag B shows no
+    // change. After pen up B shows the moved stroke and the old one is gone. An Undo on
+    // A brings it back on B. Then A draws a box with a hold: B shows the clean box live
+    // during the hold, and after pen up. An Undo on A takes it away on B.
+    for (const page of [a, b]) {
+      await page.click(`${rowBook} .row-main`)
+      await waitRendered(page)
+      await page.click('[data-tool="pen"]')
+      // WHY: the view keeps its place, and step 18 left it on page 2.
+      await goToNumber(page, 1)
+      await page.waitForSelector('.page[data-page-id="p1"][data-rendered="1"]', { timeout: 10_000 })
+    }
+    const waitFor = async (check, timeout = 8000) => {
+      const end = Date.now() + timeout
+      while (Date.now() < end) {
+        if (await check()) return true
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      return false
+    }
+    // The pen on A along a path of page fractions, 12 ms between the points.
+    const penPath = (page, points) =>
+      page.evaluate(async (points) => {
+        for (const point of points) {
+          await new Promise((r) => setTimeout(r, 12))
+          window.penFire("pointermove", point)
+        }
+      }, points)
+    const alphaOf = (page, point) => inkAlphaAt(page, "p1", point)
+    const liveGap = (page) =>
+      page.evaluate(() => {
+        const canvas = document.querySelector("canvas.live-ink")
+        const data = window.readPixels(canvas)
+        let minX = canvas.width
+        let minY = canvas.height
+        let maxX = -1
+        let maxY = -1
+        for (let y = 0; y < canvas.height; y++)
+          for (let x = 0; x < canvas.width; x++)
+            if (data[(y * canvas.width + x) * 4 + 3] > 100) {
+              if (x < minX) minX = x
+              if (x > maxX) maxX = x
+              if (y < minY) minY = y
+              if (y > maxY) maxY = y
+            }
+        if (maxX < 0) return null
+        let worst = 0
+        for (const [cx, cy] of [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]]) {
+          let best = 99
+          for (let y = cy - 30; y <= cy + 30; y++)
+            for (let x = cx - 30; x <= cx + 30; x++) if (x >= 0 && y >= 0 && x < canvas.width && y < canvas.height && data[(y * canvas.width + x) * 4 + 3] > 100) best = Math.min(best, Math.hypot(x - cx, y - cy))
+          worst = Math.max(worst, best)
+        }
+        return { worst, width: maxX - minX, height: maxY - minY }
+      })
+    const boxOn = (page) => page.evaluate(() => { const el = document.querySelector(".lasso-box"); return el && el.getClientRects().length > 0 ? Number(el.dataset.count) : 0 })
+    const shapesOn = (page) => pageData(page, "p1", "shapes")
+    const strokesOn = async (page) => Number((await pageData(page, "p1", "strokes")) ?? -1)
+
+    // A draws a V (a stroke with a box in both directions) at the lower middle of page 1.
+    const base19 = await strokesOn(a)
+    await penDown(a, [0.3, 0.65], 191)
+    await penPath(a, [[0.35, 0.68], [0.4, 0.71], [0.45, 0.74], [0.5, 0.75], [0.55, 0.74], [0.6, 0.71], [0.65, 0.68], [0.7, 0.65]])
+    await penUp(a, [0.7, 0.65])
+    const vSeen = await waitFor(async () => (await strokesOn(b)) === base19 + 1)
+    // WHY 0.74 and not 0.75: the outline of the pen rounds the tip of the V a little.
+    const apexOld = [0.5, 0.74]
+    const apexNew = [0.5, 0.64]
+    const aOld = await waitFor(async () => (await alphaOf(b, apexOld)) > 200)
+    // A selects the V with the lasso.
+    await a.click('[data-tool="lasso"]')
+    await penDown(a, [0.22, 0.6], 192)
+    await penPath(a, [[0.5, 0.6], [0.78, 0.6], [0.78, 0.8], [0.5, 0.8], [0.22, 0.8], [0.22, 0.65]])
+    await penUp(a, [0.22, 0.62])
+    const picked19 = await waitFor(async () => (await boxOn(a)) === 1, 4000)
+    const bNoBox = (await boxOn(b)) === 0
+
+    // The drag: from the middle of the box, up by 0.1 of the page.
+    await penDown(a, [0.5, 0.7], 193)
+    await penPath(a, [[0.5, 0.68], [0.5, 0.64], [0.5, 0.6]])
+    await b.waitForTimeout(700)
+    const during = { old: await alphaOf(b, apexOld), now: await alphaOf(b, apexNew), strokes: await strokesOn(b) }
+    const aDuring = { strokes: await strokesOn(a), old: await alphaOf(a, apexOld) }
+    await penUp(a, [0.5, 0.6])
+    const movedOnB = await waitFor(async () => (await alphaOf(b, apexOld)) === 0 && (await alphaOf(b, apexNew)) > 200)
+    const after19 = { old: await alphaOf(b, apexOld), now: await alphaOf(b, apexNew), strokes: await strokesOn(b), strokesA: await strokesOn(a) }
+    await shot(b, "19-lasso-moved")
+    expect(vSeen && aOld && picked19 && bNoBox && during.old > 200 && during.now === 0 && during.strokes === base19 + 1 && aDuring.strokes === base19 + 1 && aDuring.old === 0, `${name}: 19a during the drag of the lasso B shows no change (the selection stays on A)`, `V seen ${vSeen}, B selection box ${!bNoBox}, during the drag on B: old place ${during.old}, new place ${during.now}, strokes ${during.strokes}`)
+    expect(movedOnB && after19.strokes === base19 + 1 && after19.strokesA === base19 + 1, `${name}: 19b after pen up B shows the moved stroke and the old one is gone`, `B old place ${after19.old}, new place ${after19.now}, strokes B ${after19.strokes}, A ${after19.strokesA}`)
+    await a.click('[data-action="undo"]')
+    const backOnB = await waitFor(async () => (await alphaOf(b, apexOld)) > 200 && (await alphaOf(b, apexNew)) === 0)
+    expect(backOnB && (await strokesOn(b)) === base19 + 1, `${name}: 19c an Undo of the move on A puts the stroke back on B`, `old place ${await alphaOf(b, apexOld)}, new place ${await alphaOf(b, apexNew)}`)
+
+    // A draws a rough box with a hold. B shows the clean box during the hold.
+    await a.click('[data-tool="pen"]')
+    const box19 = (() => {
+      const jitter = (i) => 0.0015 * Math.sin(i * 1.7) + 0.0008 * Math.cos(i * 0.9)
+      const corners = [[0.3, 0.1], [0.7, 0.1], [0.7, 0.2], [0.3, 0.2], [0.3, 0.115]]
+      const points = []
+      for (let side = 0; side < 4; side++)
+        for (let i = 1; i <= 10; i++) {
+          const t = i / 10
+          const at = side * 10 + i
+          points.push([corners[side][0] + (corners[side + 1][0] - corners[side][0]) * t + jitter(at), corners[side][1] + (corners[side + 1][1] - corners[side][1]) * t + jitter(at + 5)])
+        }
+      return points
+    })()
+    const shapesBefore19 = await shapesOn(b)
+    await penDown(a, [0.3, 0.1], 194)
+    await penPath(a, box19)
+    const roughGap = await waitFor(async () => (await liveGap(b)) !== null, 3000).then(async () => liveGap(b))
+    await a.waitForTimeout(700)
+    const sharpLive = await waitFor(async () => { const g = await liveGap(b); return g !== null && g.worst <= 2.6 }, 4000)
+    const cleanGap = await liveGap(b)
+    await shot(b, "19-hold-live")
+    expect(roughGap !== null && roughGap.worst > cleanGap.worst && sharpLive, `${name}: 19d during the hold B shows the clean box (sharp corners) on the live layer`, `corner gap on B: rough ${roughGap?.worst.toFixed(1)} px, after the hold ${cleanGap?.worst.toFixed(1)} px`)
+    await penUp(a, [0.3, 0.115])
+    const shapeOnB = await waitFor(async () => (await shapesOn(b)) === (shapesBefore19 ? `${shapesBefore19},box` : "box"))
+    const liveGone = await b.waitForFunction(() => document.querySelector("canvas.live-ink")?.dataset.remote === "0", null, { timeout: 5000 }).then(() => true).catch(() => false)
+    expect(shapeOnB && liveGone && (await strokesOn(b)) === base19 + 2, `${name}: 19e after pen up B shows the saved clean box and no live stroke`, `shapes on B "${await shapesOn(b)}", strokes ${await strokesOn(b)}, live strokes gone ${liveGone}`)
+    await a.click('[data-action="undo"]')
+    const boxGone = await waitFor(async () => (await shapesOn(b)) === shapesBefore19 && (await strokesOn(b)) === base19 + 1)
+    expect(boxGone, `${name}: 19f an Undo of the box on A takes it away on B`, `shapes on B "${await shapesOn(b)}", strokes ${await strokesOn(b)}`)
+    await a.click('[data-action="back"]')
+    await b.click('[data-action="back"]')
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     report("FAIL", `${name}: the steps could not finish`, error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error))

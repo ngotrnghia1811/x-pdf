@@ -348,6 +348,38 @@ async function stroke(page, y, pointerId = 2) {
   )
 }
 
+// A pen path on page 1. The points are fractions of the page. The path gets a
+// small wobble like a hand (px). `hold` is the quiet time before the pen goes up.
+async function penPath(page, points, { hold = 0, pointerId = 21, wobble = 0 } = {}) {
+  await page.evaluate(
+    async ({ points, hold, pointerId, wobble }) => {
+      const rect = document.querySelector('.page[data-page="1"]').getBoundingClientRect()
+      const at = ([x, y], i) => [rect.left + rect.width * x + wobble * Math.sin(i * 0.9), rect.top + rect.height * y + wobble * Math.cos(i * 0.7)]
+      const fire = (type, [x, y]) =>
+        document.querySelector(".scroller").dispatchEvent(
+          new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: "pen", isPrimary: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pressure: 0.5 }),
+        )
+      fire("pointerdown", at(points[0], 0))
+      for (let i = 1; i < points.length; i++) {
+        await new Promise((r) => setTimeout(r, 8))
+        fire("pointermove", at(points[i], i))
+      }
+      if (hold > 0) await new Promise((r) => setTimeout(r, hold))
+      fire("pointerup", at(points[points.length - 1], points.length - 1))
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    },
+    { points, hold, pointerId, wobble },
+  )
+}
+
+// The sides of a rectangle (page fractions), drawn in one go. The end is a
+// little past the start, the way people draw a box. The last side stops short,
+// so a lasso closes the loop with a straight line.
+function rectPath(left, top, right, bottom, perSide = 14) {
+  const side = (a, b) => Array.from({ length: perSide }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / perSide, a[1] + ((b[1] - a[1]) * i) / perSide])
+  return [...side([left, top], [right, top]), ...side([right, top], [right, bottom]), ...side([right, bottom], [left, bottom]), ...side([left, bottom], [left, top + (bottom - top) * 0.05]), [left + 0.004, top + (bottom - top) * 0.02]]
+}
+
 async function openSettings(page) {
   await page.click('[data-action="settings"]')
   await page.waitForSelector(".settings-dialog[open]")
@@ -821,6 +853,48 @@ async function main() {
   const light24 = await until(() => savedColor() === "#e9e9ee", 5000)
   await closeSettings(a3)
   expect(Boolean(nord24) && Boolean(light24) && themed24 === "nord" && bar24 === "rgb(59, 66, 82)", "24 the theme choice colors the app, and the app saves the area color for the window of the next start", `nord saved ${Boolean(nord24)}, data-theme ${themed24}, list bar ${bar24}, light saved ${Boolean(light24)}`)
+
+  // 25. Unit 2.2: a box shape (hold the pen) goes into the Export, and the lasso
+  // Screenshot hands a picture to the Mac. WHY the main process: the page cannot
+  // read the clipboard of the Mac. In test mode the app records the size of the
+  // picture and leaves the real clipboard of the user alone.
+  await library(a3)
+  await openPdf(a3, "New while closed")
+  // Exports and waits until the copy has more than `than` curve operators.
+  const exportCopy = async (than) => {
+    await a3.click('[data-action="tool-panel"]')
+    await a3.click('[data-action="export"]')
+    const made = await until(async () => (await curves()) > than, 20_000)
+    await a3.click('[data-action="tool-panel"]')
+    return Boolean(made)
+  }
+  if (existsSync(copy21)) unlinkSync(copy21)
+  const exported25 = await exportCopy(0)
+  const curves0 = await curves()
+  await penPath(a3, rectPath(0.3, 0.13, 0.7, 0.22), { hold: 700, wobble: 1.4, pointerId: 25 })
+  const shaped25 = await until(() => a3.evaluate(() => document.querySelector('.page[data-page="1"]').dataset.shapes === "box"), 5000)
+  await a3.click('[data-tool="lasso"]')
+  await penPath(a3, rectPath(0.24, 0.1, 0.76, 0.26, 8), { pointerId: 26 })
+  const selected25 = await until(() => a3.evaluate(() => document.querySelector(".lasso-box")?.dataset.count === "1"), 5000)
+  await shot(a3, "A-lasso")
+  const copiedBefore25 = (await A.app.evaluate(() => globalThis.xPdfCopied ?? [])).length
+  if (selected25) await a3.click('[data-action="lasso-screenshot"]')
+  const copied25 = await until(async () => {
+    const list = await A.app.evaluate(() => globalThis.xPdfCopied ?? [])
+    return list.length > copiedBefore25 ? list.at(-1) : false
+  }, 15_000)
+  const note25 = await until(() => a3.evaluate(() => (document.getElementById("message")?.hidden === false ? document.getElementById("message").textContent : "")), 5000)
+  await a3.keyboard.press("Escape")
+  await a3.click('[data-tool="pen"]')
+  expect(
+    Boolean(shaped25) && Boolean(selected25) && Boolean(copied25) && copied25.width >= 400 && copied25.height >= 100 && note25 === "Picture copied",
+    "25a in the Mac app a held box becomes a shape, and the lasso Screenshot hands a picture to the Mac",
+    `box shape ${Boolean(shaped25)}, lasso count ${selected25 ? 1 : 0}, picture ${copied25 ? `${copied25.width}x${copied25.height}` : "none"}, message "${note25}"`,
+  )
+  const grew25 = exported25 ? await exportCopy(curves0) : false
+  expect(exported25 && Boolean(grew25) && sha256(original21) === sha19, "25b Export writes the box shape into the copy, and the original keeps its SHA-256", `curves ${curves0} -> ${await curves()}, original ${sha256(original21).slice(0, 8)} (was ${sha19.slice(0, 8)})`)
+  if (existsSync(copy21)) unlinkSync(copy21)
+  await library(a3)
 
   // 16. The folder tree of A, and the problems of the pages.
   const listing = tree(A.folder, true)

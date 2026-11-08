@@ -25,6 +25,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
+import { checkLasso } from "./check-editor-lasso.mjs"
 import { checkPolish2 } from "./check-editor-polish2.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -1287,6 +1288,14 @@ async function checkBrowser(name, launcher, launchOptions) {
     await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
     expect((await page.locator(".row.file, .row.group").count()) === 0, `${name}: 1 the file list is empty`)
 
+    // WHY: a run of the steps of one file only, to repair that file fast.
+    // `X_PDF_CHECK_ONLY=lasso pnpm check:editor` runs the steps of unit 2.2 alone.
+    if (process.env.X_PDF_CHECK_ONLY === "lasso") {
+      await checkLasso(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+
     // 2. The group Work and the subgroup 2026.
     await page.click('[data-action="new-group"]')
     await answerAsk(page, "Work")
@@ -1742,6 +1751,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     await checkUnit21(name, page, shot, context)
     await checkPolish2(name, page, shot, kit)
 
+    // ---- Unit 2.2 ---------------------------------------------------------------
+
+    await checkLasso(name, page, shot, kit)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     // The first lines of a Playwright error name the call and its selector.
@@ -1752,7 +1765,7 @@ async function checkBrowser(name, launcher, launchOptions) {
 }
 
 // The helpers that the steps of unit 1.6 use (check-editor-polish2.mjs).
-const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb }
+const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, logDir: LOG_DIR }
 
 // ---- Main ------------------------------------------------------------------------
 
