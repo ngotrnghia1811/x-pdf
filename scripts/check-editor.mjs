@@ -28,6 +28,7 @@ import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
 import { checkLasso } from "./check-editor-lasso.mjs"
 import { checkPolish2 } from "./check-editor-polish2.mjs"
 import { checkText } from "./check-editor-text.mjs"
+import { checkPicture } from "./check-editor-picture.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -1348,6 +1349,11 @@ async function checkBrowser(name, launcher, launchOptions) {
     })
 
     // 1. Open the app.
+    const pictureKit = { ...kit, withServerOff: async (work) => {
+      offlineAttempt = true
+      await stopServer()
+      try { await work() } finally { server = await startServer(); offlineAttempt = false }
+    } }
     await page.goto(`${BASE}/`)
     await page.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
     expect((await page.locator(".row.file, .row.group").count()) === 0, `${name}: 1 the file list is empty`)
@@ -1362,6 +1368,11 @@ async function checkBrowser(name, launcher, launchOptions) {
     }
     if (process.env.X_PDF_CHECK_ONLY === "text") {
       await checkText(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+    if (process.env.X_PDF_CHECK_ONLY === "picture") {
+      await checkPicture(name, page, shot, pictureKit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
@@ -1867,6 +1878,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // ---- Unit 3.1 ---------------------------------------------------------------
 
     await checkText(name, page, shot, kit)
+    await checkPicture(name, page, shot, pictureKit)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {

@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url"
 import { chromium, webkit } from "playwright"
 import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
 import { checkSyncedItems } from "./check-sync-items.mjs"
+import { checkSyncedPictures } from "./check-sync-picture.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -850,8 +851,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     const boxGone = await waitFor(async () => (await shapesOn(b)) === shapesBefore19 && (await strokesOn(b)) === base19 + 1)
     expect(boxGone, `${name}: 19f an Undo of the box on A takes it away on B`, `shapes on B "${await shapesOn(b)}", strokes ${await strokesOn(b)}`)
     await checkSyncedItems(name, a, b, shot, { expect, cut, waitStatus })
-    await a.click('[data-action="back"]')
-    await b.click('[data-action="back"]')
+    await checkSyncedPictures(name, a, b, shot, { expect, cut, waitStatus, rowMenu, answerAsk, hubDataDir: () => dataDir })
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {

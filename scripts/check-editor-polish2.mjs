@@ -175,7 +175,7 @@ export async function checkPolish2(name, page, shot, kit) {
   const always41 = await page.evaluate(() => ["files", "settings"].map((id) => { const i = document.querySelector(`input[data-button="${id}"]`); return i ? { id, checked: i.checked, disabled: i.disabled } : null }))
   const note41 = (await page.textContent('.settings-body[data-section="toolbar"]')) ?? ""
   const rows41 = await page.$$eval('.settings-body[data-section="toolbar"] input[data-button]', (nodes) => nodes.length)
-  expect(always41.every((x) => x && x.checked && x.disabled) && note41.includes("Always shown, so you can reach Settings.") && rows41 === 22, `${name}: 41b Files and the cog are checked and cannot change, and all 22 buttons are listed`, `${JSON.stringify(always41)}, ${rows41} rows`)
+  expect(always41.every((x) => x && x.checked && x.disabled) && note41.includes("Always shown, so you can reach Settings.") && rows41 === 23, `${name}: 41b Files and the cog are checked and cannot change, and all 23 buttons are listed`, `${JSON.stringify(always41)}, ${rows41} rows`)
   await page.uncheck('input[data-button="redo"]')
   await page.uncheck('input[data-button="bookmark"]')
   await shot(page, "p2-settings-toolbar")
