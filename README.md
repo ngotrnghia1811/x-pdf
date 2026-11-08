@@ -74,6 +74,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - One edit session is one undo step. Size, color and width changes have their own steps.
   - Select text is separate from the freehand highlighter. Drag over the PDF words to highlight them at once.
     - The ends snap to whole words. Backwards and multi-line drags work too.
+    - The words of one line join into one bar. A sans font measure finds the word edges inside a PDF text run. The search marks use the same measure.
     - The menu has Copy text, Color and Delete. Tap an existing mark to open its menu again.
     - Color uses the highlighter pins. The select tool keeps its own current color.
     - A scanned page has no words to select. There is no OCR.
