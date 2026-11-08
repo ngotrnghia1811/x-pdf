@@ -16,13 +16,16 @@ export function canvasPixels(entry: PageEntry, pixelsPerUnit: number): { width: 
 
 // `slot` names the user of the canvas. Two renders with the same slot and page
 // cancel each other. "missing" means that the PDF bytes are not here yet.
-export async function renderPageEntry(pool: PdfPool, entry: PageEntry, canvas: HTMLCanvasElement, pixelsPerUnit: number, slot: string): Promise<RenderResult> {
+//
+// `origin` draws an area: the top left corner in page units of the page as
+// shown. The canvas then holds that area only.
+export async function renderPageEntry(pool: PdfPool, entry: PageEntry, canvas: HTMLCanvasElement, pixelsPerUnit: number, slot: string, origin?: { x: number; y: number }): Promise<RenderResult> {
   if (entry.source.kind === "template") {
-    drawTemplate(canvas, entry.source.template, entry.width, entry.height, entry.rotation, pixelsPerUnit)
+    drawTemplate(canvas, entry.source.template, entry.width, entry.height, entry.rotation, pixelsPerUnit, origin)
     return "done"
   }
   const found = await pool.findOrOpen(entry.source)
   if (!found) return "missing"
-  const done = await found.pdf.renderPage(found.index, canvas, pixelsPerUnit, { rotation: entry.rotation, slot })
+  const done = await found.pdf.renderPage(found.index, canvas, pixelsPerUnit, { rotation: entry.rotation, slot, ...(origin ? { origin } : {}) })
   return done ? "done" : "cancelled"
 }

@@ -1,4 +1,7 @@
-import type { Tool } from "./prefs"
+import type { InkTool } from "../ink/stroke-model"
+
+// The tools that have a size. The lasso has none.
+export type SizedTool = InkTool | "eraser"
 
 // The size ranges of the slider in the toolbar (Q-A 7.3, Q-A 7.4 line 1).
 // Pure code.
@@ -15,7 +18,7 @@ export interface SizeRange {
   default: number
 }
 
-export const SIZE_RANGES: Record<Tool, SizeRange> = {
+export const SIZE_RANGES: Record<SizedTool, SizeRange> = {
   pen: { min: 0.5, max: 8, step: 0.5, default: 2 },
   highlighter: { min: 4, max: 30, step: 1, default: 12 },
   eraser: { min: 4, max: 40, step: 1, default: 8 },
@@ -24,7 +27,7 @@ export const SIZE_RANGES: Record<Tool, SizeRange> = {
 // A size on the steps of the range. WHY a clamp and no reset: a size that
 // an older build saved (for example the pen "Bold" 3.5) stays when it fits,
 // and comes to the nearest end when it does not.
-export function clampSize(tool: Tool, value: unknown): number {
+export function clampSize(tool: SizedTool, value: unknown): number {
   const range = SIZE_RANGES[tool]
   if (typeof value !== "number" || !Number.isFinite(value)) return range.default
   return snapSize(range, value)

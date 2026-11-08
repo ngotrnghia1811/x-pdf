@@ -38,7 +38,10 @@ export function templateLines(kind: TemplateKind, width: number, height: number)
 
 // Draws the page into a canvas that has the size of the page as shown, after
 // the turn. `pixelsPerUnit` is the canvas pixels for each page unit.
-export function drawTemplate(canvas: HTMLCanvasElement, kind: TemplateKind, width: number, height: number, rotation: Rotation, pixelsPerUnit: number): void {
+//
+// `origin` draws an area: the canvas then starts at this point of the page as
+// shown (page units). The Screenshot of the lasso uses it.
+export function drawTemplate(canvas: HTMLCanvasElement, kind: TemplateKind, width: number, height: number, rotation: Rotation, pixelsPerUnit: number, origin = { x: 0, y: 0 }): void {
   const ctx = canvas.getContext("2d")
   if (!ctx) return
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -46,7 +49,7 @@ export function drawTemplate(canvas: HTMLCanvasElement, kind: TemplateKind, widt
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   const [a, b, c, d, e, f] = rotationMatrix(rotation, { width, height })
   const p = pixelsPerUnit
-  ctx.setTransform(a * p, b * p, c * p, d * p, e * p, f * p)
+  ctx.setTransform(a * p, b * p, c * p, d * p, (e - origin.x) * p, (f - origin.y) * p)
   ctx.strokeStyle = LINE_COLOR
   ctx.lineWidth = LINE_WIDTH
   ctx.beginPath()

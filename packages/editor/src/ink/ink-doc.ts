@@ -103,6 +103,36 @@ export class InkDoc {
     return cuts.length
   }
 
+  // Adds strokes (the copies of Duplicate) in one transaction.
+  addStrokes(key: string, strokes: StrokeItem[]): void {
+    if (strokes.length === 0) return
+    this.doc.transact(() => this.page(key).push(strokes), LOCAL_ORIGIN)
+  }
+
+  // The lasso actions: each stroke with an id in `changes` goes, and its new
+  // stroke (or nothing, for a delete) takes its place in the same transaction.
+  // WHY the same place: the order of the strokes is the order of painting.
+  // WHY a lookup by id now: a stroke that another device erased is not in the
+  // array any more. It is skipped and never comes back. Returns the new
+  // strokes that went in.
+  replaceStrokes(key: string, changes: ReadonlyMap<string, StrokeItem | null>): StrokeItem[] {
+    const array = this.page(key)
+    const found: { index: number; next: StrokeItem | null }[] = []
+    array.toArray().forEach((item, index) => {
+      if (!isStrokeItem(item) || !changes.has(item.id)) return
+      found.push({ index, next: changes.get(item.id) ?? null })
+    })
+    if (found.length === 0) return []
+    this.doc.transact(() => {
+      for (let i = found.length - 1; i >= 0; i--) {
+        const hit = found[i] as { index: number; next: StrokeItem | null }
+        array.delete(hit.index, 1)
+        if (hit.next) array.insert(hit.index, [hit.next])
+      }
+    }, LOCAL_ORIGIN)
+    return found.flatMap((hit) => (hit.next ? [hit.next] : []))
+  }
+
   destroy(): void {
     this.undoManager.destroy()
   }

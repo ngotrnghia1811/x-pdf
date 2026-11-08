@@ -14,9 +14,12 @@ describe("toolbar button choice", () => {
     for (const button of TOOLBAR_BUTTONS) expect(parts.has(button.id)).toBe(true)
   })
 
-  it("lists the 18 buttons of the bar with a name and an icon each", () => {
-    expect(TOOLBAR_BUTTONS).toHaveLength(18)
-    expect(new Set(TOOLBAR_BUTTONS.map((b) => b.id)).size).toBe(18)
+  it("lists the 19 buttons of the bar with a name and an icon each", () => {
+    expect(TOOLBAR_BUTTONS).toHaveLength(19)
+    expect(new Set(TOOLBAR_BUTTONS.map((b) => b.id)).size).toBe(19)
+    // The lasso sits after the eraser (unit 2.2).
+    const ids = TOOLBAR_BUTTONS.map((b) => b.id)
+    expect(ids.indexOf("lasso")).toBe(ids.indexOf("eraser") + 1)
     for (const button of TOOLBAR_BUTTONS) expect(button.name.length).toBeGreaterThan(0)
   })
 
@@ -53,7 +56,7 @@ describe("toolbar button choice", () => {
 describe("parts of the bar that show now", () => {
   it("hides the drawing controls in Lock mode and keeps the rest", () => {
     const parts = shownParts(state({ locked: true }))
-    for (const id of ["pen", "highlighter", "eraser", "undo", "redo", "color", "size", "pins"] as const) expect(parts.has(id)).toBe(false)
+    for (const id of ["pen", "highlighter", "eraser", "lasso", "undo", "redo", "color", "size", "pins"] as const) expect(parts.has(id)).toBe(false)
     for (const id of ["side-panel", "files", "fit", "page-number", "bookmark", "search", "lock", "sync", "settings", "fold", "hide"] as const) expect(parts.has(id)).toBe(true)
   })
 
@@ -63,6 +66,13 @@ describe("parts of the bar that show now", () => {
     expect(parts.has("pins")).toBe(false)
     expect(parts.has("eraser-mode")).toBe(true)
     expect(shownParts(state({ tool: "pen" })).has("eraser-mode")).toBe(false)
+  })
+
+  it("gives the lasso no color, no pins and no size", () => {
+    const parts = shownParts(state({ tool: "lasso" }))
+    for (const id of ["color", "pins", "size", "eraser-mode"] as const) expect(parts.has(id)).toBe(false)
+    expect(parts.has("lasso")).toBe(true)
+    expect(parts.has("undo")).toBe(true)
   })
 
   it("follows the color button for the pins", () => {
@@ -78,6 +88,10 @@ describe("parts of the bar that show now", () => {
   it("shows the unfold button even if the user hid the fold button", () => {
     const parts = shownParts(state({ folded: true, hidden: new Set<ToolbarButtonId>(["fold"]) }))
     expect(parts.has("fold")).toBe(true)
+  })
+
+  it("folds the lasso to the lasso and Undo", () => {
+    expect([...shownParts(state({ folded: true, tool: "lasso" }))].sort()).toEqual(["fold", "lasso", "undo"])
   })
 
   it("folds the eraser to the eraser and Undo", () => {

@@ -17,11 +17,14 @@ import type { RemoteLiveStroke } from "../sync/live-message"
 import { paintLive } from "./ink-paint"
 import type { JoinCandidate } from "./join-picker"
 import { ExportSection, type ExportSectionHost } from "./export-section"
+import { Lasso, type LassoRequest } from "./lasso"
+import { NOT_COVERED, type Covered } from "./lasso-overlay"
 import { PageActions } from "./page-actions"
 import { PageColumn } from "./page-column"
 import type { PdfPool } from "./pdf-pool"
 import { SearchController } from "./search-controller"
 import { SidePanel } from "./side-panel"
+import { takeScreenshot } from "./take-screenshot"
 import { ToolPanel } from "./tool-panel"
 import { Toolbar } from "./toolbar"
 import { ViewInput, type ViewInputHost } from "./view-input"
@@ -81,6 +84,8 @@ export class PdfView implements ViewInputHost {
   readonly element: HTMLElement
   readonly scroller: HTMLElement
   private readonly column: PageColumn
+  private readonly lasso: Lasso
+  private pictureBusy = false
   private readonly liveCanvas: HTMLCanvasElement
   private readonly toolbar: Toolbar
   private readonly live = new LiveStroke()
@@ -138,7 +143,11 @@ export class PdfView implements ViewInputHost {
       },
       {
         back: () => options.onBack(),
-        change: (prefs) => saveToolPrefs(prefs),
+        change: (prefs) => {
+          saveToolPrefs(prefs)
+          // WHY: another tool leaves the selection behind (Q-A 14.4 line 1).
+          if (prefs.tool !== "lasso") this.lasso.clear()
+        },
         undo: () => this.undo(),
         redo: () => this.redo(),
         fitWidth: () => this.column.fitWidth(),
@@ -161,18 +170,22 @@ export class PdfView implements ViewInputHost {
           this.element.dataset["zoom"] = zoom.toFixed(3)
           this.toolbar.setZoom(zoom)
           this.toolbar.setScale(scale)
+          this.lasso.reposition()
         },
         moved: () => {
           // WHY: the live canvas does not scroll. A remote live stroke must move.
           if (this.remoteLive && this.remoteLive.strokes().length > 0) this.scheduleLivePaint()
+          this.lasso.reposition()
         },
         resized: () => {
           this.sizeLiveCanvas()
           this.scheduleLivePaint()
+          this.lasso.reposition()
         },
         position: () => this.showPosition(),
-        inkChanged: () => undefined,
+        inkChanged: (surface) => this.lasso.inkChanged(surface.entry.inkKey),
         pagesChanged: () => {
+          this.lasso.pagesChanged()
           this.sidePanel.pagesChanged()
           this.search.pagesChanged()
           this.showPosition()
@@ -180,6 +193,15 @@ export class PdfView implements ViewInputHost {
         },
         error: (message) => options.onError(message),
       },
+    })
+    this.lasso = new Lasso({
+      ink: options.ink,
+      column: this.column,
+      pins: options.pins,
+      repaint: () => this.scheduleLivePaint(),
+      changed: () => options.onInkChange(),
+      screenshot: (request) => void this.screenshot(request),
+      covered: () => this.coveredByPanels(),
     })
     this.search = new SearchController({
       pool: options.pool,
@@ -207,7 +229,7 @@ export class PdfView implements ViewInputHost {
       this.showBarButton.blur()
       this.setViewState({ ...this.viewState, toolbarHidden: false })
     })
-    stage.append(this.scroller, this.liveCanvas, this.showBarButton)
+    stage.append(this.scroller, this.liveCanvas, this.lasso.overlay.element, this.showBarButton)
     // The panels sit beside the stage. On a narrow screen they lie over it.
     const body = document.createElement("div")
     body.className = "view-body"
@@ -221,11 +243,14 @@ export class PdfView implements ViewInputHost {
     // Cmd+F opens the tool panel and puts the cursor in the search field.
     // Esc closes the panel, unless a menu or a dialog uses the key.
     const onKey = (event: KeyboardEvent): void => {
-      if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "f") {
+      const busy = document.querySelector(".menu, .color-picker, dialog[open]")
+      if (event.key === "Escape" && this.lasso.hasSelection && !busy) {
+        this.lasso.clear()
+      } else if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "f") {
         event.preventDefault()
         if (this.viewState.toolPanel) this.search.focus()
         else this.togglePanel("toolPanel")
-      } else if (event.key === "Escape" && this.viewState.toolPanel && !document.querySelector(".menu, .color-picker, dialog[open]")) {
+      } else if (event.key === "Escape" && this.viewState.toolPanel && !busy) {
         this.setViewState({ ...this.viewState, toolPanel: false })
       }
     }
@@ -265,6 +290,7 @@ export class PdfView implements ViewInputHost {
     this.sidePanel.destroy()
     this.search.destroy()
     this.exportSection.destroy()
+    this.lasso.destroy()
     this.input.destroy()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.liveFrame)
@@ -307,6 +333,16 @@ export class PdfView implements ViewInputHost {
     return this.narrow.matches && state.sidePanel && state.toolPanel ? { ...state, toolPanel: false } : state
   }
 
+  // The width at each side of the stage that an open panel lies over. On a wide
+  // screen the panels sit beside the stage, so nothing is covered.
+  private coveredByPanels(): Covered {
+    if (!this.narrow.matches) return NOT_COVERED
+    const stage = this.scroller.getBoundingClientRect()
+    const side = this.viewState.sidePanel ? this.sidePanel.element.getBoundingClientRect() : null
+    const tools = this.viewState.toolPanel ? this.toolPanel.element.getBoundingClientRect() : null
+    return { left: side ? Math.max(0, side.right - stage.left) : 0, right: tools ? Math.max(0, stage.right - tools.left) : 0 }
+  }
+
   private togglePanel(which: "sidePanel" | "toolPanel"): void {
     const open = !this.viewState[which]
     const other = which === "sidePanel" ? "toolPanel" : "sidePanel"
@@ -316,6 +352,7 @@ export class PdfView implements ViewInputHost {
 
   // A tap on a page picture or a contents entry. A panel over the page closes.
   private pick(id: string): void {
+    this.lasso.clear()
     this.column.goTo(id)
     if (this.narrow.matches && this.viewState.sidePanel) this.setViewState({ ...this.viewState, sidePanel: false })
   }
@@ -328,7 +365,10 @@ export class PdfView implements ViewInputHost {
 
   private setViewState(state: ViewState): void {
     this.viewState = state
-    if (state.locked) this.drawCancel()
+    if (state.locked) {
+      this.drawCancel()
+      this.lasso.clear()
+    }
     this.paintViewState()
     this.options.onViewState(state)
   }
@@ -348,6 +388,8 @@ export class PdfView implements ViewInputHost {
     this.toolPanel.setOpen(state.toolPanel)
     this.search.setOpen(state.toolPanel)
     this.toolbar.setPanels(state.sidePanel, state.toolPanel)
+    // WHY: a panel over the page moves the part of the stage where the menu shows.
+    this.lasso.reposition()
   }
 
   // ---- Zoom ----------------------------------------------------------------
@@ -368,9 +410,11 @@ export class PdfView implements ViewInputHost {
 
   drawStart(event: PointerEvent): boolean {
     if (this.viewState.locked) return false
+    const prefs = this.toolbar.current
+    // WHY before the page test: a corner handle can lie outside the page.
+    if (prefs.tool === "lasso") return this.lasso.start(event)
     const point = this.column.pagePoint(event.clientX, event.clientY)
     if (!point?.inside) return false
-    const prefs = this.toolbar.current
     this.options.ink.endStep()
     if (prefs.tool === "eraser") {
       this.eraserLast = { key: point.key, x: point.x, y: point.y }
@@ -386,6 +430,7 @@ export class PdfView implements ViewInputHost {
   }
 
   drawMove(events: PointerEvent[], predicted: PointerEvent[]): void {
+    if (this.lasso.active) return this.lasso.move(events)
     if (this.eraserLast) {
       for (const e of events) {
         const point = this.column.pagePoint(e.clientX, e.clientY)
@@ -435,6 +480,7 @@ export class PdfView implements ViewInputHost {
 
   drawEnd(event: PointerEvent | null): void {
     this.hold.stop()
+    if (this.lasso.active) return this.lasso.end(event)
     if (this.eraserLast) {
       this.eraserLast = null
       this.options.ink.endStep()
@@ -457,6 +503,7 @@ export class PdfView implements ViewInputHost {
 
   drawCancel(): void {
     this.hold.stop()
+    this.lasso.cancel()
     this.eraserLast = null
     this.live.cancel()
     this.options.ink.endStep()
@@ -510,15 +557,22 @@ export class PdfView implements ViewInputHost {
     const dpr = window.devicePixelRatio || 1
     const layout = this.column.layout
     const s = layout.scale * dpr
-    const paint = (key: string, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind): void => {
+    // Sets the transform of a page (page units), then calls `draw`.
+    const onPage = (key: string, draw: (ctx: CanvasRenderingContext2D) => void): void => {
       const index = this.column.indexOfKey(key)
       const rect = layout.pages[index]
       const entry = this.column.surfaceAt(index)?.entry
-      if (!rect || !entry || points.length === 0) return
+      if (!rect || !entry) return
       // The points are in the unrotated page. The matrix turns them to the page as shown.
       const [a, b, c, d, e, f] = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
+      ctx.save()
       ctx.setTransform(s * a, s * b, s * c, s * d, s * e + (rect.x - this.scroller.scrollLeft) * dpr, s * f + (rect.y - this.scroller.scrollTop) * dpr)
-      paintLive(ctx, points, width, color, highlighter, shape)
+      draw(ctx)
+      ctx.restore()
+    }
+    const paint = (key: string, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind): void => {
+      if (points.length === 0) return
+      onPage(key, () => paintLive(ctx, points, width, color, highlighter, shape))
     }
     const remote = this.remoteLive?.strokes() ?? []
     // WHY the data field: the browser check reads it to find a remote stroke.
@@ -526,6 +580,34 @@ export class PdfView implements ViewInputHost {
     for (const stroke of remote) paint(stroke.page, stroke.points, stroke.width, stroke.color, stroke.tool === "highlighter", stroke.shape)
     const info = this.live.info
     if (info) paint(info.page, [...this.live.points, ...this.live.predicted], info.width, info.color, info.tool === "highlighter", this.live.shape ?? undefined)
+    this.lasso.paint(onPage)
+  }
+
+  // ---- Screenshot ----------------------------------------------------------------
+
+  // The Screenshot of the lasso menu. A failure shows a plain message.
+  private async screenshot(request: LassoRequest): Promise<void> {
+    if (this.pictureBusy) return
+    const index = this.column.indexOfKey(request.key)
+    const entry = this.column.surfaceAt(index)?.entry
+    if (!entry) return
+    this.pictureBusy = true
+    try {
+      const message = await takeScreenshot({
+        pool: this.options.pool,
+        entry,
+        pageNumber: index + 1,
+        strokes: this.options.ink.strokes(request.key),
+        box: request.box,
+        ink: request.ink,
+        name: this.options.title,
+      })
+      if (message) this.options.onError(message)
+    } catch (error) {
+      this.options.onError(`x-pdf could not make the picture. ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      this.pictureBusy = false
+    }
   }
 
   // ---- Undo -------------------------------------------------------------------
@@ -533,13 +615,13 @@ export class PdfView implements ViewInputHost {
   // Lock stops undo and redo too: the buttons hide, and the two-finger taps
   // and Cmd+Z do nothing (Q-A 7.4 line 2).
   undo(): void {
-    if (this.live.active || this.eraserLast || this.viewState.locked) return
+    if (this.live.active || this.eraserLast || this.lasso.active || this.viewState.locked) return
     if (this.options.ink.undoManager.undo()) this.options.onInkChange()
     this.options.ink.endStep()
   }
 
   redo(): void {
-    if (this.live.active || this.eraserLast || this.viewState.locked) return
+    if (this.live.active || this.eraserLast || this.lasso.active || this.viewState.locked) return
     if (this.options.ink.undoManager.redo()) this.options.onInkChange()
     this.options.ink.endStep()
   }

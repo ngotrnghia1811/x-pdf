@@ -64,6 +64,8 @@ export interface XPdfHost {
   // The area color of the theme in use, "#rrggbb". The window takes it as its
   // background now and at the next start, so no white flash shows.
   setWindowColor(color: string): Promise<void>
+  // Puts a PNG picture on the clipboard. The Screenshot of the lasso uses it.
+  copyImage(png: Uint8Array): Promise<void>
   onFolderChange(listener: () => void): void
   onCommand(listener: (command: HostCommand) => void): void
   onState(listener: (state: HostState) => void): void

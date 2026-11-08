@@ -32,6 +32,9 @@ export interface RenderOptions {
   // Renders with the same slot cancel each other. WHY: the view and the
   // pictures of the side panel render the same page at the same time.
   slot?: string
+  // Draws an area and not the whole page: the top left corner of the area, in
+  // page units of the page as shown. The Screenshot of the lasso uses it.
+  origin?: { x: number; y: number }
 }
 
 export interface OpenPdf {
@@ -89,7 +92,8 @@ export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
       if (!page) return false
       const slot = `${options.slot ?? "view"}:${index}`
       running.get(slot)?.cancel()
-      const viewport = page.getViewport({ scale: pixelsPerUnit, rotation: viewRotation(page, options.rotation ?? 0) })
+      const origin = options.origin ?? { x: 0, y: 0 }
+      const viewport = page.getViewport({ scale: pixelsPerUnit, rotation: viewRotation(page, options.rotation ?? 0), offsetX: -origin.x * pixelsPerUnit, offsetY: -origin.y * pixelsPerUnit })
       const render = page.render({ canvas, viewport, background: "#ffffff" })
       running.set(slot, render)
       try {

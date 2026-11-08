@@ -735,6 +735,122 @@ button,
   pointer-events: none;
 }
 
+/* ---- Lasso (viewer/lasso-overlay.ts) ----
+   The layer never takes a press. Only the menu does, so the pen and the mouse
+   reach the pages through the layer. */
+.lasso-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.lasso-layer[hidden] {
+  display: none;
+}
+
+.lasso-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  pointer-events: none;
+}
+
+/* A loop with no ink has no handles: it holds the Screenshot only. */
+.lasso-box[data-ink="false"] .lasso-handle {
+  display: none;
+}
+
+.lasso-handle {
+  position: absolute;
+  width: 0.875rem;
+  height: 0.875rem;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.lasso-handle[data-corner="nw"] {
+  left: -0.5rem;
+  top: -0.5rem;
+}
+
+.lasso-handle[data-corner="ne"] {
+  right: -0.5rem;
+  top: -0.5rem;
+}
+
+.lasso-handle[data-corner="se"] {
+  right: -0.5rem;
+  bottom: -0.5rem;
+}
+
+.lasso-handle[data-corner="sw"] {
+  left: -0.5rem;
+  bottom: -0.5rem;
+}
+
+.lasso-menu {
+  position: absolute;
+  max-width: calc(100% - 0.5rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.18);
+  padding: 0.125rem;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.lasso-actions,
+.lasso-colors {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.lasso-button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lasso-button:hover {
+  background: var(--hover);
+}
+
+.lasso-button.danger {
+  color: var(--danger);
+}
+
+.lasso-swatch {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.lasso-swatch::before {
+  content: "";
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
 /* The sync status: Synced, Syncing or Offline. The compact form in the toolbar
    is a dot of the state color. Its title and label hold the word. */
 .sync-status.compact {

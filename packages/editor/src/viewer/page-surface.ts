@@ -1,4 +1,5 @@
 import type { InkDoc } from "../ink/ink-doc"
+import { strokeShape } from "../ink/stroke-model"
 import { entryShownSize, type PageEntry } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
 import type { MarkRect } from "../search/mark-rects"
@@ -28,6 +29,7 @@ export class PageSurface {
   // The bytes of the PDF of this page are not on this device yet.
   waiting = false
   private token = 0
+  private hidden: ReadonlySet<string> | null = null
   private readonly array
   private readonly observer: () => void
 
@@ -80,7 +82,10 @@ export class PageSurface {
     this.el.dataset["pageId"] = this.entry.id
     this.el.dataset["kind"] = this.entry.source.kind === "template" ? this.entry.source.template : this.entry.source.kind
     this.el.dataset["rotation"] = String(this.entry.rotation)
-    this.el.dataset["strokes"] = String(this.ink.strokes(this.entry.inkKey).length)
+    const strokes = this.ink.strokes(this.entry.inkKey)
+    this.el.dataset["strokes"] = String(strokes.length)
+    // WHY: the browser checks read which strokes are clean shapes.
+    this.el.dataset["shapes"] = strokes.flatMap((stroke) => strokeShape(stroke) ?? []).join(",")
     this.el.dataset["bookmarked"] = String(this.entry.bookmarked)
   }
 
@@ -146,11 +151,21 @@ export class PageSurface {
     return "done"
   }
 
+  // WHY: the lasso draws the strokes that it drags on the live canvas. The
+  // page canvas must not show them at the old place meanwhile. Pass null to
+  // show all strokes again.
+  setHidden(ids: ReadonlySet<string> | null): void {
+    this.hidden = ids
+    this.paintInk()
+  }
+
   paintInk(): void {
     if (this.pixelsPerUnit === 0) return
     const entry = this.entry
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
-    paintStrokes(this.inkCanvas, this.ink.strokes(entry.inkKey), this.pixelsPerUnit, matrix)
+    const hidden = this.hidden
+    const strokes = this.ink.strokes(entry.inkKey)
+    paintStrokes(this.inkCanvas, hidden ? strokes.filter((stroke) => !hidden.has(stroke.id)) : strokes, this.pixelsPerUnit, matrix)
   }
 
   // ---- Search marks -----------------------------------------------------------

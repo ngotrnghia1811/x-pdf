@@ -63,6 +63,17 @@ export function paintStrokes(canvas: HTMLCanvasElement, strokes: StrokeItem[], p
   }
 }
 
+// Draws one saved stroke with its cached outline. The lasso uses it for the
+// strokes that it moves. WHY the cached outline: a move or a resize of the
+// whole canvas transform draws the same outline at another place or size, so
+// a drag costs one fill for each stroke and builds no new outline.
+export function paintSaved(ctx: CanvasRenderingContext2D, stroke: StrokeItem): void {
+  ctx.globalAlpha = stroke.tool === "highlighter" ? HIGHLIGHTER_ALPHA : 1
+  ctx.fillStyle = stroke.color
+  ctx.fill(strokePath(stroke))
+  ctx.globalAlpha = 1
+}
+
 // Draws the stroke in progress. The transform maps page units to the pixels
 // of the live canvas.
 export function paintLive(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind): void {

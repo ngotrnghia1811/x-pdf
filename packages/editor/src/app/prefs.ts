@@ -7,7 +7,7 @@ import { randomId, type InkTool } from "../ink/stroke-model"
 
 // The small values that stay on this device only, in localStorage.
 
-export type Tool = InkTool | "eraser"
+export type Tool = InkTool | "eraser" | "lasso"
 export type EraserMode = "whole" | "part"
 
 export interface ToolPick {
@@ -77,7 +77,7 @@ function pick(tool: InkTool, value: unknown, fallback: string): ToolPick {
 export function parseToolPrefs(saved: unknown): ToolPrefs {
   const s = saved as Partial<ToolPrefs> | null
   return {
-    tool: s?.tool === "highlighter" || s?.tool === "eraser" ? s.tool : "pen",
+    tool: s?.tool === "highlighter" || s?.tool === "eraser" || s?.tool === "lasso" ? s.tool : "pen",
     eraserMode: s?.eraserMode === "part" ? "part" : "whole",
     pen: pick("pen", s?.pen, START_PINS.pen[0] as string),
     highlighter: pick("highlighter", s?.highlighter, START_PINS.highlighter[0] as string),

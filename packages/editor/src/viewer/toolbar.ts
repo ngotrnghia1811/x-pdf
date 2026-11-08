@@ -3,7 +3,7 @@ import { addPin, removePin, type PinResult, type PinStore } from "../app/pins"
 import { colorName } from "../app/presets"
 import type { InkTool } from "../ink/stroke-model"
 import type { Tool, ToolPrefs } from "../app/prefs"
-import { SIZE_RANGES } from "../app/sizes"
+import { SIZE_RANGES, type SizedTool } from "../app/sizes"
 import { shownParts, type BarPart, type ToolbarButtonId } from "../app/toolbar-buttons"
 import { ColorPicker } from "./color-picker"
 import { PinBar } from "./pin-bar"
@@ -120,6 +120,7 @@ export class Toolbar {
       ["pen", "Pen", "pen"],
       ["highlighter", "Highlighter", "highlighter"],
       ["eraser", "Eraser", "eraser"],
+      ["lasso", "Lasso", "lasso"],
     ] as const) {
       const el = button(name, "bar-button tool", iconName)
       el.dataset["tool"] = tool
@@ -367,8 +368,14 @@ export class Toolbar {
 
   // ---- Size and drawing ---------------------------------------------------
 
+  // The tool that the size slider shows. The lasso has no slider, so the value
+  // is never used for it.
+  private get sizeTool(): SizedTool {
+    return this.prefs.tool === "lasso" ? "pen" : this.prefs.tool
+  }
+
   private setSize(value: number): void {
-    const { tool } = this.prefs
+    const tool = this.sizeTool
     const next: ToolPrefs = tool === "eraser" ? { ...this.prefs, eraserSize: value } : { ...this.prefs, [tool]: { ...this.prefs[tool], width: value } }
     this.prefs = next
     this.paintPreview()
@@ -382,7 +389,7 @@ export class Toolbar {
   }
 
   private paintPreview(): void {
-    const { tool } = this.prefs
+    const tool = this.sizeTool
     if (tool === "eraser") this.slider.preview("#6e6e73", this.prefs.eraserSize * 2, true)
     else this.slider.preview(this.prefs[tool].color, this.prefs[tool].width * this.scale, false)
   }
@@ -411,7 +418,8 @@ export class Toolbar {
     this.modeButton.title = whole ? "Eraser mode: whole stroke. Tap to erase part of a stroke." : "Eraser mode: part of a stroke. Tap to erase the whole stroke."
     this.modeButton.setAttribute("aria-label", this.modeButton.title)
 
-    this.slider.show(SIZE_RANGES[tool], tool === "eraser" ? this.prefs.eraserSize : this.prefs[tool].width)
+    const sized = this.sizeTool
+    this.slider.show(SIZE_RANGES[sized], sized === "eraser" ? this.prefs.eraserSize : this.prefs[sized].width)
     this.paintPreview()
 
     if (tool !== "eraser") {

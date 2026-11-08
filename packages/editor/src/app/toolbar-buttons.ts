@@ -11,6 +11,7 @@ export type ToolbarButtonId =
   | "pen"
   | "highlighter"
   | "eraser"
+  | "lasso"
   | "undo"
   | "redo"
   | "fit"
@@ -40,6 +41,7 @@ export const TOOLBAR_BUTTONS: readonly ToolbarButtonInfo[] = [
   { id: "pen", name: "Pen", icon: "pen", always: false },
   { id: "highlighter", name: "Highlighter", icon: "highlighter", always: false },
   { id: "eraser", name: "Eraser", icon: "eraser", always: false },
+  { id: "lasso", name: "Lasso", icon: "lasso", always: false },
   { id: "undo", name: "Undo", icon: "undo", always: false },
   { id: "redo", name: "Redo", icon: "redo", always: false },
   { id: "fit", name: "Fit width", icon: "fit", always: false },
@@ -89,7 +91,7 @@ export interface BarState {
 }
 
 // The tools and the controls that change the drawing hide in Lock mode (Q-A 7.4).
-const DRAWING: readonly ToolbarButtonId[] = ["pen", "highlighter", "eraser", "undo", "redo", "color", "size"]
+const DRAWING: readonly ToolbarButtonId[] = ["pen", "highlighter", "eraser", "lasso", "undo", "redo", "color", "size"]
 
 // The parts of the bar that show now. The folded bar keeps the current tool,
 // its color, Undo and the button that unfolds (Q-A 13.4 line 1).
@@ -98,6 +100,12 @@ export function shownParts(state: BarState): Set<BarPart> {
   const shown = new Set<BarPart>(TOOLBAR_BUTTONS.filter((b) => b.always || !state.hidden.has(b.id)).map((b) => b.id))
   if (state.locked) for (const id of DRAWING) shown.delete(id)
   if (state.tool === "eraser") shown.delete("color")
+  // WHY: the lasso has no color and no width. The Color button of its own menu
+  // recolors the selection.
+  if (state.tool === "lasso") {
+    shown.delete("color")
+    shown.delete("size")
+  }
   if (shown.has("color")) shown.add("pins")
   if (state.tool === "eraser" && shown.has("eraser")) shown.add("eraser-mode")
   if (state.folded) {

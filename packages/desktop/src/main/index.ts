@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename } from "node:fs/promises"
 import path from "node:path"
-import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron"
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent } from "electron"
 import type { DesktopSettings, HostCommand, HostState } from "../../../editor/src/host/host-api"
 import { CHANNELS } from "../shared/channels"
 import { setAppMenu } from "./app-menu"
@@ -33,6 +33,9 @@ let testTrashCount = 0
 // WHY: scripts/check-desktop.mjs reads the Show in Finder calls of a test run.
 const shown: string[] = []
 ;(globalThis as { xPdfShown?: string[] }).xPdfShown = shown
+// WHY: scripts/check-desktop.mjs reads the pictures that a test run "copied".
+const copied: { width: number; height: number }[] = []
+;(globalThis as { xPdfCopied?: { width: number; height: number }[] }).xPdfCopied = copied
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -130,6 +133,20 @@ function setWindowColor(color: string): void {
   saveWindowColor(paths.windowColorFile, color)
 }
 
+// The Screenshot of the lasso (unit 2.2): a PNG goes to the clipboard.
+// WHY no write in a test run: a check must not replace the clipboard of the
+// user. The run keeps the size of the picture for the check to read.
+async function copyImage(png: Uint8Array): Promise<void> {
+  const image = nativeImage.createFromBuffer(Buffer.from(png))
+  if (image.isEmpty()) throw new Error("The picture is empty.")
+  if (paths.test) {
+    copied.push(image.getSize())
+    return
+  }
+  // WHY ClipboardItem: Electron 44 writes the clipboard with this API.
+  await clipboard.write([new ClipboardItem({ "image/png": new Blob([Buffer.from(png)], { type: "image/png" }) })])
+}
+
 async function openFiles(): Promise<void> {
   const options: Electron.OpenDialogOptions = { title: "Open PDF", properties: ["openFile", "multiSelections"], filters: [{ name: "PDF", extensions: ["pdf"] }] }
   const answer = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
@@ -156,6 +173,7 @@ function registerIpc(): void {
   handle(CHANNELS.writeInkCopy, (relative: string, bytes: Uint8Array) => agent.writeInkCopy(relative, bytes))
   handle(CHANNELS.showInFinder, (relative: string) => showInFinder(relative))
   handle(CHANNELS.setWindowColor, (color: string) => setWindowColor(color))
+  handle(CHANNELS.copyImage, (png: Uint8Array) => copyImage(png))
 }
 
 // WHY only the first window: a later window comes from a click of the user
