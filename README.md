@@ -63,15 +63,45 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Pen 0.5 to 8, highlighter 4 to 30, eraser 4 to 40 screen px. The dot beside the slider shows the size.
     - Old strokes keep their width.
   - The eraser has two modes: whole stroke and part of a stroke.
+  - Hold to shape: draw a line, a box, a circle or an oval, then hold the pen still for 0.5 s at the end.
+    - The stroke turns into a clean shape at once, while the pen is still down. Lift the pen to keep it. More movement after the shape does not change it.
+    - If no shape fits, nothing changes. The detector refuses writing, zigzags, scribbles, spirals and half circles. A missed shape costs less than a false shape.
+    - A line within 3 degrees of horizontal or vertical snaps to it on the screen. A box or an oval within 3 degrees of the axes snaps too. A turned box stays turned.
+    - The highlighter makes only a straight line. A highlighter circle stays as drawn. Use it to mark one line of text.
+    - The mouse on a Mac works the same way, with the button held still. There is no shape tool.
+    - The other screens show the clean shape while you hold. A device with an older build skips the new live message and shows the stroke at pen up.
+    - A shape is a normal stroke with the extra field `shape` (`line`, `box` or `ellipse`). `v` stays 1, so an older build draws it as a normal stroke.
+      - A shape has sharp corners. One function (`outlineOptions` in `ink/stroke-outline.ts`) sets the outline for the screen, the live layer, the page pictures and Export. The corner has a round join of half the line width.
+      - The eraser, the lasso, Export, undo and sync work on a shape. A part erase makes normal pieces that keep the field `shape`, so a box keeps sharp corners.
+  - Lasso: the Lasso button is after the Eraser. Draw a loop around ink with the stylus or the mouse.
+    - A stroke with more than half of its length inside the loop is selected. A dashed box with 4 corner handles shows around the selection. The loop closes with a straight line.
+    - The lasso selects pen strokes, highlighter strokes and shapes. A loop that is too short, a tap outside the box, Esc, a change of tool, Lock or a page pick clears the selection.
+    - Drag inside the box to move. Drag a corner to resize. The size keeps its proportions, the opposite corner stays, and the line width scales with it. The box stays inside the page.
+    - The menu above the box (below it if there is no room) has Color, Duplicate, Delete and Screenshot.
+      - Color shows the pinned colors. A highlighter stroke takes the color and stays see-through.
+      - Duplicate puts copies 16 page units right and down. The selection moves to the copies.
+    - A loop with no ink in it shows only Screenshot. A finger still scrolls and pinches. Taps on the menu work with a finger, the stylus and the mouse.
+    - Each move, resize, Color, Duplicate and Delete is one undo step of this device. Other screens show the result when you lift the pen, not during the drag.
+    - The selection is view state of this device. It never enters Yjs. If another device erases a selected stroke, the stroke leaves the selection.
+    - Merge result, by design: a stroke never changes in place. A move is a delete of the old stroke and an insert of a new stroke with a new id.
+      - If two devices move the same stroke while offline, both copies stay.
+      - If one device erases a stroke while the other moves it, the moved stroke stays.
+      - No stroke is lost. A stroke that another device erased is never put back by a move.
+  - Screenshot (in the lasso menu) makes a PNG of the area of the dashed box. It holds the PDF page (or the lined or grid page) and the ink, as the screen shows them, with the page turn.
+    - The picture has 2 pixels for each page unit (144 dpi) and at most 4096 pixels on the longer side. The page part is drawn again with pdf.js at that size, so a low zoom does not make it blurry.
+    - The dashed box, the handles and the menu are not in the picture. Around the ink there is a margin of 3 page units.
+    - The Mac app copies the picture to the clipboard and shows "Picture copied". An iPad opens the share sheet with the file (Copy, Save Image, Save to Files). A desktop browser copies to the clipboard. If it cannot, it downloads the file.
+    - The file name is `<PDF name> page <N>.png`. The picture never goes into the PDF or the PDF folder. The code of the delivery is in one file, `export/deliver-picture.ts`.
+    - A failed Screenshot shows one plain line.
   - Undo and redo act only on the strokes of this device. Use the buttons, Cmd+Z and Cmd+Shift+Z, a two-finger double tap (undo) or a two-finger triple tap (redo).
   - Undo after a double tap comes about 0.45 s later, because the page waits for a third tap.
-  - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools, the color button, the pins, the slider, Undo and Redo hide.
+  - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools (Pen, Highlighter, Eraser and Lasso), the color button, the pins, the slider, Undo and Redo hide. Lock clears a lasso selection.
     - Lock holds for all PDFs on this device and stays after a restart. It does not sync. Strokes from other devices still show.
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
     - The pen still draws with the last tool while the toolbar is hidden.
   - The toolbar shows icons, no words. The name of a button shows when the pointer rests on it. A screen reader reads the same name. The page number stays as text, "12 / 240".
     - At UI scale 100% the toolbar has 1 row at 1180 px width and at the Mac window width of 1200 px. At 768 px width it has 2 rows. Each button has 44 px.
-    - From the left: side panel, Files, Pen, Highlighter, Eraser, Undo, Redo, Fit width, page number, bookmark, search, color, pinned colors, size slider, Lock, sync status, Settings, fold and hide.
+    - From the left: side panel, Files, Pen, Highlighter, Eraser, Lasso, Undo, Redo, Fit width, page number, bookmark, search, color, pinned colors, size slider, Lock, sync status, Settings, fold and hide.
     - The sync status is a small dot. Its name is Synced, Syncing or Offline. The zoom in percent is in the name of the Fit button.
     - The fold button shrinks the toolbar to a small bar. It has the current tool, its color, Undo and the unfold button. Each device keeps its own fold, also after a restart.
     - Settings, Toolbar has a check box for each button. An unchecked button leaves the toolbar. Files and the cog always stay. Reset shows all buttons. Each device keeps its own choice.
@@ -80,7 +110,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - One color button shows the color of the current tool. A tap opens the picker: a grid of 24 colors, a color input that opens the color wheel of the system, and the Pin button.
     - A pin is a color button on the toolbar. One tap picks the color. The picker stays open after a pick. Esc, a second tap on the color button or a tap outside closes it.
     - Pin puts the current color on the toolbar. A long press of 0.5 s (finger, stylus or mouse) or a right-click on a pin removes it. No question follows, and the press does not pick the color.
-    - The pen and the highlighter each have their own pins and their own current color. The eraser has no color. The highlighter stays see-through in every color.
+    - The pen and the highlighter each have their own pins and their own current color. The eraser and the lasso have no color. The highlighter stays see-through in every color. The lasso has no size slider.
     - The start pins are 6 pen colors and 3 highlighter colors. Each tool holds 12 pins at most. At the limit the picker says "12 pins at most. Remove one first."
     - The pins sync to all devices through the library. If two devices change the pins at the same time, the last write stays. The current color of each tool is per device.
     - Old strokes keep their colors. Export draws any color.
@@ -150,6 +180,9 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - While you draw, the other devices with the same PDF open show the stroke at once.
   - The live stroke is not saved. The stroke enters the ink of the PDF when the pen lifts.
   - A live stroke goes away when the saved stroke arrives, when the sender cancels, or after 2 s with no new points.
+  - Hold to shape (unit 2.2): the live message can carry `shape` and `reset`. A message with `reset` replaces all points of the live stroke with the clean shape. A device that cannot read the field skips it.
+  - A lasso move, resize, Color, Duplicate and Delete write at pen up in one transaction. The other devices show no change during the drag.
+  - Two devices that move the same stroke while offline keep both copies. If one device erases a stroke while the other moves it, the moved stroke stays.
 - Each device keeps a full copy:
   - After the file list syncs, the device syncs the ink of every PDF, not only the open one.
   - The device downloads the PDF bytes that it lacks and uploads the bytes that the hub lacks.
@@ -356,6 +389,14 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `themes.test.ts`: the table of colors, System that follows `prefers-color-scheme` (`resolveTheme`), the `:root` block of `style.css` that equals Light, and the contrast of 20 pairs of text and ground in each theme (at least 4.5 to 1).
     - `page-copy.test.ts`: copy pages (new ids, new stroke ids, after or before, source and rotation, no bookmark, one Undo, two devices, a stroke from another device during the copy), delete many pages (one Undo, never all pages), the marks of the select mode, and Export of a copied page.
     - `packages/desktop/tests/window-color.test.ts`: the window color file.
+  - The unit 2.2 tests cover:
+    - `shape-detect.test.ts`: 12 seeded hand paths for each case. Positive: lines at 7 angles, boxes (straight and turned 20, 35 and 70 degrees), circles, ovals (straight and turned), and a highlighter line. Negative (must give no shape): the letters o, l, e and m (small and large), a word, a zigzag, a scribble, a spiral, a half circle, an out-and-back line, a triangle, a check mark, an L, a U, an S, an arc, a tiny line, a dot, a tiny circle, a thin loop and a double circle. The line snap at 2.5 and 5 degrees.
+    - `shape-live.test.ts`: the hold timer with a fake clock, the live stroke that a shape replaces, the live message with `reset` and an unknown shape word, the stroke field `shape`, and the outline options of a shape and of a normal stroke.
+    - `lasso-select.test.ts`: a point in a loop (concave loop, loop that crosses itself), the rule "more than half of the length", and the speed with 300 strokes.
+    - `lasso-transform.test.ts`: bounds, move inside the page, resize with proportions, the opposite corner fixed, the minimum size, the page bounds, the width scale, and the copy offset.
+    - `lasso-ink.test.ts`: move, resize, Color, Duplicate and Delete each make one undo step. A remote change never enters the undo stack. A stroke that another device erased is not put back. The merge results of the lasso.
+    - `lasso-picture.test.ts`: the area of the Screenshot with the page turned 0, 90, 180 and 270 degrees, the cap of 4096 pixels, the file name, and the place of the menu.
+    - `toolbar-buttons.test.ts` changed: 19 buttons, the Lasso after the Eraser, and no color, pins or slider for the Lasso.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -382,7 +423,16 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - 43: the six themes and System (`page.emulateMedia`). The frame colors change. The PDF page, a lined page and the ink keep their pixels.
     - 44: the select mode (mark, Copy, Undo, Delete with the question, Undo, all pages marked, Done, a closed panel). 45: the nested page menu (After, Before, Copy of this page, Rotate). 46: Lock.
     - The steps changed three older steps: the page menu helper opens the fold first, step 7b taps a pin (`.pin[data-color="#1f4fbf"]`) and step 16 looks for `.color-button` and `.pin`. Step 18a lists the Settings section Toolbar.
+  - Unit 2.2 steps L1 to L9 (`scripts/check-editor-lasso.mjs`). All input is synthetic Pointer Events of type `pen` or `mouse`, on seeded rough paths.
+    - L1: a rough line, box, circle and oval with a 0.6 s hold become shapes (`data-shapes` of the page), and the same paths with no hold stay as drawn. The corners of a clean box are sharp in the pixels. L2: a wiggle and a cursive word with a hold stay as drawn.
+    - L3: the highlighter with a hold gives a line, and a highlighter circle stays. The mouse with the button held still makes a line too.
+    - L4: a loop around 2 of 3 strokes selects 2 and shows the box and the menu. L5: move, resize (proportions kept), Color, Duplicate, Delete, each with one Undo, and Redo. Esc, a tap outside and a change of tool clear the selection.
+    - L6: a loop with no ink shows only Screenshot. L7: the Screenshot PNG (size at 2 pixels per unit, ink pixels, page pixels), the PNG of a loop with no ink, and the download when the clipboard refuses.
+    - L8: Lock hides the Lasso and clears the selection, and Settings, Toolbar hides and shows the Lasso button. L9: the toolbar has 1 row at 1180 px and at most 2 rows at 768 px.
+    - Run only these steps with `X_PDF_CHECK_ONLY=lasso pnpm check:editor`. The full check does not use the variable.
+    - The steps changed one older step: 41b counts 19 buttons.
   - The screenshots go to `check-logs/`. Git ignores the folder.
+    - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
     - Unit 1.6: `editor-<browser>-p2-*.png`: `p2-toolbar-768`, `p2-toolbar-1180`, `p2-toolbar-folded`, `p2-settings-toolbar`, `p2-color-picker`, `p2-color-picker-highlighter`, `p2-theme-<theme>-view` and `-list` for each theme, `p2-select-mode`, `p2-page-menu`, `p2-add-page-fold` and `p2-rotate-fold`.
     - Unit 2.1: `editor-<browser>-30-export-768.png`, `31-export-1180.png`, `32-notebook-dialog-768.png`, `33-notebook-dialog-1180.png`, and `editor-<browser>-export-page-1.png` (page 1 of the exported file, drawn by the viewer). The exported files are in `check-logs/editor-<browser>-export-*.pdf`.
     - Unit 1.5: `editor-<browser>-11-pages-tab-768.png` to `21-toolbar-768.png` (Pages, page menu, lined and grid page with ink, rotated page with ink, Contents, Bookmarks, search at 768 and 1180 px, toolbar).
@@ -394,6 +444,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Joined pages: A joins the pages of a second PDF and empties the Trash of it. The joined pages still show on A and on B, and the hub keeps their bytes.
   - Unit 2.1 step 17: A makes a grid notebook. B shows it, draws on it, and A shows the stroke. The "+" on B adds a grid page that A shows with the same kind.
   - Unit 1.6 step 18: A pins a color and B shows the pin. B removes it and A loses it. A copies a page with its ink, B shows the copy with the ink after the page, and an Undo on A takes the copy away on B.
+  - Unit 2.2 step 19: A moves a selected stroke with the lasso. During the drag B shows no change. After pen up B shows the moved stroke and the old one is gone, and an Undo on A puts it back on B. A holds the pen on a rough box: B shows the clean box on the live layer during the hold and the saved box after pen up, and an Undo on A takes it away on B.
   - The check cuts only the WebSocket of B for the offline step.
   - The screenshots go to `check-logs/sync-*.png`.
 - `pnpm check:desktop` builds the editor and the Mac app, and starts two apps with Playwright Electron. It prints `PASS` at the end when no step failed.
@@ -409,6 +460,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The check never takes the focus (unit 2.1, Q-A 12.1). It sets `X_PDF_BACKGROUND=1` for each app, also for the installed app.
     - In this mode the app uses the activation policy "accessory" (no Dock icon, never the front app), shows its window with `showInactive()`, never calls `focus()`, and does not throttle the page.
     - Only the checks set the variable. The normal app opens in front, as before.
+  - Step 25 (unit 2.2): in the app, a held box becomes a shape, and the lasso Screenshot hands a picture to the Mac (25a). Export writes the box into the copy, and the original keeps its SHA-256 (25b).
+    - WHY the test hook `xPdfCopied`: the page cannot read the clipboard of the Mac. In test mode (`X_PDF_TEST`) the main process records the size of the picture and leaves the real clipboard of the user alone. The check reads the record.
   - Step 24 (unit 1.6): the theme Nord colors the app, and the app saves the area color in `window-color.json` in its app data. Light saves the Light color again.
   - Step 20: a watcher reads the front app every 150 ms with `lsappinfo` (no permission prompt) from before the first app starts to the end. The step fails if an app of the check, or any app named "Electron", is the front app. It prints the front app names that it saw.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
@@ -430,10 +483,14 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
   - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
-  - `toolbar-buttons.ts`: the 18 toolbar buttons, the saved choice of hidden buttons, and the rule for the parts that show (Lock, eraser, fold). Pure code.
+  - `toolbar-buttons.ts`: the 19 toolbar buttons, the saved choice of hidden buttons, and the rule for the parts that show (Lock, eraser, lasso, fold). Pure code.
   - `pins.ts`: the start pins, add, remove and the limit of 12. Pure code. `presets.ts`: the start colors and the grid of 24 colors.
   - `themes.ts`: the table of colors of the six themes, `resolveTheme` and the contrast rule. Pure code. `theme-apply.ts`: puts the theme on the root element and follows the device mode.
 - `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
+  - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
+  - `stroke-outline.ts`: the one place that sets the outline options. A shape gets smoothing 0 and streamline 0, so its corners stay sharp.
+  - `lasso-select.ts`: the strokes with more than half of their length inside a loop. `lasso-transform.ts`: bounds, move, resize with proportions, the copy offset and the new stroke after a transform.
+  - `ink-doc.ts` also has `addStrokes` and `replaceStrokes`: one Yjs transaction for each lasso action, so it is one undo step.
 - `packages/editor/src/input/two-finger-taps.ts`: the tap rules for undo and redo. Pure code.
 - `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
 - `packages/editor/src/pages/`: the page list of a PDF in its ink document (unit 1.5). Pure code except `page-list.ts`, which reads and writes Yjs.
@@ -452,12 +509,15 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `tool-panel.ts`, `search-section.ts`, `search-controller.ts`: the tool panel on the right and the search in it.
   - `export-section.ts`: the Export section of the tool panel.
   - `color-picker.ts`: the color grid, the color input and the Pin button. `pin-bar.ts`: the pinned colors on the toolbar, with the long press and the right-click that remove a pin.
+  - `lasso.ts`: the lasso (loop, selection, move, resize, the menu actions). `lasso-overlay.ts`: the dashed box, the corner handles and the menu above it.
+  - `take-screenshot.ts`: the Screenshot of the lasso. `page-picture.ts`: draws the area of a page (PDF or template, and ink) into a PNG.
 - `packages/editor/src/export/`: Export, the notebook and Keep ink copies (unit 2.1). Pure code except where it says.
   - `export-plan.ts`: the page list and the ink of each page become the list of pages to write. `page-box.ts`: the visible box, the turn and the UserUnit of a PDF page.
   - `ink-content.ts`: the ink and the template lines as PDF drawing operators. `ink-copy-name.ts`: the rule for the name ` (ink).pdf`.
   - `build-pdf.ts`, `export-outline.ts`, `pdf-content.ts`: build the new PDF with `@cantoo/pdf-lib` (copy the pages, add the ink, write the table of contents). They never change the original bytes.
   - `export-job.ts`, `stored-file.ts`: gather the parts of an open file, or of a file that is not open, and build the PDF.
   - `exporter.ts`, `deliver.ts`: one export at a time, with one plain answer. A Mac writes the copy and shows it in Finder. An iPad opens the share sheet. A browser downloads the file.
+  - `picture-area.ts`: the area, the scale and the file name of a Screenshot (unit 2.2). `deliver-picture.ts`: the one place that delivers the picture. The Mac app copies it, an iPad shares it, a browser copies it or downloads it.
   - `notebook-pdf.ts`: the real 1-page A4 PDF of a notebook.
   - `ink-copy-keeper.ts`, `copy-queue.ts`, `ink-changes.ts`: Keep ink copies. The rules, the schedule (5 seconds after the last change, one PDF at a time) and the test whether a PDF has changes.
 - `packages/editor/make-test-pdf.mjs`: makes small test PDFs with text and an outline for the checks.
@@ -480,17 +540,18 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/hub/src/make-cert.ts`, `tls.ts`, `setup-page.ts`: the certificate and the setup page. The pen test uses them too.
 - `scripts/check-editor.mjs`: the browser check of the editor.
 - `scripts/check-editor-polish2.mjs`: the browser steps 39 to 46 of unit 1.6. `check-editor.mjs` runs them and passes its helpers.
+- `scripts/check-editor-lasso.mjs`: the browser steps L1 to L9 of unit 2.2. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-sync.mjs`: the browser check of sync between two devices.
 - `packages/editor/src/folder/`: the PDF folder link (P17).
   - `folder-plan.ts`: compares the library, the manifest and the folder scan, and gives the changes. Pure code.
   - `folder-manifest.ts`, `folder-types.ts`: what the link last saw, and the types. Pure code.
   - `folder-link.ts`: runs the plan in rounds, changes the library, and asks the Mac app for the disk changes.
-- `packages/editor/src/host/host-api.ts`: the API of the Mac app for the page. A browser has none.
+- `packages/editor/src/host/host-api.ts`: the API of the Mac app for the page. A browser has none. `copyImage` (unit 2.2) copies the PNG of a Screenshot to the clipboard of the Mac.
 - `packages/editor/src/settings/`: the Settings window and its sections. `settings-filter.ts` is the search rule. Pure code. `toolbar-section.ts`: the section Toolbar.
 - `packages/editor/src/list/ask-dialog.ts`: the name and yes dialogs of the page, and the dialog of a new notebook.
 - `packages/hub/src/hub-server.ts`: starts the HTTPS and the plain HTTP server of the hub. `server.ts` and the Mac app use it.
 - `packages/desktop/src/main/`: the main process of the Mac app.
-  - `index.ts`: the start, the IPC, Show in Finder and the Trash.
+  - `index.ts`: the start, the IPC, Show in Finder, the Trash and the copy of a Screenshot picture to the clipboard.
   - `folder-agent.ts`: scans the PDF folder (it skips files that end with ` (ink).pdf`), watches it, makes the disk changes and keeps the manifest. It also writes an ink copy through a temp file and a rename.
   - `hub-controller.ts`, `hub-address.ts`: the hub inside the app, and the hub address of the page.
   - `desktop-settings.ts`: the settings file (the hub switch, the hub address, the folder path and Keep ink copies). The reader never throws.
