@@ -51,6 +51,11 @@ export class LiveShare implements LiveStrokeListener {
     this.schedule()
   }
 
+  // Hold to grow changed the width. The next message carries it.
+  width(): void {
+    this.schedule()
+  }
+
   // Hold to shape replaced the points. flush() then sends the whole shape.
   reset(): void {
     this.sent = 0

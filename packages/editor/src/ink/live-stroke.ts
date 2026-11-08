@@ -20,6 +20,8 @@ export interface LiveStrokeListener {
   points(added: FlatPoints): void
   // Hold to shape replaced all the points with a clean shape (unit 2.2).
   reset(points: FlatPoints, shape: ShapeKind): void
+  // Hold to grow changed the width of the stroke in progress (unit 3.1).
+  width?(width: number): void
   end(): void
   cancel(): void
 }
@@ -68,6 +70,14 @@ export class LiveStroke {
     if (fresh.length === 0) return
     this.points.push(...fresh)
     for (const l of this.listeners) l.points(fresh)
+  }
+
+  // Hold to grow: the highlighter stroke in progress gets a new width. The
+  // saved stroke has this one width from end to end.
+  setWidth(width: number): void {
+    if (!this.info || this.info.width === width) return
+    this.info.width = width
+    for (const l of this.listeners) l.width?.(width)
   }
 
   // Replaces the points with a clean shape.

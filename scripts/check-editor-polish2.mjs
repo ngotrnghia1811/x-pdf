@@ -70,7 +70,7 @@ export async function checkPolish2(name, page, shot, kit) {
   const inkColor = (id, [fx, fy]) =>
     page.evaluate(
       ({ id, fx, fy }) => {
-        const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-ink`)
+        const canvas = window.inkCanvas(`.page[data-page-id="${id}"]`)
         if (!canvas || canvas.width === 0) return null
         const data = window.readPixels(canvas)
         const cx = Math.round(fx * canvas.width)

@@ -5,8 +5,10 @@
 // WHY a file for each part: this file only orders the parts. Each part keeps its
 // own helpers in its own file.
 
+import { checkHighlight } from "./check-editor-highlight.mjs"
 import { checkRecovery } from "./check-editor-recovery.mjs"
 
 export async function checkText(name, page, shot, kit) {
+  await checkHighlight(name, page, shot, kit)
   await checkRecovery(name, page, shot, kit)
 }

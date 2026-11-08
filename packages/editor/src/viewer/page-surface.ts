@@ -4,7 +4,7 @@ import { entryShownSize, type PageEntry } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
 import type { MarkRect } from "../search/mark-rects"
 import { canvasBudget } from "./canvas-budget"
-import { paintStrokes } from "./ink-paint"
+import { InkLayers } from "./ink-layers"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels, renderPageEntry } from "./render-page"
 import { RETRY_NOTE } from "./render-plan"
@@ -12,8 +12,10 @@ import { RETRY_NOTE } from "./render-plan"
 // One page of the PDF view: its box, the page canvas, the ink canvas, the
 // search marks, the note "Downloading" and the note "Page did not load".
 //
-// WHY two canvases: the saved ink of a page is drawn again only when it
-// changes, and the page is drawn again only when the scale changes.
+// WHY separate canvases: the saved ink of a page is drawn again only when it
+// changes, and the page is drawn again only when the scale changes. The
+// highlights have their own canvas, which the page multiplies onto the PDF
+// (ink-layers.ts).
 //
 // A page far from the view gets canvases of size 0, which frees memory.
 
@@ -27,7 +29,7 @@ export class PageSurface {
   readonly el: HTMLElement
   entry: PageEntry
   private pdfCanvas: HTMLCanvasElement
-  private readonly inkCanvas: HTMLCanvasElement
+  private readonly layers = new InkLayers("page-hl", "page-ink")
   private readonly marks: HTMLElement
   private readonly note: HTMLElement
   private readonly retry: HTMLButtonElement
@@ -57,8 +59,6 @@ export class PageSurface {
     this.el.className = "page"
     this.pdfCanvas = document.createElement("canvas")
     this.pdfCanvas.className = "page-pdf"
-    this.inkCanvas = document.createElement("canvas")
-    this.inkCanvas.className = "page-ink"
     this.marks = document.createElement("div")
     this.marks.className = "page-marks"
     this.note = document.createElement("div")
@@ -81,7 +81,7 @@ export class PageSurface {
     this.retry.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") onRetry(this)
     })
-    this.el.append(this.pdfCanvas, this.inkCanvas, this.marks, this.note, this.retry)
+    this.el.append(this.pdfCanvas, this.layers.highlight, this.layers.pen, this.marks, this.note, this.retry)
     this.array = ink.page(entry.inkKey)
     this.observer = () => {
       this.updateData()
@@ -127,7 +127,7 @@ export class PageSurface {
 
   // The pixels that this page keeps now, for the canvas budget.
   private countPixels(): void {
-    canvasBudget.set(this.budgetKey(), area(this.pdfCanvas) + area(this.inkCanvas))
+    canvasBudget.set(this.budgetKey(), area(this.pdfCanvas) + this.layers.pixels())
   }
 
   // Frees the canvases. Returns true when the page had a picture.
@@ -143,10 +143,9 @@ export class PageSurface {
     canvasBudget.set(`${this.budgetKey()}:new`, 0)
     if (this.pixelsPerUnit === 0 && this.pdfCanvas.width === 0) return false
     this.pixelsPerUnit = 0
-    for (const canvas of [this.pdfCanvas, this.inkCanvas]) {
-      canvas.width = 0
-      canvas.height = 0
-    }
+    this.pdfCanvas.width = 0
+    this.pdfCanvas.height = 0
+    this.layers.free()
     canvasBudget.set(this.budgetKey(), 0)
     delete this.el.dataset["rendered"]
     return true
@@ -228,8 +227,6 @@ export class PageSurface {
       this.pdfCanvas = canvas
       kept = true
       this.pixelsPerUnit = pixelsPerUnit
-      this.inkCanvas.width = canvas.width
-      this.inkCanvas.height = canvas.height
       this.paintInk()
       this.el.dataset["rendered"] = "1"
       return "done"
@@ -260,7 +257,8 @@ export class PageSurface {
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
     const hidden = this.hidden
     const strokes = this.ink.strokes(entry.inkKey)
-    paintStrokes(this.inkCanvas, hidden ? strokes.filter((stroke) => !hidden.has(stroke.id)) : strokes, this.pixelsPerUnit, matrix)
+    this.layers.paint(hidden ? strokes.filter((stroke) => !hidden.has(stroke.id)) : strokes, this.pixelsPerUnit, matrix, this.pdfCanvas.width, this.pdfCanvas.height)
+    this.countPixels()
   }
 
   // ---- Search marks -----------------------------------------------------------

@@ -190,13 +190,27 @@ const READ_PIXELS = `window.readPixels = (canvas) => {
   const ctx = copy.getContext("2d", { willReadFrequently: true })
   ctx.drawImage(canvas, 0, 0)
   return ctx.getImageData(0, 0, copy.width, copy.height).data
+}
+// WHY: the ink of a page sits on two canvases since unit 3.1: the highlights
+// (page-hl, multiplied onto the PDF) and the pen strokes (page-ink). This is a
+// copy that holds both, with the normal look of the alpha, for the steps that
+// read the ink as one picture. It is null when the page has no canvas.
+window.inkCanvas = (pageSelector) => {
+  const parts = ["canvas.page-hl", "canvas.page-ink"].map((name) => document.querySelector(pageSelector + " " + name)).filter((canvas) => canvas && canvas.width > 0)
+  if (parts.length === 0) return null
+  const copy = document.createElement("canvas")
+  copy.width = parts[0].width
+  copy.height = parts[0].height
+  const ctx = copy.getContext("2d")
+  for (const part of parts) ctx.drawImage(part, 0, 0)
+  return copy
 }`
 
 // The ink of page 1: the count of ink pixels, the center of the ink as a
 // fraction of the page, and the alpha at some page fractions.
 const inkInfo = (page, probes = []) =>
   page.evaluate((probes) => {
-    const canvas = document.querySelector('.page[data-page="1"] canvas.page-ink')
+    const canvas = window.inkCanvas('.page[data-page="1"]')
     if (!canvas || canvas.width === 0) return { pixels: 0, cx: 0, cy: 0, probes: [] }
     const data = window.readPixels(canvas)
     let pixels = 0
@@ -262,7 +276,7 @@ async function answerAsk(page, value = null) {
 const inkThickness = (page, fx, fy) =>
   page.evaluate(
     ([fx, fy]) => {
-      const canvas = document.querySelector('.page[data-page="1"] canvas.page-ink')
+      const canvas = window.inkCanvas('.page[data-page="1"]')
       if (!canvas || canvas.width === 0) return 0
       const data = window.readPixels(canvas)
       const x = Math.round(fx * canvas.width)
@@ -403,7 +417,7 @@ const dragPage = (page, id, { pointerType = "pen", pointerId = 61, from, to, ste
 const inkOf = (page, id, probes = []) =>
   page.evaluate(
     ({ id, probes }) => {
-      const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-ink`)
+      const canvas = window.inkCanvas(`.page[data-page-id="${id}"]`)
       if (!canvas || canvas.width === 0) return { pixels: 0, cx: 0, cy: 0, probes: probes.map(() => 0) }
       const data = window.readPixels(canvas)
       let pixels = 0
@@ -471,10 +485,13 @@ async function thumbMenu(page, id, item = null, placement = null) {
 // True when the picture of a page in the Pages tab has ink pixels.
 const thumbHasInk = (page, id) =>
   page.evaluate((id) => {
-    const canvas = document.querySelector(`.pages-tab .thumb-item[data-page-id="${id}"] .thumb-frame canvas:nth-child(2)`)
-    if (!canvas || canvas.width === 0) return false
-    const data = window.readPixels(canvas)
-    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true
+    // The ink of a picture sits on two canvases: the highlights and the pen strokes.
+    for (const name of ["thumb-hl", "thumb-ink"]) {
+      const canvas = document.querySelector(`.pages-tab .thumb-item[data-page-id="${id}"] .thumb-frame canvas.${name}`)
+      if (!canvas || canvas.width === 0) continue
+      const data = window.readPixels(canvas)
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true
+    }
     return false
   }, id)
 
@@ -679,7 +696,7 @@ async function checkUnit15(name, page, shot) {
   await ensureSide(page)
   await page.evaluate(() => (document.querySelector(".pages-tab").scrollTop = 0))
   const thumbInk = await page
-    .waitForFunction(() => document.querySelector('.pages-tab .thumb-item:nth-child(3) .thumb-frame canvas:nth-child(2)')?.width > 0, null, { timeout: 5000 })
+    .waitForFunction(() => document.querySelector('.pages-tab .thumb-item:nth-child(3) .thumb-frame canvas.thumb-ink')?.width > 0, null, { timeout: 5000 })
     .then(() => thumbHasInk(page, blank))
   await page.waitForTimeout(1500)
   expect(thumbInk || (await thumbHasInk(page, blank)), `${name}: 23d the picture of a page in the Pages tab shows its ink`, `blank page picture has ink ${await thumbHasInk(page, blank)}`)

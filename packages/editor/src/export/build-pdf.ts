@@ -110,8 +110,10 @@ export async function buildExportPdf(pages: readonly ExportPage[], ownSha256: st
   const out = await PDFDocument.create()
   const copies = await copySourcePages(out, pages, ownSha256, options, wait)
   // WHY once: every page that has a highlighter stroke points to this state.
+  // WHY Multiply (Q-A 15.4): the highlight is a background, like on the screen.
+  // Black text under it stays black in Preview and Acrobat.
   let highlighter: PDFRef | null = null
-  const highlighterState = (): PDFRef => (highlighter ??= out.context.register(out.context.obj({ Type: "ExtGState", ca: HIGHLIGHTER_ALPHA, CA: HIGHLIGHTER_ALPHA, BM: "Normal" })))
+  const highlighterState = (): PDFRef => (highlighter ??= out.context.register(out.context.obj({ Type: "ExtGState", ca: HIGHLIGHTER_ALPHA, CA: HIGHLIGHTER_ALPHA, BM: "Multiply" })))
   const refs: PDFRef[] = []
 
   for (const [i, plan] of pages.entries()) {

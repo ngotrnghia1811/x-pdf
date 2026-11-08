@@ -699,6 +699,8 @@ button,
   position: relative;
   flex: 1;
   min-height: 0;
+  /* WHY: the live highlight multiplies onto the pages, not onto the app frame. */
+  isolation: isolate;
 }
 
 .scroller {
@@ -718,6 +720,8 @@ button,
   position: absolute;
   background: #fff;
   box-shadow: 0 1px 0.25rem rgba(0, 0, 0, 0.2);
+  /* WHY: the highlight canvas multiplies onto the page only, not onto the app frame. */
+  isolation: isolate;
 }
 
 .page canvas {
@@ -727,12 +731,21 @@ button,
   height: 100%;
 }
 
-.live-ink {
+.live-ink,
+.live-hl {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+/* A highlight is a background (Q-A 15.4): black text under it stays black.
+   The pages are white in every theme, so multiply gives the same look. */
+.page-hl,
+.thumb-hl,
+.live-hl {
+  mix-blend-mode: multiply;
 }
 
 /* ---- Lasso (viewer/lasso-overlay.ts) ----
@@ -1238,6 +1251,7 @@ button,
 
 .thumb-frame {
   position: relative;
+  isolation: isolate;
   width: 100%;
   background: #fff;
   box-shadow: 0 1px 0.25rem rgb(0 0 0 / 25%);

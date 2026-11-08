@@ -100,16 +100,19 @@ export class RemoteLiveStrokes {
     const current = this.strokes.get(client)
     if (current && current.stroke.id === message.id) {
       current.at = now
+      // Hold to grow changes the width while the pen rests (unit 3.1).
+      const widthChanged = current.stroke.width !== message.width
+      current.stroke.width = message.width
       if (message.reset && message.shape) {
         // The shape replaces all the points. The same message again changes nothing.
         const same = current.stroke.shape === message.shape && current.stroke.points.length === message.pts.length && current.stroke.points.every((v, i) => v === message.pts[i])
-        if (same) return false
+        if (same) return widthChanged
         current.stroke.points = message.pts.slice()
         current.stroke.shape = message.shape
         return true
       }
       const have = current.stroke.points.length / 2
-      if (message.pts.length === 0 || message.n + message.pts.length / 2 <= have) return false
+      if (message.pts.length === 0 || message.n + message.pts.length / 2 <= have) return widthChanged
       // WHY the cut: a message can repeat points that the receiver has.
       current.stroke.points.length = Math.min(have, message.n) * 2
       current.stroke.points.push(...message.pts)

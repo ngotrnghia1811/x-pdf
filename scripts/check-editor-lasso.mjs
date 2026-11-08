@@ -180,7 +180,7 @@ export async function checkLasso(name, page, shot, kit) {
   // the canvas, and the most common opaque color.
   const inkState = (id) =>
     page.evaluate((id) => {
-      const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-ink`)
+      const canvas = window.inkCanvas(`.page[data-page-id="${id}"]`)
       if (!canvas || canvas.width === 0) return { pixels: 0, box: [0, 0, 0, 0], color: "", width: 0, height: 0 }
       const data = window.readPixels(canvas)
       let pixels = 0
@@ -212,7 +212,7 @@ export async function checkLasso(name, page, shot, kit) {
   // canvas pixels. A sharp corner has a gap near 0. A rounded corner has a gap.
   const cornerGap = (id) =>
     page.evaluate((id) => {
-      const canvas = document.querySelector(`.page[data-page-id="${id}"] canvas.page-ink`)
+      const canvas = window.inkCanvas(`.page[data-page-id="${id}"]`)
       const data = window.readPixels(canvas)
       let minX = canvas.width
       let minY = canvas.height

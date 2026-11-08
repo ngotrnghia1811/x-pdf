@@ -41,6 +41,14 @@ describe("remote live strokes", () => {
     expect(remote.list()[0]?.points).toEqual([1, 1, 2, 2, 3, 3])
   })
 
+  it("takes a new width while the pen rests (hold to grow)", () => {
+    const remote = new RemoteLiveStrokes()
+    remote.apply(7, liveMessage({ ...stroke, tool: "highlighter", width: 12 }, 0, [1, 1]), 0)
+    expect(remote.apply(7, liveMessage({ ...stroke, tool: "highlighter", width: 20 }, 1, []), 10)).toBe(true)
+    expect(remote.list()[0]?.width).toBe(20)
+    expect(remote.apply(7, liveMessage({ ...stroke, tool: "highlighter", width: 20 }, 1, []), 20)).toBe(false)
+  })
+
   it("starts a new stroke for a new id, and ends it on null", () => {
     const remote = new RemoteLiveStrokes()
     remote.apply(7, liveMessage(stroke, 0, [1, 1]), 0)

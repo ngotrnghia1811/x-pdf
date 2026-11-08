@@ -346,7 +346,7 @@ export class Lasso {
 
   // Draws the loop or the strokes in motion. `onPage` sets the transform of the
   // page (page units) and calls `draw`.
-  paint(onPage: (key: string, draw: (ctx: CanvasRenderingContext2D) => void) => void): void {
+  paint(onPage: (key: string, draw: (ctx: CanvasRenderingContext2D) => void, layer?: "pen" | "highlight") => void): void {
     const gesture = this.gesture
     if (!gesture) return
     const scale = this.options.column.layout.scale
@@ -373,11 +373,20 @@ export class Lasso {
     const selection = this.selection
     if (!selection) return
     const t = gesture.transform
-    onPage(selection.key, (ctx) => {
-      // p' = anchor + (p - anchor) * scale + move, as one canvas transform.
-      ctx.transform(t.scale, 0, 0, t.scale, t.anchorX * (1 - t.scale) + t.dx, t.anchorY * (1 - t.scale) + t.dy)
-      for (const stroke of selection.strokes) paintSaved(ctx, stroke)
-    })
+    // WHY two layers: a highlight multiplies onto the PDF, a pen stroke does not.
+    for (const layer of ["highlight", "pen"] as const) {
+      const strokes = selection.strokes.filter((stroke) => (stroke.tool === "highlighter") === (layer === "highlight"))
+      if (strokes.length === 0) continue
+      onPage(
+        selection.key,
+        (ctx) => {
+          // p' = anchor + (p - anchor) * scale + move, as one canvas transform.
+          ctx.transform(t.scale, 0, 0, t.scale, t.anchorX * (1 - t.scale) + t.dx, t.anchorY * (1 - t.scale) + t.dy)
+          for (const stroke of strokes) paintSaved(ctx, stroke)
+        },
+        layer,
+      )
+    }
   }
 
   // ---- Actions -------------------------------------------------------------------

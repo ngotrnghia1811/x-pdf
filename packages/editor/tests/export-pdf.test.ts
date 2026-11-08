@@ -122,6 +122,16 @@ describe("export of a PDF", () => {
     expect(state?.entries().length).toBe(1)
   })
 
+  it("multiplies the highlighter onto the page, so text under it stays dark", async () => {
+    const bytes = await build([entry(1)], { "page-1": [MARK] })
+    const doc = await PDFDocument.load(bytes)
+    const states = doc.getPage(0).node.Resources()?.lookup(PDFName.of("ExtGState"), PDFDict)
+    const entryValue = states?.entries()[0]?.[1]
+    const gs = entryValue ? doc.context.lookup(entryValue, PDFDict) : undefined
+    expect(gs?.get(PDFName.of("BM"))?.toString()).toBe("/Multiply")
+    expect(gs?.get(PDFName.of("ca"))?.toString()).toBe("0.35")
+  })
+
   it("writes the highlighter below the pen like the screen does", async () => {
     const bytes = await build([entry(1)], { "page-1": [PEN, MARK] })
     const doc = await PDFDocument.load(bytes)

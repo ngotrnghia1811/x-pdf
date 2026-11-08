@@ -3,7 +3,7 @@ import type { InkDoc } from "../ink/ink-doc"
 import { entryShownSize, type PageEntry } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
 import { canvasBudget } from "./canvas-budget"
-import { paintStrokes } from "./ink-paint"
+import { InkLayers } from "./ink-layers"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels, renderPageEntry } from "./render-page"
 
@@ -27,7 +27,7 @@ export class Thumb {
   readonly el: HTMLElement
   entry: PageEntry
   private readonly pdfCanvas: HTMLCanvasElement
-  private readonly inkCanvas: HTMLCanvasElement
+  private readonly layers = new InkLayers("thumb-hl", "thumb-ink")
   visible = false
   // What the canvases show now. Empty when they are free.
   private shownKey = ""
@@ -51,8 +51,7 @@ export class Thumb {
     this.el = document.createElement("div")
     this.el.className = "thumb-frame"
     this.pdfCanvas = document.createElement("canvas")
-    this.inkCanvas = document.createElement("canvas")
-    this.el.append(this.pdfCanvas, this.inkCanvas)
+    this.el.append(this.pdfCanvas, this.layers.highlight, this.layers.pen)
     this.fit()
     this.array = ink.page(entry.inkKey)
     this.observer = () => {
@@ -98,10 +97,9 @@ export class Thumb {
     window.clearTimeout(this.inkTimer)
     this.shownKey = ""
     this.inkDirty = false
-    for (const canvas of [this.pdfCanvas, this.inkCanvas]) {
-      canvas.width = 0
-      canvas.height = 0
-    }
+    this.pdfCanvas.width = 0
+    this.pdfCanvas.height = 0
+    this.layers.free()
     canvasBudget.set(this.budgetKey(), 0)
   }
 
@@ -143,14 +141,12 @@ export class Thumb {
       this.pdfCanvas.height = scratch.height
       this.pdfCanvas.getContext("2d")?.drawImage(scratch, 0, 0)
       scratch.width = 0
-      this.inkCanvas.width = this.pdfCanvas.width
-      this.inkCanvas.height = this.pdfCanvas.height
       this.shownKey = key
-      canvasBudget.set(this.budgetKey(), this.pdfCanvas.width * this.pdfCanvas.height * 2)
     }
     this.inkDirty = false
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
-    paintStrokes(this.inkCanvas, this.ink.strokes(entry.inkKey), ppu, matrix)
+    this.layers.paint(this.ink.strokes(entry.inkKey), ppu, matrix, this.pdfCanvas.width, this.pdfCanvas.height)
+    canvasBudget.set(this.budgetKey(), this.pdfCanvas.width * this.pdfCanvas.height + this.layers.pixels())
   }
 }
 
