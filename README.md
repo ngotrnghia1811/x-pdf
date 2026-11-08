@@ -84,6 +84,19 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Tap outside to close the card. Tap its icon with any drawing tool to reopen it.
     - Delete removes the comment. There are no authors, replies or comment lists.
     - Export writes real PDF comments that Preview and Acrobat can open, not flattened comment text.
+  - Picture: choose the picture button after Comment. Choose a photo, camera picture or file on the iPad.
+    - On a Mac, choose a file. You can also drop a picture onto a page or paste an image.
+    - Paste inside an open text box stays with the text editor. Lock blocks picture insertion.
+    - PNG, JPEG, WebP and GIF work. Only the first GIF frame stays.
+    - A long side over 2048 pixels shrinks to 2048 pixels. Transparent pictures stay PNG. Other pictures become JPEG at quality 0.9.
+    - A picture starts at the page center, within half its width and height. A drop uses its drop point.
+    - Pictures sit above the PDF and template lines, under highlights and ink. Text and comment icons stay on top.
+    - With Lasso, tap a picture or loop around its center. Move it or resize it with a corner.
+      - Resize keeps its shape. Duplicate and Delete each have one Undo step.
+      - For one picture, choose Crop. Drag any of its four edges. Choose Done to save one Undo step.
+      - Esc or a tap outside cancels. A later crop can widen the picture again. The full picture stays stored.
+    - Export and Keep ink copies embed cropped pictures under the ink. Lasso Screenshot includes their pixels.
+    - If decoding fails, the app shows "This picture could not be read." The page stays unchanged.
   - If a PDF page fails to render, it shows "Page did not load. Tap to try again."
     - Tap the note to retry. A timed-out render restarts the PDF worker and reopens cached PDF bytes.
     - The canvas budget is 64 million pixels on touch devices and 400 million on desktops.
@@ -101,8 +114,9 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - The eraser, the lasso, Export, undo and sync work on a shape. A part erase makes normal pieces that keep the field `shape`, so a box keeps sharp corners.
   - Lasso: the Lasso button is after the Eraser. Draw a loop around ink with the stylus or the mouse.
     - A stroke with more than half of its length inside the loop is selected. A dashed box with 4 corner handles shows around the selection. The loop closes with a straight line.
-    - The lasso selects strokes, shapes, text boxes, text highlights and comment icons.
-    - A short loop, an outside tap, Esc, another tool, Lock or a page pick clears the selection.
+    - The lasso selects strokes, shapes, text boxes, text highlights, comment icons and pictures.
+    - An outside tap, Esc, another tool, Lock or a page pick clears the selection.
+      - A short loop also clears it, except that a tap inside a picture selects that picture.
     - Drag inside the box to move. Drag a corner to resize. The size keeps its proportions, the opposite corner stays, and the line width scales with it. The box stays inside the page.
     - The menu above the box (below it if there is no room) has Color, Duplicate, Delete and Screenshot.
       - Color shows the pinned colors. A highlighter stroke takes the color and stays see-through.
@@ -120,7 +134,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The Mac app copies the picture to the clipboard and shows "Picture copied". An iPad opens the share sheet with the file (Copy, Save Image, Save to Files). A desktop browser copies to the clipboard. If it cannot, it downloads the file.
     - The file name is `<PDF name> page <N>.png`. The picture never goes into the PDF or the PDF folder. The code of the delivery is in one file, `export/deliver-picture.ts`.
     - A failed Screenshot shows one plain line.
-  - Undo and redo act only on changes of this device, including text and comments.
+  - Undo and redo act only on changes of this device, including text, comments and pictures.
     - Use the buttons, Cmd+Z, Cmd+Shift+Z, or two-finger double and triple taps.
   - Undo after a double tap comes about 0.45 s later, because the page waits for a third tap.
   - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools (Pen, Highlighter, Eraser and Lasso), the color button, the pins, the slider, Undo and Redo hide. Lock clears a lasso selection.
@@ -129,7 +143,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The pen still draws with the last tool while the toolbar is hidden.
   - The toolbar shows icons, no words. The name of a button shows when the pointer rests on it. A screen reader reads the same name. The page number stays as text, "12 / 240".
     - At UI scale 100% the toolbar has 1 row at 1180 px width and at the Mac window width of 1200 px. At 768 px width it has 2 rows. Each button has 44 px.
-    - After Lasso come Text, Select text and Comment. Undo, Redo and the page controls follow.
+    - After Lasso come Select text, Text, Comment and Picture. Undo, Redo and the page controls follow.
     - The sync status is a small dot. Its name is Synced, Syncing or Offline. The zoom in percent is in the name of the Fit button.
     - The fold button shrinks the toolbar to a small bar. It has the current tool, its color, Undo and the unfold button. Each device keeps its own fold, also after a restart.
     - Settings, Toolbar has a check box for each button. An unchecked button leaves the toolbar. Files and the cog always stay. Reset shows all buttons. Each device keeps its own choice.
@@ -217,6 +231,12 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - Text boxes and comments use nested Y.Text values. Other screens update while you type.
   - Concurrent typing merges. Undo removes only the changes of its own device.
   - New items use random ids in a top-level `items-<page key>` map per page. Old stroke arrays stay unchanged.
+  - Pictures use item kind `pic`, with a byte fingerprint, page frame, crop fractions, pixel size, device and time.
+    - Insert and crop each use one transaction. A copied page gives its picture items new ids and shares their bytes.
+    - Offline inserts from both devices stay. Concurrent edits merge by field, using the Yjs winner for each shared field.
+      - A move changes only x and y. A concurrent crop keeps its dimensions and crop fractions.
+      - If both edits change x or y, that field uses the Yjs winner. Both screens converge.
+      - When remote edits prevent field recovery, Undo keeps that field. It does not remove the picture.
   - After the file list syncs, the device syncs the ink of every PDF, not only the open one.
   - The device downloads the PDF bytes that it lacks and uploads the bytes that the hub lacks.
   - The PDF bytes go over HTTPS at `/files/<sha256>`, outside the Yjs documents. The hub keeps them in `files/` of its data folder.
@@ -240,6 +260,15 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The entry of the PDF in the library holds a plain list `sources` of SHA-256 values.
   - Each device downloads and keeps the bytes in `sources`. The cleanup after Empty Trash and the hub cleanup keep them.
   - The Mac folder link ignores `sources`.
+  - Pictures use the same IndexedDB byte store and hub `/files/<sha256>` endpoint as PDFs, outside Yjs.
+    - The library entry keeps their hashes in the plain `pictures` list. Devices and the hub retain each known hash.
+      - They repair concurrent lists with their known union, also when another device is closed.
+    - Each device downloads all named bytes and keeps a full offline copy. Offline inserts upload after reconnect.
+    - Missing bytes show "Picture not on this device yet" in a light gray box.
+    - Picture deletion does not remove a hash. Undo and deleted-page Undo can still recover the picture.
+    - Trash keeps these bytes. Empty Trash frees bytes that no other entry names. The Mac folder link ignores them.
+    - Hub file names still end in `.pdf`. The endpoint stores bytes. The suffix stays for historical files.
+    - A PDF view caches up to 16 million decoded picture pixels. Closing the PDF frees the cache.
 - Empty Trash on one device deletes the PDF and its ink on every device and on the hub. A PDF in Trash keeps its bytes and its ink. Bytes that another PDF names in `sources` stay.
 - The status in the file list and in the PDF view shows `Synced`, `Syncing` or `Offline`.
 
@@ -414,7 +443,9 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The sync tests start the real hub in the test process and connect two Yjs clients over WebSocket.
   - The page list tests (`packages/editor/tests/pages.test.ts`) cover order keys, defaults, old ink documents, the merge of two devices offline, delete with Undo, rotation and the Contents map.
   - The search tests (`packages/editor/tests/search.test.ts`) cover case and accents, matches across text items, mark boxes, and the skip of deleted and template pages.
-  - The hub tests cover the cleanup that keeps the bytes named in `sources`, also for a trashed PDF.
+  - The hub tests cover the cleanup that keeps bytes named in `sources` and `pictures`, also for trashed PDFs.
+    - Picture tests cover field validation, crop recovery, fit, pixel limits, lasso transforms, Undo, page copies and offline merges.
+    - Export tests read image objects and crop clips back from the PDF. They check that source bytes stay unchanged.
   - The export tests (`export-plan.test.ts`, `export-pdf.test.ts`) build PDFs from a page list and read them back with pdf.js: page order, deleted pages, rotation, joined pages, template pages, ink paths, the highlighter, the outline, "Not on this device yet", the SHA-256 of the original, and the position of ink on pages with a crop box, a rotation and a UserUnit.
   - The unit 1.6 tests cover:
     - `toolbar-buttons.test.ts`: the default (all buttons shown), Files and the cog that always show, the saved list, Reset, and the parts that show in Lock, with the eraser and when folded.
@@ -429,7 +460,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `lasso-transform.test.ts`: bounds, move inside the page, resize with proportions, the opposite corner fixed, the minimum size, the page bounds, the width scale, and the copy offset.
     - `lasso-ink.test.ts`: move, resize, Color, Duplicate and Delete each make one undo step. A remote change never enters the undo stack. A stroke that another device erased is not put back. The merge results of the lasso.
     - `lasso-picture.test.ts`: the area of the Screenshot with the page turned 0, 90, 180 and 270 degrees, the cap of 4096 pixels, the file name, and the place of the menu.
-    - `toolbar-buttons.test.ts` covers 22 buttons, including Text, Select text and Comment.
+    - `toolbar-buttons.test.ts` covers 23 buttons, including Text, Select text, Comment and Picture.
   - Unit 3.1 tests cover item storage, concurrent Y.Text edits, per-device undo and mixed item geometry.
     - IME tests keep remote inserts during Vietnamese composition, also when remote edits delete the original letters.
     - Text tests cover shared wrapping, Vietnamese Export text, embedded font subsets and real Unicode PDF comments.
@@ -469,12 +500,16 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - L6: a loop with no ink shows only Screenshot. L7: the Screenshot PNG (size at 2 pixels per unit, ink pixels, page pixels), the PNG of a loop with no ink, and the download when the clipboard refuses.
     - L8: Lock hides the Lasso and clears the selection, and Settings, Toolbar hides and shows the Lasso button. L9: the toolbar has 1 row at 1180 px and at most 2 rows at 768 px.
     - Run only these steps with `X_PDF_CHECK_ONLY=lasso pnpm check:editor`. The full check does not use the variable.
-    - Step 41b now counts 22 buttons, including the three text and comment tools.
+    - Step 41b counts 23 buttons, including the text, comment and picture tools.
   - Unit 3.1 (`scripts/check-editor-text.mjs`) checks multiply highlights, overlapping marks and hold to grow.
     - It checks Vietnamese typing, wrapping, width changes, undo, empty boxes, Export and the offline font cache.
     - It checks word selection, Copy text, Color, Delete, comment cards, real PDF comments, lasso and page copies.
     - Recovery steps force failures and timeouts, check hub logs, and scroll 30 pages with 300 saved strokes.
     - Run these steps alone with `X_PDF_CHECK_ONLY=text pnpm check:editor`.
+  - Unit 3.2 (`scripts/check-editor-picture.mjs`) checks file picking, drop, paste, offline reload, shrink, crop, lasso, Export and Screenshot.
+    - It checks Lock, the Toolbar check box and unreadable files in WebKit and Chromium.
+    - Run only these steps with `X_PDF_CHECK_ONLY=picture pnpm check:editor`.
+    - Pictures: `editor-<browser>-picture-inserted.png`, `picture-lasso.png`, `picture-crop.png` and `picture-export-page-1.png`.
   - The screenshots go to `check-logs/`. Git ignores the folder.
     - Unit 3.1: `editor-<browser>-text-highlight-multiply.png`, `text-box.png`, `text-box-export.png`, `text-select-menu.png`, `comment-card.png` and `page-retry-note.png`.
     - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
@@ -494,6 +529,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Unit 3.1 step 20 checks live typing, offline edits in one text box, per-device undo, comments and text highlights.
     - A reload keeps all three item kinds on B.
     - Text boxes and comments keep simultaneous remote edits during IME composition.
+  - Unit 3.2 checks picture pixels after byte arrival, crop sync, offline insert, Trash retention and Empty Trash cleanup.
+    - WebKit cuts the hub links for offline insertion. Chromium also disables network access.
   - The screenshots go to `check-logs/sync-*.png`.
 - `pnpm check:desktop` builds the editor and the Mac app, and starts two apps with Playwright Electron. It prints `PASS` at the end when no step failed.
   - App A runs the hub on test ports 17078 and 17077. App B is a second Mac with the hub off.
@@ -514,6 +551,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Unit 3.1 step 26 checks text, comments and snapped highlights in Keep ink copies.
     - It checks native Copy text, Unicode PDF comments, the embedded font and a lasso Screenshot with all item kinds.
     - Test hooks leave the real clipboard alone. The original PDF keeps its SHA-256.
+  - Unit 3.2 step 27 checks the Mac picture picker, Keep ink copies, image objects and rendered Export pixels.
+    - It checks that the original SHA-256 stays unchanged. The existing no-focus step still runs.
   - Step 20: a watcher reads the front app every 150 ms with `lsappinfo` (no permission prompt) from before the first app starts to the end. The step fails if an app of the check, or any app named "Electron", is the front app. It prints the front app names that it saw.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
@@ -534,7 +573,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
   - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
-  - `toolbar-buttons.ts`: the 22 toolbar buttons, their saved visibility, and the Lock, tool and fold rules. Pure code.
+  - `toolbar-buttons.ts`: the 23 toolbar buttons, their saved visibility, and the Lock, tool and fold rules. Pure code.
   - `pins.ts`: the start pins, add, remove and the limit of 12. Pure code. `presets.ts`: the start colors and the grid of 24 colors.
   - `themes.ts`: the table of colors of the six themes, `resolveTheme` and the contrast rule. Pure code. `theme-apply.ts`: puts the theme on the root element and follows the device mode.
 - `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
@@ -542,7 +581,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `stroke-outline.ts`: the one place that sets the outline options. A shape gets smoothing 0 and streamline 0, so its corners stay sharp.
   - `lasso-select.ts`: the strokes with more than half of their length inside a loop. `lasso-transform.ts`: bounds, move, resize with proportions, the copy offset and the new stroke after a transform.
   - `ink-doc.ts` also has `addStrokes` and `replaceStrokes`: one Yjs transaction for each lasso action, so it is one undo step.
-  - `page-items.ts`, `item-store.ts`: text boxes, text highlights and comments, with nested Y.Text and per-device undo.
+  - `page-items.ts`, `item-store.ts`: text, highlights, comments and pictures, with per-device undo. Text uses nested Y.Text.
+    - `picture-item.ts`: picture fields, crop fractions, full-frame recovery, fit and pixel size limits.
+    - `picture-undo.ts`: keeps required fields when a concurrent edit prevents Yjs from restoring their old values.
   - `text-layout.ts`, `font-metrics.ts`: shared screen and Export line wrapping with Noto Sans advances.
   - `text-diff.ts`, `text-composition.ts`: field edits, caret mapping and IME candidates that keep concurrent remote text.
   - `item-geometry.ts`: item bounds, hit tests, lasso selection and transforms.
@@ -568,6 +609,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `lasso.ts`: the lasso (loop, selection, move, resize, the menu actions). `lasso-overlay.ts`: the dashed box, the corner handles and the menu above it.
   - `take-screenshot.ts`: the Screenshot of the lasso. `page-picture.ts`: draws the area of a page (PDF or template, and ink) into a PNG.
   - `item-tools.ts`, `text-editor.ts`, `text-select.ts`, `comment-card.ts`: text editing, word selection and comment cards.
+  - `picture-insert.ts`, `picture-decode.ts`, `picture-cache.ts`, `picture-crop.ts`: insertion, image preparation, bounded decoding and the crop frame.
   - `item-paint.ts`, `note-font.ts`: item painting and loading the shared font.
   - `render-guard.ts`, `canvas-budget.ts`: render timeouts, retries and the canvas pixel limit.
 - `packages/editor/src/export/`: Export, the notebook and Keep ink copies (unit 2.1). Pure code except where it says.
@@ -580,6 +622,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `notebook-pdf.ts`: the real 1-page A4 PDF of a notebook.
   - `ink-copy-keeper.ts`, `copy-queue.ts`, `ink-changes.ts`: Keep ink copies. The rules, the schedule (5 seconds after the last change, one PDF at a time) and the test whether a PDF has changes.
   - `text-content.ts`, `comment-content.ts`, `font-bytes.ts`: selectable text, real PDF comments and the embedded font subset.
+  - `picture-content.ts`: image objects under the ink, with a clip rectangle for the crop.
 - `packages/editor/src/assets/fonts/`: Noto Sans Regular and its SIL Open Font License.
 - `scripts/make-font-metrics.mjs`: rebuilds the advance table when the font changes.
 - `packages/editor/make-test-pdf.mjs`: makes small test PDFs with text and an outline for the checks.
@@ -590,13 +633,15 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
 - `packages/editor/src/sync/`: the link to the hub.
   - `room-link.ts`: one Yjs document over one WebSocket room, with reconnect.
-  - `hub-sync.ts`: the library link, the full copy of every PDF and its ink (also the bytes in `sources`), and the local cleanup.
+  - `hub-sync.ts`: the library link, full PDF and ink copies, `sources` and `pictures` bytes, and local cleanup.
   - `live-message.ts`: the format of the live stroke and the remote live strokes. Pure code.
   - `live-share.ts`: sends and receives the live stroke through Yjs awareness.
   - `sync-status.ts`: the Synced, Syncing and Offline status.
 - `packages/editor/build/service-worker-source.ts`: the offline service worker.
 - `packages/hub/src/server.ts`: the HTTPS server of the editor and the hub, and the HTTP setup server.
 - `packages/hub/src/sync-hub.ts`: the hub. It serves the Yjs rooms over WebSocket and the PDF bytes over HTTPS. It has no Electron code.
+  - `picture-retention.ts`: retains known picture hashes when a returning device replaces the plain list.
+  - `cleanup.ts` remembers byte references before its delayed cleanup, so a quick Empty Trash still frees them.
 - `packages/hub/src/room-store.ts`, `file-store.ts`: the rooms and the PDF bytes on disk.
 - `packages/hub/src/room-name.ts`, `origin-policy.ts`, `data-dir.ts`, `cleanup.ts`: the room names, the allowed origins, the data folder and the cleanup rules. Pure code.
 - `packages/hub/src/make-cert.ts`, `tls.ts`, `setup-page.ts`: the certificate and the setup page. The pen test uses them too.
@@ -604,6 +649,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-polish2.mjs`: the browser steps 39 to 46 of unit 1.6. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-lasso.mjs`: the browser steps L1 to L9 of unit 2.2. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-text.mjs`: the unit 3.1 highlight, text box, word selection, comment and recovery checks.
+- `scripts/check-editor-picture.mjs`: picture input, decoded pixels, offline reload, lasso, crop, order, Export and Screenshot checks.
+  - `check-sync-picture.mjs`: picture byte arrival, crop sync, offline insert and cleanup.
+  - `check-desktop-picture.mjs`: the Mac file picker, Keep ink copies, Export and original fingerprint checks.
 - `scripts/check-sync.mjs`: the browser check of sync between two devices.
   - `check-sync-items.mjs`: live text, offline merge, comments, word highlights and IME merging.
 - `packages/editor/src/folder/`: the PDF folder link (P17).
