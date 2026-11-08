@@ -372,6 +372,22 @@ async function penPath(page, points, { hold = 0, pointerId = 21, wobble = 0 } = 
   )
 }
 
+// Waits until page 1 keeps its size and place for 3 samples in a row. WHY: a
+// panel that opens or closes makes the page fit its width again. A path that
+// starts before the page settles lands in the wrong place.
+async function settledPage(page) {
+  const read = () => page.evaluate(() => JSON.stringify(document.querySelector('.page[data-page="1"]').getBoundingClientRect()))
+  let last = ""
+  let same = 0
+  for (let i = 0; i < 40 && same < 3; i++) {
+    const now = await read()
+    same = now === last ? same + 1 : 0
+    last = now
+    await sleep(150)
+  }
+  return same >= 3
+}
+
 // The sides of a rectangle (page fractions), drawn in one go. The end is a
 // little past the start, the way people draw a box. The last side stops short,
 // so a lasso closes the loop with a straight line.
@@ -860,6 +876,10 @@ async function main() {
   // picture and leaves the real clipboard of the user alone.
   await library(a3)
   await openPdf(a3, "New while closed")
+  // WHY the scroll: the view opens where the last visit ended, and the first
+  // page can lie above the part that shows. The menu of the lasso must show.
+  await a3.evaluate(() => document.querySelector(".scroller").scrollTo(0, 0))
+  await sleep(400)
   // Exports and waits until the copy has more than `than` curve operators.
   const exportCopy = async (than) => {
     await a3.click('[data-action="tool-panel"]')
@@ -871,10 +891,15 @@ async function main() {
   if (existsSync(copy21)) unlinkSync(copy21)
   const exported25 = await exportCopy(0)
   const curves0 = await curves()
-  await penPath(a3, rectPath(0.3, 0.13, 0.7, 0.22), { hold: 700, wobble: 1.4, pointerId: 25 })
+  // WHY these places: the pen strokes of the steps before lie at 0.3, 0.6, 0.7 and
+  // 0.8 of the page height. The box sits between the first two, and the loop
+  // around it touches none of them.
+  await settledPage(a3)
+  await penPath(a3, rectPath(0.3, 0.38, 0.7, 0.53), { hold: 700, wobble: 1.4, pointerId: 25 })
   const shaped25 = await until(() => a3.evaluate(() => document.querySelector('.page[data-page="1"]').dataset.shapes === "box"), 5000)
   await a3.click('[data-tool="lasso"]')
-  await penPath(a3, rectPath(0.24, 0.1, 0.76, 0.26, 8), { pointerId: 26 })
+  await settledPage(a3)
+  await penPath(a3, rectPath(0.26, 0.34, 0.74, 0.57, 8), { pointerId: 26 })
   const selected25 = await until(() => a3.evaluate(() => document.querySelector(".lasso-box")?.dataset.count === "1"), 5000)
   await shot(a3, "A-lasso")
   const copiedBefore25 = (await A.app.evaluate(() => globalThis.xPdfCopied ?? [])).length
