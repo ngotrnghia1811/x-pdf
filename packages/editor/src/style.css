@@ -779,7 +779,22 @@ button,
 .crop-edge[data-edge="1"] { left: calc((var(--x0) + var(--x1)) / 2); top: var(--y0); }
 .crop-edge[data-edge="2"] { left: var(--x1); top: calc((var(--y0) + var(--y1)) / 2); }
 .crop-edge[data-edge="3"] { left: calc((var(--x0) + var(--x1)) / 2); top: var(--y1); }
-.crop-done { position: absolute; pointer-events: auto; min-height: 44px; background: var(--panel); color: var(--text); }
+/* WHY: the same look as the lasso menu. The old "--panel" variable did not exist, so the
+   button had no background, and in a dark theme its light text was lost on the white page. */
+.crop-done {
+  position: absolute;
+  pointer-events: auto;
+  min-height: 2.75rem;
+  min-width: 4.5rem;
+  padding: 0 1rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.18);
+  font-weight: 600;
+  cursor: pointer;
+}
 
 .page-hl,
 .thumb-hl,
