@@ -69,14 +69,18 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The stylus draws on the iPads. One or two fingers scroll. Two fingers zoom when their distance changes by 8 percent or more. Touches do nothing while the pen is down (Q-A 17.6).
     - When one finger of two lifts, the zoom ends and the other finger scrolls. A zoom also ends 0.4 s after its last change.
     - WHY: before this fix a pinch that lifted one finger first never ended the zoom. No page rendered again, so the other pages stayed white on the iPads (Q-A 15.4, Q-A 17.6).
+    - During a pinch the app scales the shown pages as one picture (a CSS transform on the page column). It does no layout and no page render per finger move (Q-A 19.2 line 7).
+      - When the zoom ends, the app removes the transform, lays out the pages once and renders them sharp. The point between your fingers stays put.
+      - The pages look a little soft during the pinch and for about 0.4 s after it. The note icons, the lasso box and the text editor hide during the pinch and come back after it.
+      - Pen down during a pinch ends the zoom first. Ctrl+wheel, a trackpad pinch and the Safari gesture events use the same path.
   - The page takes a contact as the stylus when Safari reports a pen, when the Touch has touchType `stylus`, or when the contact is 1 px or smaller. WHY: Safari can report the stylus as a finger, for example after a color tap.
   - On a Mac, a mouse or trackpad drag draws with the pen tool. Pinch or Ctrl+wheel zooms.
   - The size slider sets the size of the current tool. Each tool keeps its own size on this device.
-    - Pen 0.5 to 8, highlighter 4 to 30, eraser 4 to 40 screen px. The dot beside the slider shows the size.
+    - Pen 0.5 to 8, highlighter 4 to 30, eraser 4 to 40 screen px. A number under the slider shows the size. There is no color dot (Q-A 19.2 line 3).
     - Old strokes keep their width.
   - The eraser has two modes: whole stroke and part of a stroke.
   - Highlights multiply with the PDF page. Letters stay dark, also under overlapping marks.
-    - Hold the highlighter still for 1.5 seconds to grow its width. Move to stop the growth.
+    - Hold the highlighter still for 0.6 seconds to grow its width. It reaches full size 1 second later. Move to stop the growth (Q-A 19.2 line 2).
     - Lift the pen to reset the width to the slider value. A mouse hold works too.
   - Text boxes: choose T, then tap the page with the stylus, finger or mouse and type.
     - Tap outside to finish. Tap a box with T to edit it again.
@@ -101,7 +105,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A long side over 2048 pixels shrinks to 2048 pixels. Transparent pictures stay PNG. Other pictures become JPEG at quality 0.9.
     - A picture starts at the page center, within half its width and height. A drop uses its drop point.
     - Pictures sit above the PDF and template lines, under highlights and ink. Text and comment icons stay on top.
-    - With Lasso, tap a picture or loop around its center. Move it or resize it with a corner.
+    - With Lasso, tap a picture or loop over any part of it. Move it or resize it with a corner.
       - Resize keeps its shape. Duplicate and Delete each have one Undo step.
       - For one picture, choose Crop. Drag any of its four edges. Choose Done to save one Undo step.
       - Esc or a tap outside cancels. A later crop can widen the picture again. The full picture stays stored.
@@ -123,11 +127,17 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - A shape has sharp corners. One function (`outlineOptions` in `ink/stroke-outline.ts`) sets the outline for the screen, the live layer, the page pictures and Export. The corner has a round join of half the line width.
       - The eraser, the lasso, Export, undo and sync work on a shape. A part erase makes normal pieces that keep the field `shape`, so a box keeps sharp corners.
   - Lasso: the Lasso button is after the Eraser. Draw a loop around ink with the stylus or the mouse.
-    - A stroke with more than half of its length inside the loop is selected. A dashed box with 4 corner handles shows around the selection. The loop closes with a straight line.
+    - An item is selected when any part of it is inside the loop or when the loop line crosses it (Q-A 19.2 line 5). A dashed box with 4 corner handles shows around the selection. The loop closes with a straight line.
     - The lasso selects strokes, shapes, text boxes, text highlights, comment icons and pictures.
+      - A stroke counts when one sample point is inside the loop or one segment crosses the loop. A text box, a comment icon, a picture and each word of a highlight count when a corner is inside, a loop point is inside the box, or an edge crosses the loop.
+      - Risk, by design: a loop that lies wholly inside a big picture selects the picture too. Ink drawn on a picture is selected together with it.
     - An outside tap, Esc, another tool, Lock or a page pick clears the selection.
       - A short loop also clears it, except that a tap inside a picture selects that picture.
     - Drag inside the box to move. Drag a corner to resize. The size keeps its proportions, the opposite corner stays, and the line width scales with it. The box stays inside the page.
+    - A round move handle sits at the top right corner of the box, outside it, like in Notion. A drag on it moves the selection. The circle has 20 px and the touch target has 44 px (Q-A 19.2 line 6).
+      - The box of a selection with ink is at least 44 px wide and 44 px high on the screen. A thin line gets a box that is padded to 44 px and centered on the line, so its corner handles are easy to reach.
+      - A resize scales the real bounds of the items, not the padded box. A flat line stays flat and only its length changes. The corner follows the distance that the pointer moved, so the box does not jump when you press.
+      - The menu moves away from the handle when they would cover each other.
     - The menu above the box (below it if there is no room) has Color, Duplicate, Delete and Screenshot.
       - Color shows the pinned colors. A highlighter stroke takes the color and stays see-through.
       - Duplicate puts copies 16 page units right and down. The selection moves to the copies.
@@ -146,7 +156,8 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A failed Screenshot shows one plain line.
   - Undo and redo act only on changes of this device, including text, comments and pictures.
     - Use the buttons, Cmd+Z, Cmd+Shift+Z, or two-finger double and triple taps.
-  - Undo after a double tap comes about 0.45 s later, because the page waits for a third tap.
+  - The second tap of a two-finger double tap undoes at once. A third tap inside the tap window redoes twice: the first redo brings back what the undo took, and the second is the real redo (Q-A 19.2 line 1).
+    - If the second tap had nothing to undo, the third tap redoes once. On a triple tap the last stroke goes away and comes back in a blink.
   - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools (Pen, Highlighter, Eraser and Lasso), the color button, the pins, the slider, Undo and Redo hide. Lock clears a lasso selection.
     - Lock holds for all PDFs on this device and stays after a restart. It does not sync. Strokes from other devices still show.
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
@@ -160,7 +171,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A shortcut works when its button is hidden. For example, Cmd+Z undoes when the Undo button is hidden.
   - Color and pins:
     - One color button shows the color of the current tool. A tap opens the picker: a grid of 24 colors, a color input that opens the color wheel of the system, and the Pin button.
-    - A pin is a color button on the toolbar. One tap picks the color. The picker stays open after a pick. Esc, a second tap on the color button or a tap outside closes it.
+    - A pin is a color button on the toolbar. It is 28 px wide and 44 px high, so that 6 pins fit in a row and no two pins overlap. One tap picks the color. The picker stays open after a pick. Esc, a second tap on the color button or a tap outside closes it.
     - Pin puts the current color on the toolbar. A long press of 0.5 s (finger, stylus or mouse) or a right-click on a pin removes it. No question follows, and the press does not pick the color.
     - The pen and the highlighter each have their own pins and their own current color. The eraser and the lasso have no color. The highlighter stays see-through in every color. The lasso has no size slider.
     - The start pins are 6 pen colors and 3 highlighter colors. Each tool holds 12 pins at most. At the limit the picker says "12 pins at most. Remove one first."
@@ -202,6 +213,11 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Type a word. The panel shows "3 of 12", and the page shows every match in yellow. The current match is orange. Enter or the arrows go to the next or the previous match.
     - Search ignores case and accents. It reads the text of the PDF pages and of joined pages. It skips deleted pages and blank, lined and grid pages. It does not read the ink.
     - A PDF with no text shows "This PDF has no searchable text." x-pdf has no OCR.
+    - A switch under the search box has two parts, "PDF text" and "My notes" (Q-A 19.2 line 4). Each device keeps its choice (localStorage key `x-pdf.search-mode`).
+      - "PDF text" is the search above. "My notes" finds the text of your text boxes and comments in this PDF, page by page in page list order. Handwriting is not searched.
+      - "My notes" ignores case and accents. It uses the same "3 of 12" count, arrows, Cmd+F and yellow marks. A far page scrolls into view.
+      - A text box match marks the matched letters, from the same text layout as the box. A comment match marks its note icon and opens its card without taking the focus.
+      - The count updates when a text box or a comment changes, also a change from another device.
     - The page reads the text a few pages at a time in the background and updates the count. It keeps the text in memory for the open PDF only.
   - Export (the "Export PDF" button in the tool panel, and "Export" in the menu of a file row) writes a new PDF of the whole file. It has no page range and no settings.
     - The new PDF has the pages of the page list in their order. Deleted pages are not in it. Rotations, added blank, lined and grid pages and joined pages are in it.
@@ -466,8 +482,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The unit 2.2 tests cover:
     - `shape-detect.test.ts`: 12 seeded hand paths for each case. Positive: lines at 7 angles, boxes (straight and turned 20, 35 and 70 degrees), circles, ovals (straight and turned), and a highlighter line. Negative (must give no shape): the letters o, l, e and m (small and large), a word, a zigzag, a scribble, a spiral, a half circle, an out-and-back line, a triangle, a check mark, an L, a U, an S, an arc, a tiny line, a dot, a tiny circle, a thin loop and a double circle. The line snap at 2.5 and 5 degrees.
     - `shape-live.test.ts`: the hold timer with a fake clock, the live stroke that a shape replaces, the live message with `reset` and an unknown shape word, the stroke field `shape`, and the outline options of a shape and of a normal stroke.
-    - `lasso-select.test.ts`: a point in a loop (concave loop, loop that crosses itself), the rule "more than half of the length", and the speed with 300 strokes.
-    - `lasso-transform.test.ts`: bounds, move inside the page, resize with proportions, the opposite corner fixed, the minimum size, the page bounds, the width scale, and the copy offset.
+    - `lasso-select.test.ts`: a point in a loop (concave loop, loop that crosses itself), the rule "any part inside or crossing" (one end of a long line, a loop that holds nothing, a box cut by the loop), and the speed with 300 strokes.
+    - `lasso-transform.test.ts`: bounds, move inside the page, resize with proportions, the opposite corner fixed, the minimum size, the page bounds, the width scale, and the copy offset. Unit 4.2 adds the padded box (`padBox`), the corner that follows the pointer distance, and a flat line that stays flat.
     - `lasso-ink.test.ts`: move, resize, Color, Duplicate and Delete each make one undo step. A remote change never enters the undo stack. A stroke that another device erased is not put back. The merge results of the lasso.
     - `lasso-picture.test.ts`: the area of the Screenshot with the page turned 0, 90, 180 and 270 degrees, the cap of 4096 pixels, the file name, and the place of the menu.
     - `toolbar-buttons.test.ts` covers 23 buttons, including Text, Select text, Comment and Picture.
@@ -477,6 +493,12 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Word tests cover reversed selection, line breaks, empty pages, turned geometry and seeded long text.
     - Recovery tests cover timeouts, worker restarts, canvas budgets, retries and private client log content.
   - The unit 4.1 tests (`recent.test.ts`) cover the Recent list: add, move to the top, the cap of 8, remove, the drop of trashed and missing ids, and a broken saved value.
+  - The unit 4.2 tests cover polish 3:
+    - `pure.test.ts`: the two-finger taps with fake times (undo at once, triple tap with redo twice, a double tap with nothing to undo, a slow or moving tap, a gap of 440 and 460 ms).
+    - `hold-grow.test.ts`: the start after 0.6 s and the full size after 1 s.
+    - `note-search.test.ts`: the text of a note, the matches of a text box and a comment over a page list (case and accents), the rectangles of a match, the engine (count, next, previous, wrap, refresh after a change).
+    - `lasso-picture.test.ts`: the place of the move handle and the menu that avoids it. `picture-item.test.ts` and `item-geometry.test.ts`: the any-part rule for pictures, text boxes, comments and highlights.
+    - `pinch-frame.test.ts`: the transform of a pinch against the real layout (300 seeded cases), the clamp of the zoom range and the scroll.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -530,6 +552,16 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - The cap of 8 is a unit test only. The steps do not open 9 PDFs.
     - Run only these steps with `X_PDF_CHECK_ONLY=recent pnpm check:editor`.
     - Screenshots: `editor-<browser>-recent-list.png`, `recent-folded.png` and `recent-search.png`.
+  - Unit 4.2 steps P3-1 to P3-8 (`scripts/check-editor-polish3.mjs` and `scripts/check-editor-sweep.mjs`). They run last, in WebKit and Chromium. Input is synthetic Pointer Events.
+    - P3-1: the two-finger taps. The second tap undoes within 100 ms. A triple tap ends with the stroke back and the earlier undone stroke redone. A double tap with nothing to undo changes nothing.
+    - P3-2: a hold of 0.35 s does not grow the highlight. A hold of 1 s has grown it. P3-3: the size slider has no color dot and keeps its track, knob and number.
+    - P3-4: the search switch. "My notes" finds a text box word and a comment word on two pages, marks them, opens the card, keeps the switch after a reload, and a Delete changes the count. "PDF text" still finds the PDF word.
+    - P3-5: a loop around one end of a long line selects the line. A tall thin loop that cuts through a picture selects it. A loop that holds nothing selects nothing.
+    - P3-6: the box of a thin line is at least 44 px high. The handle has a 44 px target at the top right corner and does not cover the menu. A mouse drag and a stylus drag on the handle move the line. A resize keeps the flat line flat.
+    - P3-7: a 20 step pinch. The check counts layouts with a mutation observer on the page boxes: 0 during the moves and 1 at the end. It prints the time per move (style and layout, no paint). The pages are one scaled picture during the pinch, and the point between the fingers stays put.
+    - P3-8: the visual sweep. It takes 30 screens in 4 sizes (768 x 1024, 820 x 1180, 1180 x 820 and 1440 x 900) in the Light and the Dark theme, and fails when two visible controls overlap by more than 1 px. It prints the names of the pair. It also prints each button under 44 px on the iPad sizes as information. The color pins stay 28 px wide by design.
+    - Run only the P3 steps with `X_PDF_CHECK_ONLY=polish3 pnpm check:editor`. Run only the sweep with `X_PDF_CHECK_ONLY=sweep`. Add `X_PDF_CHECK_BROWSER=webkit` or `chromium` to run one browser. `X_PDF_SWEEP_QUICK=1` takes one size in one theme.
+    - Screenshots: `editor-<browser>-polish3-size-slider.png`, `polish3-search-notes.png`, `polish3-search-comment.png` and `polish3-lasso-handle.png`. The sweep writes `check-logs/sweep/<size>-<theme>-<screen>.png` for WebKit and `check-logs/sweep/chromium/` for Chromium.
   - The screenshots go to `check-logs/`. Git ignores the folder.
     - Unit 3.1: `editor-<browser>-text-highlight-multiply.png`, `text-box.png`, `text-box-export.png`, `text-select-menu.png`, `comment-card.png` and `page-retry-note.png`.
     - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
@@ -599,7 +631,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
   - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
   - `stroke-outline.ts`: the one place that sets the outline options. A shape gets smoothing 0 and streamline 0, so its corners stay sharp.
-  - `lasso-select.ts`: the strokes with more than half of their length inside a loop. `lasso-transform.ts`: bounds, move, resize with proportions, the copy offset and the new stroke after a transform.
+  - `lasso-select.ts`: the strokes and boxes that have any part inside a loop or crossed by it (unit 4.2). `lasso-transform.ts`: bounds, the padded box (`padBox`), move, resize with proportions, the copy offset and the new stroke after a transform.
+  - `hold-grow.ts`: the hold to grow rule (starts after 0.6 s, full size 1 s later).
   - `ink-doc.ts` also has `addStrokes` and `replaceStrokes`: one Yjs transaction for each lasso action, so it is one undo step.
   - `page-items.ts`, `item-store.ts`: text, highlights, comments and pictures, with per-device undo. Text uses nested Y.Text.
     - `picture-item.ts`: picture fields, crop fractions, full-frame recovery, fit and pixel size limits.
@@ -618,15 +651,16 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `page-text.ts`: folds the text and finds matches across text items. `mark-rects.ts`: the boxes of the yellow marks.
   - `search-engine.ts`: reads the pages a few at a time, counts the matches and keeps the current match.
   - `select-words.ts`: word boxes, reading order and selection in either direction.
+  - `note-search.ts`: the text, the matches and the mark rectangles of text boxes and comments (unit 4.2). `note-engine.ts`: counts the note matches over the page list and keeps the current match. Both are pure code.
 - `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases, the toolbar, the size slider and the input of the PDF view.
-  - `pdf-view.ts`: joins the toolbar, the panels, the page column and the live stroke. `page-column.ts`: the page layout, the scroll and the pointer mapping.
+  - `pdf-view.ts`: joins the toolbar, the panels, the page column and the live stroke. `page-column.ts`: the page layout, the scroll, the pointer mapping and the pinch run. `pinch-frame.ts`: the transform, scroll and zoom of a pinch frame (unit 4.2). Pure code.
   - `page-surface.ts`: the canvases of one page. `render-page.ts`, `template-art.ts`, `pdf-pool.ts`: draw a PDF, joined or template page.
   - `side-panel.ts`, `pages-tab.ts`, `contents-tab.ts`, `bookmarks-tab.ts`, `page-thumbs.ts`: the side panel and its tabs.
   - `page-actions.ts`, `page-drag.ts`, `join-picker.ts`: the page menu, the drag to move and the list of PDFs to join.
-  - `tool-panel.ts`, `search-section.ts`, `search-controller.ts`: the tool panel on the right and the search in it.
+  - `tool-panel.ts`, `search-section.ts`, `search-controller.ts`: the tool panel on the right and the search in it. The section has the switch "PDF text | My notes". The controller runs the PDF engine or the note engine.
   - `export-section.ts`: the Export section of the tool panel.
   - `color-picker.ts`: the color grid, the color input and the Pin button. `pin-bar.ts`: the pinned colors on the toolbar, with the long press and the right-click that remove a pin.
-  - `lasso.ts`: the lasso (loop, selection, move, resize, the menu actions). `lasso-overlay.ts`: the dashed box, the corner handles and the menu above it.
+  - `lasso.ts`: the lasso (loop, selection, move, resize, the menu actions). `lasso-overlay.ts`: the dashed box, the corner handles, the move handle and the menu above it (it keeps the menu away from the handle).
   - `take-screenshot.ts`: the Screenshot of the lasso. `page-picture.ts`: draws the area of a page (PDF or template, and ink) into a PNG.
   - `item-tools.ts`, `text-editor.ts`, `text-select.ts`, `comment-card.ts`: text editing, word selection and comment cards.
   - `picture-insert.ts`, `picture-decode.ts`, `picture-cache.ts`, `picture-crop.ts`: insertion, image preparation, bounded decoding and the crop frame.
@@ -670,6 +704,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-polish2.mjs`: the browser steps 39 to 46 of unit 1.6. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-lasso.mjs`: the browser steps L1 to L9 of unit 2.2. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-recent.mjs`: the browser steps RL1 to RL14 of unit 4.1. `check-editor.mjs` runs them and passes its helpers and the browser context.
+- `scripts/check-editor-polish3.mjs`: the browser steps P3-1 to P3-7 of unit 4.2. It ends with the sweep. `check-editor.mjs` runs it last and passes its helpers.
+- `scripts/check-editor-sweep.mjs`: the visual sweep and the overlap steps P3-8a to P3-8c of unit 4.2. It writes the screenshots to `check-logs/sweep/`.
 - `scripts/check-editor-text.mjs`: the unit 3.1 highlight, text box, word selection, comment and recovery checks.
 - `scripts/check-editor-picture.mjs`: picture input, decoded pixels, offline reload, lasso, crop, order, Export and Screenshot checks.
   - `check-sync-picture.mjs`: picture byte arrival, crop sync, offline insert and cleanup.
