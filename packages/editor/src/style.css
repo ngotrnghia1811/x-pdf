@@ -240,8 +240,31 @@ button,
   color: var(--icon);
 }
 
-.row.file .row-icon {
+.row.file .row-icon,
+.row.recent-row .row-icon {
   color: var(--muted);
+}
+
+/* The Recent part above the groups (Q-A 18.4). The fold button is a 44 px
+   target. */
+.recent {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.5rem;
+}
+
+.recent-head {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2.75rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  padding: 0 1rem;
+  color: var(--muted);
+  font-weight: 600;
 }
 
 /* The first-page picture, or the file icon until it is ready. */

@@ -460,6 +460,8 @@ async function boot(): Promise<void> {
       onInkChange: () => stamps.record(fileId),
     })
     list.element.hidden = true
+    // WHY here: the PDF is open now. A PDF that did not open stays out of Recent.
+    list.opened(fileId)
     app.append(view.element)
     view.start()
     document.title = `${file.name} - x-pdf`

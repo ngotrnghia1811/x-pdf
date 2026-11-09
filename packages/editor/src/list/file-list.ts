@@ -1,12 +1,13 @@
 import { icon } from "../app/icons"
-import { loadOpenGroups, saveOpenGroups } from "../app/prefs"
+import { loadOpenGroups, loadRecent, loadRecentFolded, saveOpenGroups, saveRecent, saveRecentFolded } from "../app/prefs"
 import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
 import { TAG_COLORS, toggleTag, type TagColor } from "../library/tags"
 import { askName, askNotebook, askYes, type NewNotebook } from "./ask-dialog"
 import { changeText, rowTime } from "./date-text"
-import { findItems, isFinding, type FoundItem } from "./find"
+import { displayPath, findItems, isFinding, type FoundItem } from "./find"
 import { DragMove, type DragItem } from "./list-drag"
 import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
+import { openedRecent, removedRecent, shownRecent } from "./recent"
 import { el, indent, menuButton, tagDots } from "./row-parts"
 import { ThumbQueue } from "./thumbs"
 
@@ -18,6 +19,10 @@ import { ThumbQueue } from "./thumbs"
 // Unit 1.4 (Q-A 7.5, Q-A 8.4): icons and first-page pictures, the date of
 // the last change, color tags, the name search and the color filter (both
 // show a flat list with the group path), and drag to move (list-drag.ts).
+//
+// Unit 4.1 (Q-A 18.4): the Recent part above the groups, with the last 8 PDFs
+// that this device opened (recent.ts). It hides while a search or a color
+// filter shows a flat list.
 
 export interface FileListActions {
   open(fileId: string): void
@@ -64,6 +69,8 @@ export class FileList {
   private readonly topTarget: HTMLElement
   private readonly thumbs: ThumbQueue
   private readonly openGroups = loadOpenGroups()
+  private recent = loadRecent()
+  private recentFolded = loadRecentFolded()
   private selected: string | null = null
   private trashOpen = false
   private query = ""
@@ -162,6 +169,13 @@ export class FileList {
     return this.selected !== null && this.library.group(this.selected) ? this.selected : null
   }
 
+  // A PDF was opened on this device (a new PDF or notebook too). The list is
+  // hidden then, and the route draws it again when the PDF closes.
+  opened(fileId: string): void {
+    this.recent = openedRecent(this.recent, fileId, (id) => this.library.file(id) !== null)
+    saveRecent(this.recent)
+  }
+
   render(): void {
     closeMenu()
     this.thumbs.forgetHolders()
@@ -179,6 +193,8 @@ export class FileList {
     }
     const tree = this.library.tree()
     const nodes: HTMLElement[] = []
+    const recent = this.recentSection()
+    if (recent) nodes.push(recent)
     this.appendLevel(nodes, tree.groups, tree.files, 0)
     if (tree.groups.length === 0 && tree.files.length === 0) nodes.push(el("p", "empty", "No PDFs yet. Tap Add PDF."))
     nodes.push(this.trashSection())
@@ -235,8 +251,14 @@ export class FileList {
   }
 
   // A PDF row. `path` is the group path in a found list, else null.
-  private fileRow(file: FileInfo, depth: number, path: string | null): HTMLElement {
-    const row = this.baseRow("file", file.id, file.name, depth, path === null ? "" : " found")
+  // `recent` is true for a row of the Recent part: the same row and the same
+  // menu, plus "Remove from Recent".
+  private fileRow(file: FileInfo, depth: number, path: string | null, recent = false): HTMLElement {
+    const row = this.baseRow("file", file.id, file.name, depth, path === null || recent ? "" : " found")
+    // WHY not the class "file": the steps of the browser checks find the row of
+    // a PDF in the tree by `.row.file[data-name]`, and the Recent part shows
+    // the same PDF a second time.
+    if (recent) row.classList.replace("file", "recent-row")
     const main = el("button", "row-main")
     main.type = "button"
     const here = this.actions.hasBytes(file.sha256)
@@ -255,6 +277,7 @@ export class FileList {
     const finder = this.actions.showInFinder
     menu.addEventListener("click", () =>
       showMenu(menu, [
+        ...(recent ? [{ label: "Remove from Recent", item: "remove-recent", run: () => this.removeRecent(file.id) }] : []),
         { label: "Rename", run: () => void this.askRename(file.name, (name) => this.library.renameFile(file.id, name)) },
         { label: "Move to group", run: () => this.moveMenu(menu, file) },
         { label: "Color tags", run: () => this.tagMenu(menu.getBoundingClientRect(), "file", file.id) },
@@ -282,6 +305,34 @@ export class FileList {
     main.addEventListener("click", () => this.reveal(group.id))
     row.append(main, this.groupMenu(row, group.id, group.name))
     return row
+  }
+
+  // The Recent part: a fold button and the rows. Null when nothing shows, so
+  // the part takes no space and has no empty heading.
+  private recentSection(): HTMLElement | null {
+    const files = shownRecent(this.recent, (id) => this.library.file(id))
+    if (files.length === 0) return null
+    const section = el("div", "recent")
+    section.dataset["folded"] = String(this.recentFolded)
+    const head = el("button", "recent-head")
+    head.type = "button"
+    head.dataset["action"] = "recent-fold"
+    head.setAttribute("aria-expanded", String(!this.recentFolded))
+    head.append(el("span", "twisty", this.recentFolded ? "▸" : "▾"), el("span", "recent-title", "Recent"))
+    head.addEventListener("click", () => {
+      this.recentFolded = !this.recentFolded
+      saveRecentFolded(this.recentFolded)
+      this.render()
+    })
+    section.append(head)
+    if (!this.recentFolded) for (const file of files) section.append(this.fileRow(file, 0, displayPath(this.library, file.groupId), true))
+    return section
+  }
+
+  private removeRecent(fileId: string): void {
+    this.recent = removedRecent(this.recent, fileId)
+    saveRecent(this.recent)
+    this.render()
   }
 
   private groupMenu(row: HTMLElement, id: string, name: string): HTMLButtonElement {

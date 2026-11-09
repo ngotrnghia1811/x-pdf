@@ -1,3 +1,4 @@
+import { parseRecent } from "../list/recent"
 import { cleanColor, START_PINS } from "./pins"
 import { clampSize, type SizedTool } from "./sizes"
 import { parseTheme, type ThemeChoice } from "./themes"
@@ -41,6 +42,8 @@ const VIEW_STATE_KEY = "x-pdf.view-state"
 const UI_SCALE_KEY = "x-pdf.ui-scale"
 const HIDDEN_BUTTONS_KEY = "x-pdf.toolbar-hidden"
 const THEME_KEY = "x-pdf.theme"
+const RECENT_KEY = "x-pdf.recent"
+const RECENT_FOLDED_KEY = "x-pdf.recent-folded"
 const viewKey = (fileId: string): string => `x-pdf.view.${fileId}`
 
 function readJson(key: string): unknown {
@@ -173,6 +176,25 @@ export function forgetViewPrefs(fileId: string): void {
   } catch {
     // Nothing to do.
   }
+}
+
+// The Recent part of the file list (Q-A 18.4): the ids of the last PDFs that
+// this device opened, newest first, and whether the part is folded. Per
+// device, not synced (Q-A 17.6).
+export function loadRecent(): string[] {
+  return parseRecent(readJson(RECENT_KEY))
+}
+
+export function saveRecent(ids: readonly string[]): void {
+  writeJson(RECENT_KEY, ids)
+}
+
+export function loadRecentFolded(): boolean {
+  return readJson(RECENT_FOLDED_KEY) === true
+}
+
+export function saveRecentFolded(folded: boolean): void {
+  writeJson(RECENT_FOLDED_KEY, folded)
 }
 
 export function loadOpenGroups(): Set<string> {
