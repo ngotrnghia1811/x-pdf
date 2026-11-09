@@ -21,6 +21,7 @@ import { promisify } from "node:util"
 import { _electron, chromium } from "playwright"
 import { checkDesktopItems } from "./check-desktop-items.mjs"
 import { checkDesktopPictures } from "./check-desktop-picture.mjs"
+import { checkDesktopMarkdown } from "./check-desktop-markdown.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -108,7 +109,7 @@ function startFocusWatch() {
     if (app) {
       focus.samples += 1
       focus.names.set(app.name, (focus.names.get(app.name) ?? 0) + 1)
-      if (focus.pids.has(app.pid) || app.name === "Electron") focus.hits.push(`${app.name} (pid ${app.pid})`)
+      if (focus.pids.has(app.pid) || /Electron|Chrome|Chromium/.test(app.name)) focus.hits.push(`${app.name} (pid ${app.pid})`)
     }
     if (focus.running) focus.timer = setTimeout(tick, 150)
   }
@@ -470,6 +471,14 @@ async function main() {
   console.log("\n--- app A ---")
   await startMac(A, electron)
   const a = A.page
+  if (process.env.X_PDF_CHECK_ONLY === "markdown") {
+    await startMac(B, electron)
+    await checkDesktopMarkdown(A, B, { base, logDir: LOG_DIR, library, selectGroup, answerAsk, openPdf, until, expect, shot })
+    expect([...A.problems, ...B.problems].length === 0, "MD11 no page or console error", [...A.problems, ...B.problems].join(" | "))
+    stopFocusWatch()
+    expect(focus.samples > 0 && focus.hits.length === 0, "20 the apps of this check never became the front app", `${focus.samples} samples, taken focus ${focus.hits.length}, ${[...focus.names.keys()].join(", ")}`)
+    return
+  }
   await openSettings(a)
   const folderPath = await settingsText(a, "folder", "folder-path")
   const folderState = await settingsText(a, "folder", "folder-state")
@@ -926,6 +935,7 @@ async function main() {
   // 16. The folder tree of A, and the problems of the pages.
   await checkDesktopItems(A, a3, shot, { makePdf, library, openPdf, until, expect, sha256, openSettings, closeSettings, pdfLib })
   await checkDesktopPictures(A, a3, shot, { makePdf, library, openPdf, until, expect, sha256, openSettings, closeSettings, pdfLib, logDir: LOG_DIR })
+  await checkDesktopMarkdown(A, B, { base, logDir: LOG_DIR, library, selectGroup, answerAsk, openPdf, until, expect, shot })
   const listing = tree(A.folder, true)
   writeFileSync(path.join(LOG_DIR, "desktop-A-folder-tree.txt"), `${listing.join("\n")}\n`)
   report("PASS", "16 screenshots and the folder tree", `${path.join(LOG_DIR, "desktop-A-file-list.png")}, desktop-A-settings.png, desktop-A-settings-about.png, desktop-B-file-list.png, desktop-A-folder-tree.txt`)

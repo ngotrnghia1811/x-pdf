@@ -363,6 +363,30 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 - Right-click a PDF or a group in the file list and choose Show in Finder.
 - Each Mac links its own folder. A change in Finder on one Mac reaches the folder of the other Mac through sync.
 
+### Import Markdown
+
+- On a Mac, open the "+" menu in the file list and choose Import Markdown.
+  - Add PDF and New notebook are above it. The iPads keep their existing buttons and show no Markdown import.
+  - You can also choose File, Import Markdown… with Cmd+Shift+O, or drop a `.md` or `.markdown` file onto the window.
+  - The file list shows "Importing name.md…". It blocks another import of that file until the first one ends.
+- The result is `name.pdf` in the selected group. A name clash gives `name 2.pdf`.
+  - The PDF syncs like an added PDF. The folder link writes it into the linked folder.
+  - Import makes one copy. Later changes to the Markdown do not change the PDF.
+- Install pandoc and MacTeX, which provides xelatex.
+  - Run `brew install pandoc` and `brew install --cask mactex-no-gui`.
+  - The app finds tools in `/opt/homebrew/bin`, `/usr/local/bin` and `/Library/TeX/texbin`, even after a Dock start.
+  - The PDF uses Letter paper, 8 pt text, Arial Unicode MS and Menlo, with the weekly review styles.
+- Keep linked pictures next to the Markdown, or use relative paths such as `assets/plot.png`.
+  - PNG, JPEG and PDF pictures work directly. macOS `sips` converts WebP and GIF to PNG.
+  - Install `rsvg-convert` with `brew install librsvg` for SVG pictures.
+  - A missing or unsupported picture becomes italic alt text. The result message gives the count.
+- Install Mermaid with `npm install -g @mermaid-js/mermaid-cli` to draw fenced `mermaid` blocks.
+  - The app runs headless Chrome and keeps the diagram as a vector PDF with selectable labels.
+  - Without `mmdc`, the blocks stay as code and the result explains why. A failed diagram also stays as code.
+- A failed import shows "Markdown import failed" and the first eight error lines, with long lines cut.
+  - The whole import has a 120 second limit. Its temp folder is removed at the end.
+  - The app uses its own converter. It reads no script from the interview-prep repository.
+
 ### Settings
 
 - Click the cog button in the file list or in the PDF view. Close with Close or Esc. The iPads use the same window.
@@ -606,7 +630,14 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Test hooks leave the real clipboard alone. The original PDF keeps its SHA-256.
   - Unit 3.2 step 27 checks the Mac picture picker, Keep ink copies, image objects and rendered Export pixels.
     - It checks that the original SHA-256 stays unchanged. The existing no-focus step still runs.
-  - Step 20: a watcher reads the front app every 150 ms with `lsappinfo` (no permission prompt) from before the first app starts to the end. The step fails if an app of the check, or any app named "Electron", is the front app. It prints the front app names that it saw.
+  - Unit 4.3 steps MD1 to MD11 (`scripts/check-desktop-markdown.mjs`) import Markdown through the real Mac bridge.
+    - They check the "+" menu, the File menu shortcut, the busy note, duplicate blocking and the selected group.
+    - `pdftotext` checks Vietnamese text and Mermaid labels. `pdfimages` checks a linked PNG. A missing picture gives one warning.
+    - A second import gets `sample 2.pdf`. The first PDF syncs to the second Mac.
+    - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=markdown pnpm check:desktop`.
+    - Screenshots: `desktop-A-markdown-page-1.png` and `desktop-A-markdown-mermaid.png` in `check-logs/`.
+    - The sample PDF is `check-logs/desktop-A-markdown-sample.pdf`. Its source is `check-logs/markdown-sample/sample.md`.
+  - Step 20: a watcher reads the front app every 150 ms with `lsappinfo` (no permission prompt) from before the first app starts to the end. The step fails if an app of the check, Electron, Chrome or Chromium is the front app. It prints the front app names that it saw.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
 
@@ -686,6 +717,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
   - `recent.ts`: the Recent list (unit 4.1): add, move to the top, the cap of 8, remove, and the ids to show. Pure code. `prefs.ts` keeps it in localStorage.
   - `list-drag.ts`: drag to move. `thumbs.ts`: the first-page pictures, one at a time.
+  - `markdown-menu.ts`: the bridge check and the optional menu entry. `markdown-import.ts`: import status, duplicate blocking and delivery.
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
 - `packages/editor/src/sync/`: the link to the hub.
   - `room-link.ts`: one Yjs document over one WebSocket room, with reconnect.
@@ -729,8 +761,12 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `app-protocol.ts`, `create-window.ts`, `app-menu.ts`, `app-paths.ts`: the page address `x-pdf://app/`, the window, the menus and the folders.
   - `background-mode.ts`: the mode of the checks that never takes the focus (`X_PDF_BACKGROUND=1`).
   - `window-color.ts`: the area color of the theme in `window-color.json`. The next start uses it as the window background.
+  - `markdown-import.ts`: the converter, its temp files and tool lookup. `markdown-options.ts`: pure arguments, picture rules and error cuts.
+  - `markdown-media.ts`: pandoc AST pictures and Mermaid blocks. `markdown-process.ts`: child processes and the whole-import time limit.
+  - `markdown-style.ts`, `markdown-style.lua`: the owned weekly review header and general Markdown styles.
 - `packages/desktop/src/preload/preload.ts`: the narrow API `window.xPdfHost`.
 - `scripts/check-desktop.mjs`: the check of the Mac app.
+- `scripts/check-desktop-markdown.mjs`: the real IPC import, PDF content, sync and screenshot checks.
 - `scripts/install-macs.mjs`: builds and installs the Mac app on this Mac and the my-mini.
 
 ## License
