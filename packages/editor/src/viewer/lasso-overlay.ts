@@ -10,6 +10,8 @@
 // also takes the press of the stylus and the mouse, and the pen input of the
 // pages never sees it.
 
+import { icon } from "../app/icons"
+
 export interface ScreenRect {
   left: number
   top: number
@@ -33,7 +35,7 @@ export const HANDLE_TARGET = 44
 // The distance of the middle of the move handle from the top right corner of
 // the box, on each axis. WHY 28: the circle then lies outside the box and
 // clear of the corner handle, which has a reach of 24 px.
-const HANDLE_OFFSET = 28
+const HANDLE_OFFSET = 48
 
 // The width at the left and at the right of the stage that a panel covers.
 // WHY: below 900 px a panel lies over the page, and a menu under it cannot be tapped.
@@ -48,37 +50,59 @@ function intersects(a: ScreenRect, b: ScreenRect): boolean {
   return a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top
 }
 
+export function cornerTargets(rect: ScreenRect): ScreenRect[] {
+  return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({
+    left: rect.left + rect.width * (x ?? 0) - 22,
+    top: rect.top + rect.height * (y ?? 0) - 22,
+    width: 44,
+    height: 44,
+  }))
+}
+
 // The square of the move handle: outside the top right corner of the box.
 // It stays inside the part of the stage that shows. At an edge it moves inward.
 export function moveHandleSpot(rect: ScreenRect, stage: MenuSize, covered: Covered = NOT_COVERED): ScreenRect {
   const half = HANDLE_TARGET / 2
-  const x = Math.min(stage.width - covered.right - half - EDGE_GAP, Math.max(covered.left + half + EDGE_GAP, rect.left + rect.width + HANDLE_OFFSET))
-  const y = Math.min(stage.height - half - EDGE_GAP, Math.max(half + EDGE_GAP, rect.top - HANDLE_OFFSET))
-  return { left: x - half, top: y - half, width: HANDLE_TARGET, height: HANDLE_TARGET }
+  const corners = cornerTargets(rect)
+  const candidates = [
+    [rect.left + rect.width + HANDLE_OFFSET, rect.top - HANDLE_OFFSET],
+    [rect.left + rect.width + HANDLE_OFFSET, rect.top + HANDLE_OFFSET],
+    [rect.left + rect.width - HANDLE_OFFSET, rect.top - HANDLE_OFFSET],
+    [rect.left - HANDLE_OFFSET, rect.top - HANDLE_OFFSET],
+    [rect.left - HANDLE_OFFSET, rect.top + rect.height + HANDLE_OFFSET],
+  ].map(([cx, cy]) => ({
+    left: Math.min(stage.width - covered.right - half - EDGE_GAP, Math.max(covered.left + half + EDGE_GAP, cx ?? 0)) - half,
+    top: Math.min(stage.height - half - EDGE_GAP, Math.max(half + EDGE_GAP, cy ?? 0)) - half,
+    width: HANDLE_TARGET,
+    height: HANDLE_TARGET,
+  }))
+  return candidates.find((spot) => corners.every((corner) => !intersects(spot, corner))) ?? candidates[0]!
 }
 
 // The top left corner of the menu: above the box, else below it, else inside
 // the box near its top. The menu stays inside the part of the stage that shows in x.
 // `avoid` is a square that the menu must not cover (the move handle). The menu
 // then moves left of it, else below the box.
-export function menuPosition(rect: ScreenRect, menu: MenuSize, stage: MenuSize, covered: Covered = NOT_COVERED, avoid?: ScreenRect): { left: number; top: number } {
+export function menuPosition(rect: ScreenRect, menu: MenuSize, stage: MenuSize, covered: Covered = NOT_COVERED, avoid?: ScreenRect, corners: ScreenRect[] = []): { left: number; top: number } {
   const centered = rect.left + rect.width / 2 - menu.width / 2
   const first = covered.left + EDGE_GAP
   const last = stage.width - covered.right - menu.width - EDGE_GAP
   const left = Math.max(first, Math.min(last, centered))
-  const free = (x: number, y: number): boolean => !avoid || !intersects({ left: x, top: y, width: menu.width, height: menu.height }, avoid)
-  const above = rect.top - menu.height - MENU_GAP
+  const free = (x: number, y: number): boolean => [...corners, ...(avoid ? [avoid] : [])].every((target) => !intersects({ left: x, top: y, width: menu.width, height: menu.height }, target))
+  const gap = corners.length ? 26 : MENU_GAP
+  const above = rect.top - menu.height - gap
   if (above >= EDGE_GAP) {
     if (free(left, above)) return { left, top: above }
-    const shifted = Math.max(first, Math.min(left, (avoid as ScreenRect).left - menu.width - EDGE_GAP))
+    const shifted = Math.max(first, Math.min(left, (avoid?.left ?? rect.left) - menu.width - EDGE_GAP))
     if (free(shifted, above)) return { left: shifted, top: above }
   }
-  const below = rect.top + rect.height + MENU_GAP
+  const below = rect.top + rect.height + gap
   if (below + menu.height <= stage.height - EDGE_GAP && free(left, below)) return { left, top: below }
   return { left, top: Math.max(EDGE_GAP, Math.min(stage.height - menu.height - EDGE_GAP, rect.top + MENU_GAP)) }
 }
 
 export interface MenuActions {
+  resize(event: PointerEvent): boolean
   // The move handle: a press, a move, a release and a lost pointer.
   // grab returns false when the press starts nothing.
   grab(event: PointerEvent): boolean
@@ -124,9 +148,12 @@ export class LassoOverlay {
     this.box = document.createElement("div")
     this.box.className = "lasso-box"
     for (const corner of ["nw", "ne", "se", "sw"]) {
-      const handle = document.createElement("span")
+      const handle = document.createElement("button")
+      handle.type = "button"
       handle.className = "lasso-handle"
       handle.dataset["corner"] = corner
+      handle.setAttribute("aria-label", `Resize selection ${corner}`)
+      this.bindDrag(handle, (event) => this.actions.resize(event))
       this.box.append(handle)
     }
     this.moveHandle = this.makeMoveHandle()
@@ -162,12 +189,18 @@ export class LassoOverlay {
     handle.dataset["action"] = "lasso-move"
     handle.setAttribute("aria-label", "Move selection")
     handle.title = "Drag to move"
+    handle.append(icon("move"))
+    this.bindDrag(handle, (event) => this.actions.grab(event))
+    return handle
+  }
+
+  private bindDrag(handle: HTMLButtonElement, grab: (event: PointerEvent) => boolean): void {
     let pointer: number | null = null
     handle.addEventListener("pointerdown", (event) => {
       if (pointer !== null || event.button !== 0) return
       event.preventDefault()
       event.stopPropagation()
-      if (!this.actions.grab(event)) return
+      if (!grab(event)) return
       pointer = event.pointerId
       try {
         handle.setPointerCapture(event.pointerId)
@@ -192,7 +225,6 @@ export class LassoOverlay {
     }
     handle.addEventListener("pointercancel", lost)
     handle.addEventListener("lostpointercapture", lost)
-    return handle
   }
 
   private button(action: string, label: string, onTap: () => void): HTMLButtonElement {
@@ -277,7 +309,7 @@ export class LassoOverlay {
     const menu = { width: this.menu.offsetWidth, height: this.menu.offsetHeight }
     // WHY avoid the handle: a menu over the handle would hide it (Q-A 19.2 line 6).
     const spot = this.moveHandle.hidden ? undefined : moveHandleSpot(this.rect, stage, this.covered())
-    const at = menuPosition(this.rect, menu, stage, this.covered(), spot)
+    const at = menuPosition(this.rect, menu, stage, this.covered(), spot, this.moveHandle.hidden ? [] : cornerTargets(this.rect))
     this.menu.style.left = `${at.left}px`
     this.menu.style.top = `${at.top}px`
   }

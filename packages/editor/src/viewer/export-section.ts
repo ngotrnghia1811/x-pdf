@@ -46,7 +46,7 @@ export class ExportSection {
     else this.note.removeAttribute("role")
   }
 
-  private async start(): Promise<void> {
+  async start(): Promise<void> {
     if (this.host.busy) return
     this.show("busy", "Exporting...")
     const outcome = await this.host.run()

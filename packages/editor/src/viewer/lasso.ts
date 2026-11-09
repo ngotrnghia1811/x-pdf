@@ -1,4 +1,5 @@
 import type { PinStore } from "../app/pins"
+import { cornerHit } from "../ink/corner-hit"
 import type { InkDoc } from "../ink/ink-doc"
 import { itemBox, selectItems, transformedFields, transformedItem, unionBox } from "../ink/item-geometry"
 import type { ItemFields } from "../ink/item-store"
@@ -52,10 +53,6 @@ import { hitItem } from "../ink/item-geometry"
 // both copies stay. If one erases a stroke while the other moves it, the moved
 // stroke stays. WHY accepted: no stroke is lost, and the user can delete the
 // copy (the brief of unit 2.2).
-
-// How close a pen must be to a corner to grab it, in CSS pixels. WHY 24: a
-// stylus tip and a finger need a target bigger than the 10 px handle.
-const HANDLE_REACH = 24
 
 // A new loop point must be this far (CSS pixels) from the last one.
 const LOOP_STEP_PX = 1.5
@@ -143,6 +140,7 @@ export class Lasso {
     this.overlay = new LassoOverlay(
       {
         grab: (event) => this.grab(event),
+        resize: (event) => this.start(event),
         drag: (event) => this.move([event]),
         drop: (event) => this.end(event),
         abort: () => this.cancel(),
@@ -399,13 +397,9 @@ export class Lasso {
     const shown = this.padded(selection, selection.box)
     const rect = this.rectOf(selection.key, shown)
     if (!rect) return null
-    // WHY a smaller reach on a small box: the corners must leave room to grab
-    // the inside, or a small selection could never move.
-    const reach = Math.min(HANDLE_REACH, Math.min(rect.width, rect.height) / 3)
-    for (const corner of CORNERS) {
-      const at = this.stagePoint(selection.key, cornerPoint(shown, corner))
-      if (at && Math.hypot(at.x - x, at.y - y) <= reach) return { kind: "resize", corner }
-    }
+    const points = CORNERS.map((corner) => this.stagePoint(selection.key, cornerPoint(shown, corner)))
+    const corner = points.every((point) => point !== null) ? cornerHit(points as { x: number; y: number }[], x, y) : null
+    if (corner) return { kind: "resize", corner }
     if (x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height) return { kind: "move" }
     return null
   }

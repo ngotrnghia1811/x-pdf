@@ -1,4 +1,5 @@
 import "./style.css"
+import { loadToolbarOrder, saveToolbarOrder } from "./app/prefs"
 import { clientLog, startClientLog } from "./app/client-log-setup"
 import { deviceId, forgetViewPrefs, loadHiddenButtons, loadToolPrefs, loadUiScale, loadViewState, saveHiddenButtons, saveUiScale, saveViewState } from "./app/prefs"
 import { ThemeController } from "./app/theme-apply"
@@ -110,6 +111,7 @@ async function boot(): Promise<void> {
   startClientLog(config ? config.hubHttp : "", device)
   // The buttons that Settings, Toolbar hides. One list for this device.
   let hiddenButtons: ReadonlySet<ToolbarButtonId> = loadHiddenButtons()
+  let toolbarOrder = loadToolbarOrder()
   let current: OpenView | null = null
   let routeToken = 0
   // A PDF that the user tapped while its bytes were not here yet.
@@ -294,6 +296,8 @@ async function boot(): Promise<void> {
       },
       theme: { get: () => theme.value, set: (choice) => theme.set(choice) },
       toolbar: {
+        order: () => toolbarOrder,
+        setOrder: (order) => { toolbarOrder = order; saveToolbarOrder(order); current?.view.setToolbarOrder(order) },
         get: () => hiddenButtons,
         set: (hidden) => {
           hiddenButtons = hidden
@@ -435,6 +439,7 @@ async function boot(): Promise<void> {
       tools: loadToolPrefs(),
       viewState: loadViewState(),
       hiddenButtons,
+      toolbarOrder,
       pins: library,
       statusElement: status.element,
       settingsButton: settingsButton(() => settings.open()),

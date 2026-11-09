@@ -1,61 +1,73 @@
 import { icon } from "../app/icons"
 import { TOOLBAR_BUTTONS, withButton, type ToolbarButtonId } from "../app/toolbar-buttons"
+import { defaultToolbarOrder, TOOLBAR_PARTS, type ToolbarOrder } from "../app/toolbar-order"
+import { attachToolbarDrag } from "./toolbar-drag"
 import { settingsElement as el, type SettingsSection } from "./settings-dialog"
-
-// Settings, Toolbar (Q-A 13.4 line 3): one check box for each button of the
-// toolbar. A button without a check does not show. Files and the cog always
-// show, so the user can reach Settings. Each device keeps its own list.
 
 export interface ToolbarChoice {
   get(): ReadonlySet<ToolbarButtonId>
   set(hidden: ReadonlySet<ToolbarButtonId>): void
+  order(): ToolbarOrder
+  setOrder(order: ToolbarOrder): void
 }
-
-const ALWAYS_NOTE = "Always shown, so you can reach Settings."
 
 export function toolbarSection(choice: ToolbarChoice): SettingsSection {
   return {
     id: "toolbar",
     title: "Toolbar",
     render(body) {
-      const boxes = new Map<ToolbarButtonId, HTMLInputElement>()
-      for (const info of TOOLBAR_BUTTONS) {
-        const row = el("label", "settings-line toolbar-line")
-        row.dataset["line"] = `toolbar-${info.id}`
-        row.dataset["words"] = "toolbar button show hide"
-        const name = el("span", "settings-label toolbar-name")
-        name.append(icon(info.icon), document.createTextNode(info.name))
-        const box = el("input", "settings-switch")
-        box.type = "checkbox"
-        box.dataset["button"] = info.id
-        boxes.set(info.id, box)
-        if (info.always) {
-          box.checked = true
-          box.disabled = true
-          row.append(name, el("span", "settings-note", ALWAYS_NOTE), box)
-        } else {
-          box.addEventListener("change", () => choice.set(withButton(choice.get(), info.id, box.checked)))
-          row.append(name, box)
-        }
-        body.append(row)
-      }
+      const groups = el("div", "toolbar-order")
       const fill = (): void => {
+        groups.replaceChildren()
         const hidden = choice.get()
-        for (const [id, box] of boxes) box.checked = !hidden.has(id)
+        const order = choice.order()
+        for (const part of TOOLBAR_PARTS) {
+          const group = el("section", "toolbar-part-settings")
+          group.dataset["toolbarPart"] = part
+          const name = part[0]?.toUpperCase() + part.slice(1)
+          const rows = el("div", "toolbar-part-rows")
+          group.append(el("h4", "toolbar-part-title", name), rows)
+          for (const id of order[part]) {
+            const info = TOOLBAR_BUTTONS.find((item) => item.id === id)
+            if (!info) continue
+            const row = el("div", "settings-line toolbar-line")
+            row.dataset["line"] = `toolbar-${id}`
+            row.dataset["toolbarId"] = id
+            const grip = el("button", "toolbar-grip")
+            grip.type = "button"
+            grip.dataset["toolbarGrip"] = id
+            grip.setAttribute("aria-label", `Move ${info.name}`)
+            grip.title = "Drag to move. Hold first on an iPad."
+            grip.append(icon("move"))
+            const label = el("label", "toolbar-check")
+            const text = el("span", "toolbar-name")
+            text.append(icon(info.icon), document.createTextNode(info.name))
+            const box = el("input", "settings-switch")
+            box.type = "checkbox"
+            box.dataset["button"] = id
+            box.checked = !hidden.has(id)
+            box.disabled = info.always
+            box.setAttribute("aria-label", `Show ${info.name}`)
+            if (info.always) label.title = "Always shown, so you can reach Settings."
+            box.addEventListener("change", () => choice.set(withButton(choice.get(), id, box.checked)))
+            label.append(text, box)
+            row.append(grip, label)
+            rows.append(row)
+          }
+          groups.append(group)
+        }
       }
+      const stop = attachToolbarDrag(groups, choice.order, (order) => { choice.setOrder(order); fill() })
       const reset = el("button", "bar-button", "Reset")
       reset.type = "button"
       reset.dataset["action"] = "toolbar-reset"
-      reset.title = "Show every button again"
-      reset.addEventListener("click", () => {
-        choice.set(new Set())
-        fill()
-      })
+      reset.title = "Restore the default order and show every button"
+      reset.addEventListener("click", () => { choice.set(new Set()); choice.setOrder(defaultToolbarOrder()); fill() })
       const actions = el("div", "settings-actions")
       actions.append(reset)
-      body.append(el("p", "settings-note", "Choose the buttons that show on the toolbar of this device. The keyboard shortcuts keep working."), actions)
+      body.append(el("p", "settings-note", "Drag the arrow grip to arrange the buttons. Hold first on an iPad. Uncheck a button to hide it. Files and Settings stay shown."), groups, actions)
       fill()
-      return () => undefined
+      return stop
     },
   }
 }

@@ -22,7 +22,7 @@ import type { JoinCandidate } from "./join-picker"
 import { ExportSection, type ExportSectionHost } from "./export-section"
 import { ItemTools } from "./item-tools"
 import { Lasso, type LassoRequest } from "./lasso"
-import { NOT_COVERED, type Covered } from "./lasso-overlay"
+import type { Covered } from "./lasso-overlay"
 import { PageActions } from "./page-actions"
 import { PageColumn } from "./page-column"
 import type { PdfPool } from "./pdf-pool"
@@ -33,6 +33,8 @@ import { ToolPanel } from "./tool-panel"
 import { Toolbar } from "./toolbar"
 import { ViewInput, type ViewInputHost } from "./view-input"
 import { PictureInsert } from "./picture-insert"
+import { PanelResize } from "./panel-resize"
+import type { ToolbarOrder } from "../app/toolbar-order"
 
 // Below this width the panels lie over the page (Q-A 10.3 line 1).
 const NARROW_QUERY = "(max-width: 899px)"
@@ -61,6 +63,7 @@ export interface PdfViewOptions {
   viewState: ViewState
   // The buttons that Settings, Toolbar hides, the same for every PDF.
   hiddenButtons: ReadonlySet<ToolbarButtonId>
+  toolbarOrder: ToolbarOrder
   // The pinned colors of the library.
   pins: PinStore
   // The sync status (a compact dot) and the cog, shown in the toolbar.
@@ -120,6 +123,7 @@ export class PdfView implements ViewInputHost {
   private readonly toolPanel: ToolPanel
   private readonly search: SearchController
   private readonly exportSection: ExportSection
+  private readonly panelEdges: PanelResize[]
 
   constructor(private readonly options: PdfViewOptions) {
     const view = document.createElement("section")
@@ -153,6 +157,7 @@ export class PdfView implements ViewInputHost {
         locked: this.viewState.locked,
         folded: this.viewState.toolbarFolded,
         hidden: options.hiddenButtons,
+        order: options.toolbarOrder,
         pins: options.pins,
         status: options.statusElement,
         settings: options.settingsButton,
@@ -160,6 +165,10 @@ export class PdfView implements ViewInputHost {
       {
         picture: () => this.pictures.pick(),
         back: () => options.onBack(),
+        export: () => {
+          if (!this.viewState.toolPanel) this.togglePanel("toolPanel")
+          void this.exportSection.start()
+        },
         change: (prefs) => {
           saveToolPrefs(prefs)
           // WHY: another tool leaves the selection behind (Q-A 14.4 line 1).
@@ -285,6 +294,13 @@ export class PdfView implements ViewInputHost {
     const body = document.createElement("div")
     body.className = "view-body"
     body.append(this.sidePanel.element, stage, this.toolPanel.element)
+    this.panelEdges = (["left", "right"] as const).map((side) => new PanelResize({
+      body,
+      side,
+      panel: side === "left" ? this.sidePanel.element : this.toolPanel.element,
+      begin: () => { this.drawCancel(); this.column.zoomEnd(); this.column.holdResize(true) },
+      end: () => { this.column.holdResize(false); this.lasso.reposition(); this.tools.reposition() },
+    }))
     view.append(this.toolbar.element, body, this.pictures.input)
     this.element = view
     // WHY: the style sheet reads the tool (the icons of comments ignore taps
@@ -338,8 +354,11 @@ export class PdfView implements ViewInputHost {
     this.toolbar.setHiddenButtons(hidden)
   }
 
+  setToolbarOrder(order: ToolbarOrder): void { this.toolbar.setOrder(order) }
+
   destroy(): void {
     this.toolbar.destroy()
+    for (const edge of this.panelEdges) edge.destroy()
     this.column.destroy()
     this.sidePanel.destroy()
     this.search.destroy()
@@ -395,13 +414,11 @@ export class PdfView implements ViewInputHost {
     return this.narrow.matches && state.sidePanel && state.toolPanel ? { ...state, toolPanel: false } : state
   }
 
-  // The width at each side of the stage that an open panel lies over. On a wide
-  // screen the panels sit beside the stage, so nothing is covered.
+  // WHY: panel edges also cover the stage. Menus must stay beyond their touch areas.
   private coveredByPanels(): Covered {
-    if (!this.narrow.matches) return NOT_COVERED
     const stage = this.scroller.getBoundingClientRect()
-    const side = this.viewState.sidePanel ? this.sidePanel.element.getBoundingClientRect() : null
-    const tools = this.viewState.toolPanel ? this.toolPanel.element.getBoundingClientRect() : null
+    const side = this.viewState.sidePanel ? this.panelEdges[0]?.edge.getBoundingClientRect() : null
+    const tools = this.viewState.toolPanel ? this.panelEdges[1]?.edge.getBoundingClientRect() : null
     return { left: side ? Math.max(0, side.right - stage.left) : 0, right: tools ? Math.max(0, stage.right - tools.left) : 0 }
   }
 
@@ -449,6 +466,8 @@ export class PdfView implements ViewInputHost {
     this.sidePanel.setOpen(state.sidePanel)
     this.sidePanel.setLocked()
     this.toolPanel.setOpen(state.toolPanel)
+    this.panelEdges[0]?.setOpen(state.sidePanel)
+    this.panelEdges[1]?.setOpen(state.toolPanel)
     this.search.setOpen(state.toolPanel)
     this.toolbar.setPanels(state.sidePanel, state.toolPanel)
     // WHY: a panel over the page moves the part of the stage where the menu shows.

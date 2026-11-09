@@ -117,8 +117,8 @@ describe("place of the move handle (Q-A 19.2 line 6)", () => {
     const spot = moveHandleSpot(rect, stage)
     expect(spot.width).toBe(HANDLE_TARGET)
     expect(spot.height).toBe(HANDLE_TARGET)
-    expect(spot.left + spot.width / 2).toBe(400 + 28)
-    expect(spot.top + spot.height / 2).toBe(300 - 28)
+    expect(spot.left + spot.width / 2).toBe(400 + 48)
+    expect(spot.top + spot.height / 2).toBe(300 - 48)
   })
 
   it("moves inward at the edges of the stage", () => {

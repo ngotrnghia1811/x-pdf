@@ -5,6 +5,7 @@ import type { InkTool } from "../ink/stroke-model"
 import type { Tool, ToolPrefs } from "../app/prefs"
 import { SIZE_RANGES, type SizedTool } from "../app/sizes"
 import { shownParts, type BarPart, type ToolbarButtonId } from "../app/toolbar-buttons"
+import { TOOLBAR_PARTS, type ToolbarOrder } from "../app/toolbar-order"
 import { ColorPicker } from "./color-picker"
 import { PinBar } from "./pin-bar"
 import { SizeSlider } from "./size-slider"
@@ -25,6 +26,7 @@ import { SizeSlider } from "./size-slider"
 // draw. The size, Lock, the fold and the hidden bar are tool states, not settings.
 
 export interface ToolbarActions {
+  export(): void
   picture(): void
   back(): void
   change(prefs: ToolPrefs): void
@@ -46,6 +48,7 @@ export interface ToolbarConfig {
   locked: boolean
   folded: boolean
   hidden: ReadonlySet<ToolbarButtonId>
+  order: ToolbarOrder
   pins: PinStore
   // The sync status element (a compact dot) and the cog button.
   status: HTMLElement
@@ -68,6 +71,8 @@ export class Toolbar {
   private locked: boolean
   private folded: boolean
   private hidden: ReadonlySet<ToolbarButtonId>
+  private order: ToolbarOrder
+  private arrangement = ""
   private readonly pins: PinStore
   private readonly parts = new Map<BarPart, HTMLElement[]>()
   private readonly toolButtons = new Map<Tool, HTMLButtonElement>()
@@ -98,6 +103,7 @@ export class Toolbar {
     this.locked = config.locked
     this.folded = config.folded
     this.hidden = config.hidden
+    this.order = config.order
     this.pins = config.pins
     const bar = document.createElement("header")
     bar.className = "view-bar"
@@ -188,6 +194,10 @@ export class Toolbar {
     this.searchButton.dataset["action"] = "tool-panel"
     this.searchButton.addEventListener("click", () => actions.toolPanel())
     put("search", this.searchButton)
+    const exportButton = button("Export PDF", "bar-button", "export")
+    exportButton.dataset["action"] = "toolbar-export"
+    exportButton.addEventListener("click", () => actions.export())
+    put("export", exportButton)
 
     // The color button and the pinned colors. The picker opens under the button.
     this.picker = new ColorPicker({
@@ -229,9 +239,6 @@ export class Toolbar {
     })
     put("lock", this.lockButton)
 
-    // The end of the bar: the sync status, the cog, Fold and Hide.
-    const end = document.createElement("span")
-    end.className = "bar-end"
     this.parts.set("sync", [config.status])
     this.parts.set("settings", [config.settings])
     this.foldButton = button("Fold the toolbar", "bar-button fold-bar", null)
@@ -246,8 +253,6 @@ export class Toolbar {
     hide.addEventListener("click", () => actions.hide())
     this.parts.set("fold", [this.foldButton])
     this.parts.set("hide", [hide])
-    end.append(config.status, config.settings, this.foldButton, hide)
-    bar.append(end)
 
     // WHY: a toolbar button must not keep the focus after a tap. The next
     // stylus contact on the page then starts from a clean state (Q-A 6.2).
@@ -273,6 +278,8 @@ export class Toolbar {
     this.hidden = hidden
     this.render()
   }
+
+  setOrder(order: ToolbarOrder): void { this.order = order; this.render() }
 
   setFolded(folded: boolean): void {
     if (folded === this.folded) return
@@ -406,6 +413,7 @@ export class Toolbar {
   }
 
   private render(): void {
+    this.arrange()
     const { tool } = this.prefs
     const locked = this.locked
     const shown = shownParts({ hidden: this.hidden, locked, folded: this.folded, tool })
@@ -444,5 +452,33 @@ export class Toolbar {
       this.picker.close()
       this.colorButton.setAttribute("aria-expanded", "false")
     }
+  }
+
+  private arrange(): void {
+    const key = this.folded ? `folded-${this.prefs.tool}` : JSON.stringify(this.order)
+    // WHY: moving a pressed slider into a new group loses its pointer capture.
+    if (key === this.arrangement) return
+    this.arrangement = key
+    const groups: HTMLElement[] = []
+    const append = (group: HTMLElement, id: BarPart): void => {
+      for (const element of this.parts.get(id) ?? []) group.append(element)
+      if (id === "color" && !this.folded) for (const element of this.parts.get("pins") ?? []) group.append(element)
+      if (id === "eraser") for (const element of this.parts.get("eraser-mode") ?? []) group.append(element)
+    }
+    if (this.folded) {
+      const group = document.createElement("span")
+      group.className = "bar-part bar-folded"
+      for (const id of [this.prefs.tool, "color", "undo", "fold"] as BarPart[]) append(group, id)
+      groups.push(group)
+    } else {
+      for (const part of TOOLBAR_PARTS) {
+        const group = document.createElement("span")
+        group.className = `bar-part bar-${part}`
+        group.dataset["toolbarPart"] = part
+        for (const id of this.order[part]) append(group, id)
+        groups.push(group)
+      }
+    }
+    this.element.replaceChildren(...groups)
   }
 }

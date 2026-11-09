@@ -359,7 +359,19 @@ export class PageColumn {
     this.scheduleSave()
   }
 
+  private resizeHeld = false
+  private lastResize = ""
+
+  holdResize(held: boolean): void {
+    this.resizeHeld = held
+    if (!held) this.onResize()
+  }
+
   private onResize(): void {
+    if (this.resizeHeld) return
+    const size = `${this.scroller.clientWidth}:${this.scroller.clientHeight}`
+    if (size === this.lastResize) return
+    this.lastResize = size
     this.commitPinch()
     const place = this.position()
     this.applyLayout()
