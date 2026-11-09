@@ -54,6 +54,16 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Drop on "Top level" at the top of the list to take the item out of all groups.
     - A group cannot move into itself or into its own subgroup.
   - Delete moves a PDF to Trash. Trash has Restore and Empty Trash.
+  - Recent: a part above the groups with the last 8 PDFs that this device opened, newest first (Q-A 18.4).
+    - Each row looks like a normal row (picture, name, pages, date) and also shows its group path. Tap the heading to fold the part.
+    - Each device keeps its own list and its fold state in localStorage. They do not sync. The iPad shows what you opened on the iPad.
+    - A PDF counts as opened when its view opens. This includes a new notebook and a new PDF. Adding a PDF does not count.
+    - Open a PDF again and it moves to the top. There is no duplicate.
+    - The list holds ids, so a rename or a move shows at once. A PDF in the Trash leaves the part and comes back with Restore while it is still among the last 8. After Empty Trash it is gone.
+    - The menu of a Recent row has the items of a normal row and "Remove from Recent". That item removes only the Recent row. The PDF stays in its group.
+    - A drag from a Recent row moves the PDF like a drag from its normal row.
+    - The part hides while the search box has text or a color filter is on. It also takes no space when the list is empty.
+    - The Trash is a part at the bottom of the same list, not a separate view. The Recent part stays at the top when the Trash is open.
   - New PDFs go to the selected group. On a Mac you can also drag a PDF onto the window.
 - PDF view:
   - The stylus draws on the iPads. One or two fingers scroll. Two fingers zoom when their distance changes by 8 percent or more. Touches do nothing while the pen is down (Q-A 17.6).
@@ -466,6 +476,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Text tests cover shared wrapping, Vietnamese Export text, embedded font subsets and real Unicode PDF comments.
     - Word tests cover reversed selection, line breaks, empty pages, turned geometry and seeded long text.
     - Recovery tests cover timeouts, worker restarts, canvas budgets, retries and private client log content.
+  - The unit 4.1 tests (`recent.test.ts`) cover the Recent list: add, move to the top, the cap of 8, remove, the drop of trashed and missing ids, and a broken saved value.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -510,6 +521,15 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - It checks Lock, the Toolbar check box and unreadable files in WebKit and Chromium.
     - Run only these steps with `X_PDF_CHECK_ONLY=picture pnpm check:editor`.
     - Pictures: `editor-<browser>-picture-inserted.png`, `picture-lasso.png`, `picture-crop.png` and `picture-export-page-1.png`.
+  - Unit 4.1 steps RL1 to RL14 (`scripts/check-editor-recent.mjs`). They run last, at 768 x 1024 px, in WebKit and Chromium.
+    - RL1: a broken saved list gives no part. RL2 and RL3: three opened PDFs show newest first, and an open again moves to the top with no duplicate. RL4: the look of a row.
+    - RL5: the list and the fold stay after a reload. RL6: the search hides the part. RL7: the Trash removes a row and Restore brings it back.
+    - RL8: the menu items and "Remove from Recent". RL9: a new notebook counts when it opens. RL10: a move and a rename show at once. RL11: a drag from a Recent row.
+    - RL12: 44 px targets, the theme color and the rem sizes. RL13: a second browser context (another device) keeps its own list. RL14: ids of PDFs that are gone show no part.
+    - Each reload waits for the "Synced" status first. WHY: a reload in the middle of the byte checks cancels fetches, and WebKit reports each one as a page error.
+    - The cap of 8 is a unit test only. The steps do not open 9 PDFs.
+    - Run only these steps with `X_PDF_CHECK_ONLY=recent pnpm check:editor`.
+    - Screenshots: `editor-<browser>-recent-list.png`, `recent-folded.png` and `recent-search.png`.
   - The screenshots go to `check-logs/`. Git ignores the folder.
     - Unit 3.1: `editor-<browser>-text-highlight-multiply.png`, `text-box.png`, `text-box-export.png`, `text-select-menu.png`, `comment-card.png` and `page-retry-note.png`.
     - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
@@ -629,6 +649,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/list/`: the file list screen.
   - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts.
   - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
+  - `recent.ts`: the Recent list (unit 4.1): add, move to the top, the cap of 8, remove, and the ids to show. Pure code. `prefs.ts` keeps it in localStorage.
   - `list-drag.ts`: drag to move. `thumbs.ts`: the first-page pictures, one at a time.
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
 - `packages/editor/src/sync/`: the link to the hub.
@@ -648,6 +669,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor.mjs`: the browser check of the editor.
 - `scripts/check-editor-polish2.mjs`: the browser steps 39 to 46 of unit 1.6. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-lasso.mjs`: the browser steps L1 to L9 of unit 2.2. `check-editor.mjs` runs them and passes its helpers.
+- `scripts/check-editor-recent.mjs`: the browser steps RL1 to RL14 of unit 4.1. `check-editor.mjs` runs them and passes its helpers and the browser context.
 - `scripts/check-editor-text.mjs`: the unit 3.1 highlight, text box, word selection, comment and recovery checks.
 - `scripts/check-editor-picture.mjs`: picture input, decoded pixels, offline reload, lasso, crop, order, Export and Screenshot checks.
   - `check-sync-picture.mjs`: picture byte arrival, crop sync, offline insert and cleanup.

@@ -29,6 +29,7 @@ import { checkLasso } from "./check-editor-lasso.mjs"
 import { checkPolish2 } from "./check-editor-polish2.mjs"
 import { checkText } from "./check-editor-text.mjs"
 import { checkPicture } from "./check-editor-picture.mjs"
+import { checkRecent } from "./check-editor-recent.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -1376,6 +1377,11 @@ async function checkBrowser(name, launcher, launchOptions) {
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
+    if (process.env.X_PDF_CHECK_ONLY === "recent") {
+      await checkRecent(name, page, shot, kit, context)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
 
     // 2. The group Work and the subgroup 2026.
     await page.click('[data-action="new-group"]')
@@ -1880,6 +1886,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     await checkText(name, page, shot, kit)
     await checkPicture(name, page, shot, pictureKit)
 
+    // ---- Unit 4.1 ---------------------------------------------------------------
+
+    await checkRecent(name, page, shot, kit, context)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     // The first lines of a Playwright error name the call and its selector.
@@ -1889,8 +1899,8 @@ async function checkBrowser(name, launcher, launchOptions) {
   }
 }
 
-// The helpers that the steps of unit 1.6 use (check-editor-polish2.mjs).
-const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, logDir: LOG_DIR, hubDataDir: () => dataDir }
+// The helpers that the steps of the other check files use.
+const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, rowMenu, touchDragRow, mouseDragRow, logDir: LOG_DIR, hubDataDir: () => dataDir }
 
 // ---- Main ------------------------------------------------------------------------
 
