@@ -13,8 +13,10 @@
 //
 // WHY a slop: a stylus or a mouse hand never rests at one pixel.
 
-export const GROW_AFTER_MS = 1500
-export const GROW_RAMP_MS = 2000
+// WHY 600 and 1000: the user found 1.5 s and 2 s too slow (Q-A 18.6, Q-A 19.2
+// line 2). The rule "hold still, then move" stays (Q-A 16.2).
+export const GROW_AFTER_MS = 600
+export const GROW_RAMP_MS = 1000
 export const GROW_SLOP_PX = 4
 
 export type GrowPhase = "waiting" | "growing" | "ended"

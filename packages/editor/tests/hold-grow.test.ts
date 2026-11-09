@@ -13,14 +13,14 @@ function started(base = 12): HoldGrow {
 }
 
 describe("hold to grow", () => {
-  it("keeps the slider width for the first 1.5 s", () => {
+  it("keeps the slider width for the first 0.6 s", () => {
     const grow = started()
     expect(grow.phase(0)).toBe("waiting")
     expect(grow.widthAt(GROW_AFTER_MS - 1)).toBe(12)
     expect(grow.phase(GROW_AFTER_MS - 1)).toBe("waiting")
   })
 
-  it("grows from the slider width to the maximum in 2 s", () => {
+  it("grows from the slider width to the maximum in 1 s", () => {
     const grow = started()
     expect(grow.phase(GROW_AFTER_MS)).toBe("growing")
     expect(grow.widthAt(GROW_AFTER_MS)).toBe(12)
@@ -43,16 +43,16 @@ describe("hold to grow", () => {
 
   it("stops at the grown width when the pen moves", () => {
     const grow = started()
-    grow.move(100 + GROW_SLOP_PX + 1, 100, GROW_AFTER_MS + 1000)
-    expect(grow.phase(GROW_AFTER_MS + 1000)).toBe("ended")
-    const frozen = grow.widthAt(GROW_AFTER_MS + 1000)
+    grow.move(100 + GROW_SLOP_PX + 1, 100, GROW_AFTER_MS + GROW_RAMP_MS / 2)
+    expect(grow.phase(GROW_AFTER_MS + GROW_RAMP_MS / 2)).toBe("ended")
+    const frozen = grow.widthAt(GROW_AFTER_MS + GROW_RAMP_MS / 2)
     expect(frozen).toBeCloseTo(12 + (MAX - 12) * 0.5, 5)
     expect(grow.widthAt(GROW_AFTER_MS + 9000)).toBe(frozen)
   })
 
-  it("does not grow when the pen moves before 1.5 s", () => {
+  it("does not grow when the pen moves before 0.6 s", () => {
     const grow = started()
-    grow.move(140, 100, 600)
+    grow.move(140, 100, GROW_AFTER_MS - 300)
     expect(grow.phase(5000)).toBe("ended")
     expect(grow.widthAt(5000)).toBe(12)
   })
