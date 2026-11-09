@@ -4,9 +4,11 @@ import {
   copyTransform,
   cornerAt,
   cornerPoint,
+  cornerTarget,
   isIdentity,
   MIN_BOX,
   moveTransform,
+  padBox,
   resizeTransform,
   selectionBounds,
   strokeBounds,
@@ -32,6 +34,67 @@ describe("bounds", () => {
     const box = selectionBounds([stroke([100, 100, 200, 150], 10), stroke([50, 300, 60, 310], 2)])
     expect(box).toEqual({ minX: 49, minY: 95, maxX: 205, maxY: 311 })
     expect(selectionBounds([])).toBeNull()
+  })
+})
+
+describe("padded box for a thin item (Q-A 19.2 line 6)", () => {
+  it("grows a flat box to the minimum and keeps its center", () => {
+    const line: Box = { minX: 100, minY: 300, maxX: 300, maxY: 300 }
+    expect(padBox(line, 44)).toEqual({ minX: 100, minY: 278, maxX: 300, maxY: 322 })
+  })
+
+  it("grows both sides of a dot", () => {
+    expect(padBox({ minX: 50, minY: 60, maxX: 54, maxY: 64 }, 44)).toEqual({ minX: 30, minY: 40, maxX: 74, maxY: 84 })
+  })
+
+  it("grows a tall box in width only", () => {
+    expect(padBox({ minX: 100, minY: 100, maxX: 100, maxY: 400 }, 44)).toEqual({ minX: 78, minY: 100, maxX: 122, maxY: 400 })
+  })
+
+  it("leaves a big box as it is", () => {
+    const big: Box = { minX: 10, minY: 20, maxX: 200, maxY: 120 }
+    expect(padBox(big, 44)).toEqual(big)
+  })
+})
+
+describe("resize of a thin item", () => {
+  const line: Box = { minX: 100, minY: 300, maxX: 300, maxY: 300 }
+
+  it("moves the real corner by the distance of the pointer, not to the pointer", () => {
+    // The finger holds the padded corner, 22 units below the real corner.
+    const target = cornerTarget(line, "se", { x: 300, y: 322 }, { x: 340, y: 322 })
+    expect(target).toEqual({ x: 340, y: 300 })
+    expect(cornerTarget(line, "nw", { x: 100, y: 278 }, { x: 100, y: 278 })).toEqual({ x: 100, y: 300 })
+  })
+
+  it("scales the length of a zero-height line and keeps the height at zero", () => {
+    const t = resizeTransform(line, "se", cornerTarget(line, "se", { x: 300, y: 322 }, { x: 340, y: 322 }), PAGE)
+    expect(t.scale).toBeCloseTo(1.2, 5)
+    const next = transformBox(line, t)
+    expect(next).toMatchObject({ minX: 100, minY: 300, maxY: 300 })
+    expect(next.maxX).toBeCloseTo(340)
+    expect(next.maxY - next.minY).toBe(0)
+  })
+
+  it("ignores a pointer that moves straight up or down", () => {
+    const t = resizeTransform(line, "se", cornerTarget(line, "se", { x: 300, y: 322 }, { x: 300, y: 500 }), PAGE)
+    expect(t.scale).toBeCloseTo(1, 5)
+  })
+
+  it("scales a vertical line from the top corner", () => {
+    const tall: Box = { minX: 200, minY: 100, maxX: 200, maxY: 300 }
+    const t = resizeTransform(tall, "sw", cornerTarget(tall, "sw", { x: 178, y: 300 }, { x: 178, y: 250 }), PAGE)
+    expect(t.scale).toBeCloseTo(0.75, 5)
+    const next = transformBox(tall, t)
+    expect(next.minX).toBe(200)
+    expect(next.maxX).toBe(200)
+    expect(next.minY).toBeCloseTo(100)
+    expect(next.maxY).toBeCloseTo(250)
+  })
+
+  it("keeps the minimum length of a flat line", () => {
+    const t = resizeTransform(line, "se", { x: 0, y: 300 }, PAGE)
+    expect(transformBox(line, t).maxX - transformBox(line, t).minX).toBeCloseTo(MIN_BOX)
   })
 })
 

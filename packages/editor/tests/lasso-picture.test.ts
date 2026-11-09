@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { PICTURE_MAX_SIDE, PICTURE_PAD, PICTURE_PPU, pictureArea, pictureFileName } from "../src/export/picture-area"
-import { menuPosition } from "../src/viewer/lasso-overlay"
+import { HANDLE_TARGET, menuPosition, moveHandleSpot } from "../src/viewer/lasso-overlay"
 
 // Unit 2.2: the area of a Screenshot and the place of the lasso menu.
 
@@ -103,5 +103,52 @@ describe("place of the lasso menu", () => {
     expect(menuPosition({ left: 400, top: 300, width: 350, height: 180 }, menu, stage, { left: 0, right: 256 }).left).toBe(768 - 256 - 340 - 4)
     // A box that sits in the free part keeps the centered menu.
     expect(menuPosition({ left: 400, top: 300, width: 100, height: 80 }, menu, stage, { left: 256, right: 0 }).left).toBe(450 - 170)
+  })
+})
+
+describe("place of the move handle (Q-A 19.2 line 6)", () => {
+  const menu = { width: 340, height: 48 }
+  const stage = { width: 768, height: 900 }
+  const hit = (a: { left: number; top: number; width: number; height: number }, b: { left: number; top: number; width: number; height: number }) =>
+    a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top
+
+  it("sits outside the top right corner, as a square of 44 px", () => {
+    const rect = { left: 300, top: 300, width: 100, height: 80 }
+    const spot = moveHandleSpot(rect, stage)
+    expect(spot.width).toBe(HANDLE_TARGET)
+    expect(spot.height).toBe(HANDLE_TARGET)
+    expect(spot.left + spot.width / 2).toBe(400 + 28)
+    expect(spot.top + spot.height / 2).toBe(300 - 28)
+  })
+
+  it("moves inward at the edges of the stage", () => {
+    const top = moveHandleSpot({ left: 300, top: 10, width: 100, height: 80 }, stage)
+    expect(top.top).toBe(4)
+    const right = moveHandleSpot({ left: 700, top: 300, width: 60, height: 80 }, stage)
+    expect(right.left + right.width).toBe(768 - 4)
+    const covered = moveHandleSpot({ left: 400, top: 300, width: 300, height: 80 }, stage, { left: 0, right: 256 })
+    expect(covered.left + covered.width).toBeLessThanOrEqual(768 - 256 - 4)
+  })
+
+  it("keeps the menu off the handle: left of it, else below the box", () => {
+    // A thin box: the centered menu is wider than the box and would cover the handle.
+    const rect = { left: 400, top: 300, width: 30, height: 44 }
+    const spot = moveHandleSpot(rect, stage)
+    const plain = menuPosition(rect, menu, stage)
+    expect(hit({ ...plain, ...menu }, spot)).toBe(true)
+    const at = menuPosition(rect, menu, stage, undefined, spot)
+    expect(hit({ ...at, ...menu }, spot)).toBe(false)
+    expect(at.top).toBe(plain.top)
+    // No room left of the handle: the menu goes below the box.
+    const near = { left: 60, top: 300, width: 30, height: 44 }
+    const nearSpot = moveHandleSpot(near, stage)
+    const below = menuPosition(near, menu, stage, undefined, nearSpot)
+    expect(hit({ ...below, ...menu }, nearSpot)).toBe(false)
+    expect(below.top).toBe(300 + 44 + 8)
+  })
+
+  it("does not change the place of a menu without an avoid square", () => {
+    const rect = { left: 300, top: 300, width: 100, height: 80 }
+    expect(menuPosition(rect, menu, stage, undefined, undefined)).toEqual(menuPosition(rect, menu, stage))
   })
 })

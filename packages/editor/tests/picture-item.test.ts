@@ -82,10 +82,13 @@ describe("picture fields and geometry", () => {
     expect(shrinkPicture({ width: 10, height: 20 })).toEqual({ width: 10, height: 20 })
   })
 
-  it("selects by center, not by corner count, and preserves the shape in transforms", () => {
+  it("selects when any part is in the loop or the loop cuts it, and preserves the shape in transforms", () => {
     const pic = picture()
+    // Q-A 19.2 line 5: a loop in the middle, a loop at a corner, and a loop that cuts through.
     expect(selectItems([pic], [190, 160, 210, 160, 210, 180, 190, 180])).toEqual([pic])
-    expect(selectItems([pic], [90, 110, 110, 110, 110, 130, 90, 130])).toEqual([])
+    expect(selectItems([pic], [90, 110, 110, 110, 110, 130, 90, 130])).toEqual([pic])
+    expect(selectItems([pic], [150, 100, 160, 100, 160, 240, 150, 240])).toEqual([pic])
+    expect(selectItems([pic], [20, 20, 60, 20, 60, 60, 20, 60])).toEqual([])
     const moved = transformedItem(pic, { scale: 2, anchorX: 100, anchorY: 120, dx: 12, dy: 20 })
     expect(isPicture(moved) && moved.w / moved.h).toBe(2)
     expect(itemBox(moved)).toEqual({ minX: 112, minY: 140, maxX: 512, maxY: 340 })

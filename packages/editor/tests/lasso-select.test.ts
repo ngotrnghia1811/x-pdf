@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { insideShare, loopLength, MIN_LOOP_LENGTH, pointInLoop, SELECT_SHARE, selectStrokes } from "../src/ink/lasso-select"
+import { boxTouchesLoop, crossesLoop, loopLength, MIN_LOOP_LENGTH, pathTouchesLoop, pointInLoop, segmentsCross, selectStrokes } from "../src/ink/lasso-select"
 import { makeStroke } from "../src/ink/stroke-model"
 import type { FlatPoints } from "../src/ink/point-codec"
 
@@ -49,39 +49,72 @@ describe("point in loop", () => {
   })
 })
 
-describe("share of a path inside the loop", () => {
+describe("segments and the loop line", () => {
+  it("finds a crossing, a touch and a miss", () => {
+    expect(segmentsCross(0, 0, 10, 10, 0, 10, 10, 0)).toBe(true)
+    expect(segmentsCross(0, 0, 10, 0, 10, 0, 20, 0)).toBe(true)
+    expect(segmentsCross(0, 0, 10, 0, 5, 0, 5, 9)).toBe(true)
+    expect(segmentsCross(0, 0, 10, 0, 11, 0, 20, 0)).toBe(false)
+    expect(segmentsCross(0, 0, 10, 0, 0, 5, 10, 5)).toBe(false)
+  })
+
+  it("tests the closing side of the loop too", () => {
+    // Three sides of a square. The closing side runs from (0, 100) to (0, 0).
+    const open: FlatPoints = [0, 0, 100, 0, 100, 100, 0, 100]
+    expect(crossesLoop(open, -20, 50, 20, 50)).toBe(true)
+    expect(crossesLoop(open, -20, 150, 20, 150)).toBe(false)
+  })
+})
+
+describe("a path that touches the loop", () => {
   const loop = square(0, 0, 100)
 
-  it("is 1 inside, 0 outside", () => {
-    expect(insideShare([10, 50, 90, 50], loop)).toBe(1)
-    expect(insideShare([110, 50, 190, 50], loop)).toBe(0)
+  it("is true when a point is inside", () => {
+    expect(pathTouchesLoop([10, 50, 90, 50], loop)).toBe(true)
+    expect(pathTouchesLoop([90, 50, 400, 50], loop)).toBe(true)
   })
 
-  it("measures by the length of the path and not by the count of points", () => {
-    // 3 of 4 points are inside, but a long segment runs outside: 90 of 990 units are inside.
-    const path: FlatPoints = [10, 50, 12, 50, 14, 50, 1000, 50]
-    expect(insideShare(path, loop)).toBeCloseTo(90 / 990, 1)
-    // The same path with many points on the outside part gives the same share.
-    const dense: FlatPoints = [10, 50, 12, 50, 14, 50]
-    for (let x = 100; x <= 1000; x += 10) dense.push(x, 50)
-    expect(insideShare(dense, loop)).toBeCloseTo(90 / 990, 1)
+  it("is true when a segment crosses the loop line and no point is inside", () => {
+    expect(pathTouchesLoop([-50, 50, 150, 50], loop)).toBe(true)
   })
 
-  it("is about the part of the path that lies inside", () => {
-    // 100 of 200 units inside.
-    expect(insideShare([0, 50, 200, 50], loop)).toBeCloseTo(0.5, 1)
-    expect(insideShare([50, 50, 150, 50], loop)).toBeCloseTo(0.5, 1)
+  it("is false outside the loop", () => {
+    expect(pathTouchesLoop([110, 50, 190, 50], loop)).toBe(false)
+    expect(pathTouchesLoop([-50, 150, 150, 150], loop)).toBe(false)
   })
 
   it("handles a dot and an empty path", () => {
-    expect(insideShare([50, 50], loop)).toBe(1)
-    expect(insideShare([150, 50], loop)).toBe(0)
-    expect(insideShare([50, 50, 50, 50], loop)).toBe(1)
-    expect(insideShare([], loop)).toBe(0)
+    expect(pathTouchesLoop([50, 50], loop)).toBe(true)
+    expect(pathTouchesLoop([150, 50], loop)).toBe(false)
+    expect(pathTouchesLoop([50, 50, 50, 50], loop)).toBe(true)
+    expect(pathTouchesLoop([], loop)).toBe(false)
   })
 
-  it("gives 0 for a loop with fewer than 3 points", () => {
-    expect(insideShare([10, 10, 20, 20], [0, 0, 100, 100])).toBe(0)
+  it("is false for a loop with fewer than 3 points", () => {
+    expect(pathTouchesLoop([10, 10, 20, 20], [0, 0, 100, 100])).toBe(false)
+  })
+})
+
+describe("a box that touches the loop", () => {
+  const loop = square(100, 100, 100)
+
+  it("is true when a corner is inside", () => {
+    expect(boxTouchesLoop({ minX: 150, minY: 150, maxX: 400, maxY: 400 }, loop)).toBe(true)
+  })
+
+  it("is true when the loop lies inside a big box", () => {
+    expect(boxTouchesLoop({ minX: 0, minY: 0, maxX: 500, maxY: 500 }, loop)).toBe(true)
+  })
+
+  it("is true when the loop line cuts through the box and no corner is inside", () => {
+    // A wide, thin box through the middle of the loop: only the sides cross.
+    expect(boxTouchesLoop({ minX: 0, minY: 140, maxX: 500, maxY: 160 }, loop)).toBe(true)
+  })
+
+  it("is false for a box next to the loop, and for a loop with no box in it", () => {
+    expect(boxTouchesLoop({ minX: 210, minY: 100, maxX: 300, maxY: 200 }, loop)).toBe(false)
+    expect(boxTouchesLoop({ minX: 0, minY: 0, maxX: 50, maxY: 50 }, loop)).toBe(false)
+    expect(boxTouchesLoop({ minX: 0, minY: 0, maxX: 500, maxY: 500 }, [10, 10, 20, 20])).toBe(false)
   })
 })
 
@@ -94,23 +127,15 @@ describe("select strokes", () => {
     expect(selectStrokes([inside, outside], loop)).toEqual([inside])
   })
 
-  it("selects a stroke with more than half of its length inside", () => {
-    // 70% inside: 140 of 200 units.
-    const mostly = stroke([160, 200, 360, 200])
-    // 30% inside: 60 of 200 units.
-    const little = stroke([240, 250, 440, 250])
-    expect(SELECT_SHARE).toBe(0.5)
-    expect(selectStrokes([mostly], loop)).toEqual([mostly])
-    expect(selectStrokes([little], loop)).toEqual([])
+  it("selects a long line when only one end lies inside the loop", () => {
+    // Q-A 19.2 line 5: the old rule needed half of the length inside.
+    const longLine = stroke([280, 200, 1000, 200])
+    expect(selectStrokes([longLine], loop)).toEqual([longLine])
   })
 
-  it("does not select a stroke that is exactly half inside, and selects 55%", () => {
-    // The loop spans x from 100 to 300. Half of this stroke is inside.
-    const half = stroke([200, 200, 400, 200])
-    // 110 of 200 units inside.
-    const over = stroke([190, 200, 390, 200])
-    expect(selectStrokes([half], loop)).toHaveLength(0)
-    expect(selectStrokes([over], loop)).toHaveLength(1)
+  it("selects a line that the loop line crosses with no point inside", () => {
+    const across = stroke([0, 200, 400, 200])
+    expect(selectStrokes([across], loop)).toEqual([across])
   })
 
   it("selects with a concave loop and with a loop that crosses itself", () => {
@@ -127,6 +152,12 @@ describe("select strokes", () => {
   it("selects a dot inside the loop", () => {
     const dot = stroke([150, 150])
     expect(selectStrokes([dot], loop)).toEqual([dot])
+  })
+
+  it("selects nothing when the loop holds nothing", () => {
+    const far = stroke([500, 500, 600, 600])
+    const near = stroke([310, 150, 400, 150])
+    expect(selectStrokes([far, near], loop)).toEqual([])
   })
 
   it("returns nothing for a loop with fewer than 3 points", () => {

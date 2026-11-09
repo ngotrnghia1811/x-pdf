@@ -5,12 +5,13 @@ import type { ItemFields } from "../ink/item-store"
 import { loopLength, MIN_LOOP_LENGTH, selectStrokes } from "../ink/lasso-select"
 import {
   copyTransform,
-  cornerAt,
   CORNERS,
   cornerPoint,
+  cornerTarget,
   isIdentity,
   moveTransform,
   NO_TRANSFORM,
+  padBox,
   resizeTransform,
   selectionBounds,
   transformBox,
@@ -62,6 +63,11 @@ const LOOP_STEP_PX = 1.5
 // A loop with a box smaller than this (CSS pixels) is a tap.
 const MIN_AREA_PX = 12
 
+// The box of a selection shows at least this wide and this high (CSS pixels).
+// WHY 44 (Q-A 19.2 line 6): a single line has a box with no height. Padded to
+// the size of a finger target, its corner handles stay within reach.
+const MIN_BOX_PX = 44
+
 export interface LassoRequest {
   key: string
   box: Box
@@ -110,7 +116,7 @@ function boundsOf(strokes: StrokeItem[], items: PageItem[]): Box | null {
 type Gesture =
   | { kind: "loop"; key: string; index: number; points: number[]; color: string }
   | { kind: "move"; origin: { x: number; y: number }; transform: Transform }
-  | { kind: "resize"; corner: Corner; transform: Transform }
+  | { kind: "resize"; corner: Corner; start: { x: number; y: number }; transform: Transform }
 
 // True when two reads of one item show the same thing.
 function sameItem(a: PageItem, b: PageItem): boolean {
@@ -136,6 +142,10 @@ export class Lasso {
     })
     this.overlay = new LassoOverlay(
       {
+        grab: (event) => this.grab(event),
+        drag: (event) => this.move([event]),
+        drop: (event) => this.end(event),
+        abort: () => this.cancel(),
         color: (hex) => this.recolor(hex),
         duplicate: () => this.duplicate(),
         remove: () => this.remove(),
@@ -202,7 +212,8 @@ export class Lasso {
     const point = this.options.column.pagePoint(last.clientX, last.clientY, page.index)
     if (!point) return
     const size = { width: page.entry.width, height: page.entry.height }
-    gesture.transform = gesture.kind === "move" ? moveTransform(selection.box, point.x - gesture.origin.x, point.y - gesture.origin.y, size) : resizeTransform(selection.box, gesture.corner, point, size)
+    // WHY the corner follows the distance of the pointer: the screen shows the padded box (MIN_BOX_PX).
+    gesture.transform = gesture.kind === "move" ? moveTransform(selection.box, point.x - gesture.origin.x, point.y - gesture.origin.y, size) : resizeTransform(selection.box, gesture.corner, cornerTarget(selection.box, gesture.corner, gesture.start, point), size)
     this.place()
     this.options.repaint()
   }
@@ -274,7 +285,7 @@ export class Lasso {
   }
 
   private show(selection: Selection): void {
-    this.overlay.show(this.rectOf(selection.key, selection.box) ?? { left: 0, top: 0, width: 0, height: 0 }, { inkSelected: holdsInk(selection), count: selection.strokes.length + selection.items.length, colors: this.colors(selection), picture: selection.strokes.length === 0 && selection.items.length === 1 && selection.items[0]?.kind === "pic", canColor: selection.strokes.length > 0 || selection.items.some((item) => item.kind === "text" || item.kind === "hl") })
+    this.overlay.show(this.rectOf(selection.key, this.padded(selection, selection.box)) ?? { left: 0, top: 0, width: 0, height: 0 }, { inkSelected: holdsInk(selection), count: selection.strokes.length + selection.items.length, colors: this.colors(selection), picture: selection.strokes.length === 0 && selection.items.length === 1 && selection.items[0]?.kind === "pic", canColor: selection.strokes.length > 0 || selection.items.some((item) => item.kind === "text" || item.kind === "hl") })
     this.place()
   }
 
@@ -355,6 +366,12 @@ export class Lasso {
     return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
   }
 
+  // The box that the screen draws: the real box, at least MIN_BOX_PX each way.
+  // A selection with no ink is the area of a Screenshot and keeps its size.
+  private padded(selection: Selection, box: Box): Box {
+    return holdsInk(selection) ? padBox(box, MIN_BOX_PX / this.options.column.layout.scale) : box
+  }
+
   // The box as it shows now, with the drag applied.
   private shownBox(selection: Selection): Box {
     const gesture = this.gesture
@@ -365,7 +382,7 @@ export class Lasso {
     this.crop.place()
     const selection = this.selection
     if (!selection) return
-    const rect = this.rectOf(selection.key, this.shownBox(selection))
+    const rect = this.rectOf(selection.key, this.padded(selection, this.shownBox(selection)))
     if (rect) this.overlay.place(rect)
     if (this.gesture && this.gesture.kind !== "loop") {
       const index = this.options.column.indexOfKey(selection.key)
@@ -379,13 +396,14 @@ export class Lasso {
     const stage = this.options.column.scroller.getBoundingClientRect()
     const x = event.clientX - stage.left
     const y = event.clientY - stage.top
-    const rect = this.rectOf(selection.key, selection.box)
+    const shown = this.padded(selection, selection.box)
+    const rect = this.rectOf(selection.key, shown)
     if (!rect) return null
     // WHY a smaller reach on a small box: the corners must leave room to grab
     // the inside, or a small selection could never move.
     const reach = Math.min(HANDLE_REACH, Math.min(rect.width, rect.height) / 3)
     for (const corner of CORNERS) {
-      const at = this.stagePoint(selection.key, cornerPoint(selection.box, corner))
+      const at = this.stagePoint(selection.key, cornerPoint(shown, corner))
       if (at && Math.hypot(at.x - x, at.y - y) <= reach) return { kind: "resize", corner }
     }
     if (x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height) return { kind: "move" }
@@ -397,8 +415,17 @@ export class Lasso {
     const point = page ? this.options.column.pagePoint(event.clientX, event.clientY, page.index) : null
     // The strokes and items show on the live canvas now. The page canvas hides them.
     this.options.column.surfaceAt(page?.index ?? -1)?.setHidden(new Set([...selection.strokes.map((stroke) => stroke.id), ...selection.items.map((item) => item.id)]))
-    this.gesture = hit.kind === "move" ? { kind: "move", origin: { x: point?.x ?? 0, y: point?.y ?? 0 }, transform: NO_TRANSFORM } : { kind: "resize", corner: hit.corner, transform: NO_TRANSFORM }
+    this.gesture = hit.kind === "move" ? { kind: "move", origin: { x: point?.x ?? 0, y: point?.y ?? 0 }, transform: NO_TRANSFORM } : { kind: "resize", corner: hit.corner, start: { x: point?.x ?? 0, y: point?.y ?? 0 }, transform: NO_TRANSFORM }
     this.options.repaint()
+  }
+
+  // A press on the move handle. Returns false when it starts nothing.
+  // WHY the same gesture as a drag inside the box: one rule for the move.
+  private grab(event: PointerEvent): boolean {
+    const selection = this.selection
+    if (!selection || !holdsInk(selection) || this.gesture) return false
+    this.begin(selection, { kind: "move" }, event)
+    return true
   }
 
   // The page canvas shows the strokes again.

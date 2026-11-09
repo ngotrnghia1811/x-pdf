@@ -1,5 +1,5 @@
 import type { ItemFields } from "./item-store"
-import { pointInLoop, SELECT_SHARE } from "./lasso-select"
+import { boxTouchesLoop } from "./lasso-select"
 import type { Box, Transform } from "./lasso-transform"
 import { NOTE_UNITS, TEXT_BOX_MIN_WIDTH, TEXT_SIZE, type PageItem } from "./page-items"
 import type { FlatPoints } from "./point-codec"
@@ -67,30 +67,18 @@ export function hitItem(item: PageItem, x: number, y: number, slop: number): boo
   return x >= box.minX - slop && x <= box.maxX + slop && y >= box.minY - slop && y <= box.maxY + slop
 }
 
-// The items that the loop of the lasso selects:
-// - a comment, when the middle of its icon lies inside,
-// - a text box, when at least 3 of its 4 corners and its middle lie inside,
-// - a text highlight, when more than half of its word boxes have their middle
-//   inside (the same share as a stroke, SELECT_SHARE).
+// The items that the loop of the lasso selects: every item with any part
+// inside the loop or crossed by the loop line (Q-A 19.2 line 5).
+// - a comment: its icon square,
+// - a text box and a picture: their box,
+// - a text highlight: any of its word boxes.
 export function selectItems(items: readonly PageItem[], loop: FlatPoints): PageItem[] {
   if (loop.length < 6) return []
   return items.filter((item) => {
     if (item.kind === "hl") {
-      const rects = highlightRects(item)
-      if (rects.length === 0) return false
-      const inside = rects.filter((r) => pointInLoop(loop, r.x + r.width / 2, r.y + r.height / 2)).length
-      return inside / rects.length > SELECT_SHARE
+      return highlightRects(item).some((r) => boxTouchesLoop({ minX: r.x, minY: r.y, maxX: r.x + r.width, maxY: r.y + r.height }, loop))
     }
-    const box = itemBox(item)
-    if (item.kind === "note" || isPicture(item)) return pointInLoop(loop, (box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2)
-    const points = [
-      [box.minX, box.minY],
-      [box.maxX, box.minY],
-      [box.maxX, box.maxY],
-      [box.minX, box.maxY],
-      [(box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2],
-    ] as const
-    return points.filter(([px, py]) => pointInLoop(loop, px, py)).length >= 3
+    return boxTouchesLoop(itemBox(item), loop)
   })
 }
 

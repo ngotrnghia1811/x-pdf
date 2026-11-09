@@ -56,6 +56,17 @@ export function selectionBounds(strokes: StrokeItem[]): Box | null {
   return box
 }
 
+// The box as the screen shows it: at least `min` wide and `min` high, centered
+// on the real box. WHY (Q-A 19.2 line 6): a thin item such as one line has a
+// box with no height. Its corner handles then sit on one line and a finger or
+// the stylus cannot grab them. The real box still decides the scale of a
+// resize, so a line of zero height keeps zero height.
+export function padBox(box: Box, min: number): Box {
+  const padX = Math.max(0, (min - (box.maxX - box.minX)) / 2)
+  const padY = Math.max(0, (min - (box.maxY - box.minY)) / 2)
+  return { minX: box.minX - padX, minY: box.minY - padY, maxX: box.maxX + padX, maxY: box.maxY + padY }
+}
+
 export function cornerPoint(box: Box, corner: Corner): { x: number; y: number } {
   return { x: corner === "nw" || corner === "sw" ? box.minX : box.maxX, y: corner === "nw" || corner === "ne" ? box.minY : box.maxY }
 }
@@ -77,6 +88,15 @@ export function cornerAt(box: Box, x: number, y: number, reach: number): Corner 
     }
   }
   return best
+}
+
+// Where the real corner goes when the pointer moves from `start` to `pointer`.
+// WHY the distance and not the pointer place: the screen shows the padded box
+// (padBox), so the finger holds a corner that lies away from the real corner.
+// The real corner follows the finger by the same distance and does not jump.
+export function cornerTarget(box: Box, corner: Corner, start: { x: number; y: number }, pointer: { x: number; y: number }): { x: number; y: number } {
+  const c = cornerPoint(box, corner)
+  return { x: c.x + pointer.x - start.x, y: c.y + pointer.y - start.y }
 }
 
 // The move by (dx, dy), cut so that the box stays inside the page. A box that

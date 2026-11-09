@@ -8,12 +8,20 @@ const hl: PageItem = { ...text, id: "hl", kind: "hl", boxes: [10, 100, 30, 10, 5
 const loop = [0, 0, 200, 0, 200, 130, 0, 130]
 
 describe("mixed item geometry for the lasso", () => {
-  it("selects a text box, a note center and most highlight words", () => {
+  it("selects a text box, a comment and a highlight with any part in the loop (Q-A 19.2 line 5)", () => {
     expect(selectItems([text, note, hl], loop).map((i) => i.id)).toEqual(["text", "note", "hl"])
-    expect(selectItems([hl], [0, 90, 72, 90, 72, 120, 0, 120])).toEqual([hl])
-    expect(selectItems([hl], [0, 90, 42, 90, 42, 120, 0, 120])).toEqual([])
-    expect(selectItems([note], [149, 39, 155, 39, 155, 45, 149, 45])).toEqual([])
+    // One word box of three is enough for a highlight.
+    expect(selectItems([hl], [0, 90, 42, 90, 42, 120, 0, 120])).toEqual([hl])
+    // A loop at the corner of the comment icon (150, 40 to 170, 60).
+    expect(selectItems([note], [149, 39, 155, 39, 155, 45, 149, 45])).toEqual([note])
+    // A loop that cuts through the middle of the text box, with no corner inside.
+    expect(selectItems([text], [60, 0, 70, 0, 70, 200, 60, 200])).toEqual([text])
     expect(selectItems([text], [])).toEqual([])
+  })
+  it("selects nothing when the loop holds no item", () => {
+    expect(selectItems([text, note, hl], [300, 300, 340, 300, 340, 340, 300, 340])).toEqual([])
+    // Between the words of the highlight.
+    expect(selectItems([hl], [41, 90, 49, 90, 49, 120, 41, 120])).toEqual([])
   })
   it("hits the words, not the spaces between lines", () => {
     expect(hitItem(hl, 20, 105, 0)).toBe(true)
