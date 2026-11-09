@@ -163,7 +163,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
     - The pen still draws with the last tool while the toolbar is hidden.
   - The toolbar shows icons, no words. The name of a button shows when the pointer rests on it. A screen reader reads the same name. The page number stays as text, "12 / 240".
-    - At UI scale 100% the toolbar has 1 row at 1180 px width and at the Mac window width of 1200 px. At 768 px width it has 2 rows. Each button has 44 px.
+    - At UI scale 100% the toolbar has 1 row at 1180 px width and at the Mac window width of 1200 px. At 768 px width it has 2 rows. Each button has 44 px. A color pin is 44 px high and 28 px wide.
     - After Lasso come Select text, Text, Comment and Picture. Undo, Redo and the page controls follow.
     - The sync status is a small dot. Its name is Synced, Syncing or Offline. The zoom in percent is in the name of the Fit button.
     - The fold button shrinks the toolbar to a small bar. It has the current tool, its color, Undo and the unfold button. Each device keeps its own fold, also after a restart.
@@ -511,7 +511,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - 25 and 26: Rotate (the ink turns with the page, a stroke on the turned page lands under the pointer) and Delete with Undo.
     - 27: join the pages of a second PDF. 28: Contents with fold, go and a deleted page. 29: Bookmarks.
     - 30: Search (count, next, previous, case, accents, joined pages, deleted pages, template pages, Cmd+F, Esc, a PDF with no text).
-    - 31: Lock. 32: the toolbar has at most 2 rows at 768 px and every button has 44 px. 33: the PDF bytes in IndexedDB keep their SHA-256.
+    - 31: Lock. 32: the toolbar has at most 2 rows at 768 px and every button has 44 px (a pin is 28 px wide). 33: the PDF bytes in IndexedDB keep their SHA-256.
     - The steps make test PDFs with text and an outline with `packages/editor/make-test-pdf.mjs`.
   - Unit 2.1 steps 34 to 38:
     - The check stubs `navigator.canShare` so that Export downloads the file, as a desktop browser does.

@@ -1030,7 +1030,7 @@ async function checkUnit15(name, page, shot) {
   await page.click('[data-action="lock"]')
   await backToList()
 
-  // 32. The toolbar at 768 px and the UI scale of 100% has at most 2 rows. Its buttons stay 44 px.
+  // 32. The toolbar at 768 px and the UI scale of 100% has at most 2 rows. Its buttons stay 44 px (a pin is 28 px wide).
   await openFile("sample-4-pages")
   await page.setViewportSize({ width: 768, height: 1024 })
   await page.waitForTimeout(300)
@@ -1038,7 +1038,8 @@ async function checkUnit15(name, page, shot) {
   await page.click('[data-tool="eraser"]')
   const rowsEraser = await toolbarRows(page)
   await page.click('[data-tool="pen"]')
-  const small32 = await page.evaluate(() => [...document.querySelectorAll(".view-bar button")].filter((b) => b.getClientRects().length > 0).map((b) => ({ name: b.dataset.action ?? b.dataset.tool ?? b.className, w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height) })).filter((b) => b.w < 44 || b.h < 44))
+  // WHY a pin may be 28 px wide: its dots sit 28 px apart and the boxes must not overlap (unit 4.2, Q-A 19.2 line 8).
+  const small32 = await page.evaluate(() => [...document.querySelectorAll(".view-bar button")].filter((b) => b.getClientRects().length > 0).map((b) => ({ name: b.dataset.action ?? b.dataset.tool ?? b.className, w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height), pin: b.classList.contains("pin") })).filter((b) => b.h < 44 || b.w < (b.pin ? 28 : 44)))
   await shot(page, "21-toolbar-768")
   expect(rows32 <= 2 && rowsEraser <= 2 && small32.length === 0, `${name}: 32 the toolbar has at most 2 rows at 768 px, also with the eraser, and every button is at least 44 px`, `rows ${rows32}, with the eraser ${rowsEraser}, small buttons ${JSON.stringify(small32)}`)
   await page.setViewportSize(home)
