@@ -367,7 +367,8 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 
 - On a Mac, open the "+" menu in the file list and choose Import Markdown.
   - Add PDF and New notebook are above it. The iPads keep their existing buttons and show no Markdown import.
-  - You can also choose File, Import Markdown… with Cmd+Shift+O, or drop a `.md` or `.markdown` file onto the window.
+  - Choose File, Import Markdown… or press Cmd+Shift+O.
+  - You can also drop a `.md` or `.markdown` file onto the window.
   - The file list shows "Importing name.md…". It blocks another import of that file until the first one ends.
 - The result is `name.pdf` in the selected group. A name clash gives `name 2.pdf`.
   - The PDF syncs like an added PDF. The folder link writes it into the linked folder.
@@ -638,7 +639,10 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=markdown pnpm check:desktop`.
     - Screenshots: `desktop-A-markdown-page-1.png` and `desktop-A-markdown-mermaid.png` in `check-logs/`.
     - The sample PDF is `check-logs/desktop-A-markdown-sample.pdf`. Its source is `check-logs/markdown-sample/sample.md`.
-  - Step 20: a watcher reads the front app every 150 ms with `lsappinfo` (no permission prompt) from before the first app starts to the end. The step fails if an app of the check, Electron, Chrome or Chromium is the front app. It prints the front app names that it saw.
+  - Step 20: a watcher reads the front app every 150 ms with `lsappinfo`. It needs no permission prompt.
+    - It runs from before the first app starts to the end.
+    - The step fails if an app of the check, Electron, Chrome or Chromium is the front app.
+    - It prints the front app names that it saw.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
 
