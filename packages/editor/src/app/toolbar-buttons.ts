@@ -22,6 +22,7 @@ export type ToolbarButtonId =
   | "page-number"
   | "bookmark"
   | "search"
+  | "export"
   | "color"
   | "size"
   | "lock"
@@ -38,7 +39,7 @@ export interface ToolbarButtonInfo {
   always: boolean
 }
 
-// In the order of the bar.
+// The available buttons. toolbar-order.ts holds their places.
 export const TOOLBAR_BUTTONS: readonly ToolbarButtonInfo[] = [
   { id: "side-panel", name: "Side panel", icon: "sidebar", always: false },
   { id: "files", name: "Files", icon: "back", always: true },
@@ -56,6 +57,7 @@ export const TOOLBAR_BUTTONS: readonly ToolbarButtonInfo[] = [
   { id: "page-number", name: "Page number", icon: "file", always: false },
   { id: "bookmark", name: "Bookmark", icon: "bookmark", always: false },
   { id: "search", name: "Search", icon: "search", always: false },
+  { id: "export", name: "Export PDF", icon: "export", always: false },
   { id: "color", name: "Color and pinned colors", icon: "palette", always: false },
   { id: "size", name: "Size", icon: "size", always: false },
   { id: "lock", name: "Lock", icon: "lock", always: false },

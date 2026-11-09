@@ -1,4 +1,6 @@
 import { parseRecent } from "../list/recent"
+import type { PanelSide } from "./panel-width"
+import { parseToolbarOrder, type ToolbarOrder } from "./toolbar-order"
 import { cleanColor, START_PINS } from "./pins"
 import { clampSize, type SizedTool } from "./sizes"
 import { parseTheme, type ThemeChoice } from "./themes"
@@ -213,6 +215,18 @@ export function loadSearchMode(): SearchMode {
 export function saveSearchMode(mode: SearchMode): void {
   writeJson(SEARCH_MODE_KEY, mode)
 }
+
+export function loadPanelWidth(side: PanelSide): number | null {
+  const value = readJson(`x-pdf.panel-width.${side}`)
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+export function savePanelWidth(side: PanelSide, width: number | null): void {
+  writeJson(`x-pdf.panel-width.${side}`, width)
+}
+
+export function loadToolbarOrder(): ToolbarOrder { return parseToolbarOrder(readJson("x-pdf.toolbar-order")) }
+export function saveToolbarOrder(order: ToolbarOrder): void { writeJson("x-pdf.toolbar-order", order) }
 
 export function loadOpenGroups(): Set<string> {
   const v = readJson(OPEN_GROUPS_KEY)
