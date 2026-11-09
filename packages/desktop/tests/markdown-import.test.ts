@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { cutError, findTool, missingTool, pandocArgs, pictureKind, warningText } from "../src/main/markdown-options"
 import { prepareMedia } from "../src/main/markdown-media"
 import { ImportTimeout, runImportTool } from "../src/main/markdown-process"
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { MARKDOWN_HEADER } from "../src/main/markdown-style"
@@ -74,5 +74,15 @@ describe("Markdown media fallback", () => {
   })
   it("kills a timed-out child process", async () => {
     await expect(runImportTool(process.execPath, ["-e", "setInterval(() => {}, 1000)"], os.tmpdir(), Date.now() + 100)).rejects.toThrow("120 seconds")
+  })
+  it("also kills a detached grandchild like headless Chrome", async () => {
+    const temp = await mkdtemp(path.join(os.tmpdir(), "x-pdf-md-process-"))
+    const record = path.join(temp, "pid")
+    try {
+      const script = `const {spawn}=require('node:child_process'); const {writeFileSync}=require('node:fs'); const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'}); writeFileSync(process.argv[1],String(child.pid)); setInterval(()=>{},1000)`
+      await expect(runImportTool(process.execPath, ["-e", script, record], temp, Date.now() + 500)).rejects.toThrow("120 seconds")
+      const pid = Number(await readFile(record, "utf8"))
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 3000 })
+    } finally { await rm(temp, { recursive: true, force: true }) }
   })
 })

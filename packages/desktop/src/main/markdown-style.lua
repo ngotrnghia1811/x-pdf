@@ -68,16 +68,35 @@ local review = {
 }
 
 local function break_path(text, make)
-  local out, cur = {}, ''
+  local parts, cur = {}, ''
   local chars = {}
   for _, cp in utf8.codes(text) do table.insert(chars, utf8.char(cp)) end
   for i, ch in ipairs(chars) do
     cur = cur .. ch
     if ch:match('[/%.%-_%?&=#]') and i < #chars and chars[i + 1] ~= '/' then
-      table.insert(out, make(cur)); table.insert(out, BREAK); cur = ''
+      table.insert(parts, cur); cur = ''
     end
   end
-  if cur ~= '' then table.insert(out, make(cur)) end
+  if cur ~= '' then table.insert(parts, cur) end
+  local out = {}
+  for i, part in ipairs(parts) do
+    if i > 1 then table.insert(out, BREAK) end
+    local letters = {}
+    for _, cp in utf8.codes(part) do table.insert(letters, utf8.char(cp)) end
+    if #letters <= 12 then table.insert(out, make(part))
+    else
+      local piece = ''
+      for j, ch in ipairs(letters) do
+        piece = piece .. ch
+        if j % 6 == 0 and j < #letters then
+          table.insert(out, make(piece))
+          table.insert(out, pandoc.RawInline('latex', '\\penalty200{}'))
+          piece = ''
+        end
+      end
+      if piece ~= '' then table.insert(out, make(piece)) end
+    end
+  end
   return out
 end
 
@@ -85,6 +104,16 @@ local path_filter = {
   Str = function(el)
     if #el.text >= 20 and el.text:find('/', 1, true) then
       return break_path(el.text, pandoc.Str)
+    end
+    if el.text:find('][', 1, true) then
+      local out, start = {}, 1
+      for pos in el.text:gmatch('()%]%[') do
+        table.insert(out, pandoc.Str(el.text:sub(start, pos)))
+        table.insert(out, BREAK)
+        start = pos + 1
+      end
+      table.insert(out, pandoc.Str(el.text:sub(start)))
+      return out
     end
   end,
   Code = function(el)
