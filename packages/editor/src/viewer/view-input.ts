@@ -37,8 +37,9 @@ export interface ViewInputHost {
   zoom(): number
   zoomTo(zoom: number, clientX: number, clientY: number): void
   zoomEnd(): void
-  undo(): void
-  redo(): void
+  // True when the undo or the redo changed something (two-finger-taps.ts needs it).
+  undo(): boolean
+  redo(): boolean
   // True while Lock is on.
   locked(): boolean
   // One finger touched the page and lifted with no move (a tap). WHY: a finger
@@ -73,7 +74,6 @@ export class ViewInput {
   private pinch: { distance: number; zoom: number; cx: number; cy: number; zooming: boolean } | null = null
   private velocity = { x: 0, y: 0, time: 0 }
   private inertiaFrame = 0
-  private tapTimer = 0
   // The pointerdown of a finger that may become a tap. A second finger or a
   // move clears it.
   private tapCandidate: PointerEvent | null = null
@@ -110,7 +110,6 @@ export class ViewInput {
   destroy(): void {
     for (const remove of this.removers) remove()
     cancelAnimationFrame(this.inertiaFrame)
-    clearTimeout(this.tapTimer)
     clearTimeout(this.wheelTimer)
   }
 
@@ -236,7 +235,6 @@ export class ViewInput {
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
     this.tapCandidate = this.touches.size === 1 ? e : null
     this.taps.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp)
-    this.scheduleTapTick()
     try {
       this.host.scroller.setPointerCapture(e.pointerId)
     } catch {
@@ -310,7 +308,6 @@ export class ViewInput {
   private touchUp(e: PointerEvent): void {
     if (!this.touches.delete(e.pointerId)) return
     this.taps.pointerUp(e.pointerId, e.timeStamp)
-    this.scheduleTapTick()
     if (this.touches.size > 0) {
       // One finger of a pinch went up. The zoom ends here, and the other
       // finger goes on to scroll.
@@ -336,14 +333,6 @@ export class ViewInput {
     if (this.mode === "pinch" || this.mode === "scroll") this.host.zoomEnd()
     this.mode = "none"
     this.pinch = null
-  }
-
-  private scheduleTapTick(): void {
-    clearTimeout(this.tapTimer)
-    const deadline = this.taps.deadline()
-    if (deadline === null) return
-    // WHY performance.now(): event.timeStamp uses the same clock.
-    this.tapTimer = window.setTimeout(() => this.taps.tick(performance.now()), Math.max(0, deadline - performance.now()) + 5)
   }
 
   private startInertia(vx: number, vy: number): void {

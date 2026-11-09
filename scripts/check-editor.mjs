@@ -1477,10 +1477,9 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     // 8. Two-finger double tap is undo, triple tap is redo. Cmd+Z, Cmd+Shift+Z.
     await twoFingerTaps(page, 2)
-    const right8 = await strokeCount(page)
-    await page.waitForTimeout(TAP_WAIT_MS)
+    // WHY no wait: the double tap undoes at once (Q-A 19.2 line 1).
     const after8a = await waitStrokes(page, 3)
-    expect(right8 === 4 && after8a === 3, `${name}: 8a a two-finger double tap undoes after the wait`, `at once ${right8}, after wait ${after8a}`)
+    expect(after8a === 3, `${name}: 8a a two-finger double tap undoes at once`, `count ${after8a}`)
     await twoFingerTaps(page, 3)
     const after8b = await waitStrokes(page, 4)
     expect(after8b === 4, `${name}: 8b a two-finger triple tap redoes`, `count ${after8b}`)

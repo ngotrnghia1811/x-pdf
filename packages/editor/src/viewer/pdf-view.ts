@@ -185,10 +185,9 @@ export class PdfView implements ViewInputHost {
       pageList: options.pageList,
       pool: options.pool,
       events: {
-        zoomed: (zoom, scale) => {
+        zoomed: (zoom) => {
           this.element.dataset["zoom"] = zoom.toFixed(3)
           this.toolbar.setZoom(zoom)
-          this.toolbar.setScale(scale)
           this.lasso.reposition()
           this.tools.reposition()
         },
@@ -770,15 +769,21 @@ export class PdfView implements ViewInputHost {
 
   // Lock stops undo and redo too: the buttons hide, and the two-finger taps
   // and Cmd+Z do nothing (Q-A 7.4 line 2).
-  undo(): void {
-    if (this.live.active || this.eraserLast || this.lasso.active || this.viewState.locked) return
-    if (this.options.ink.undoManager.undo()) this.options.onInkChange()
+  // Both return true when they changed something. WHY: a triple tap needs to
+  // know if its second tap undid anything (input/two-finger-taps.ts).
+  undo(): boolean {
+    if (this.live.active || this.eraserLast || this.lasso.active || this.viewState.locked) return false
+    const done = !!this.options.ink.undoManager.undo()
+    if (done) this.options.onInkChange()
     this.options.ink.endStep()
+    return done
   }
 
-  redo(): void {
-    if (this.live.active || this.eraserLast || this.lasso.active || this.viewState.locked) return
-    if (this.options.ink.undoManager.redo()) this.options.onInkChange()
+  redo(): boolean {
+    if (this.live.active || this.eraserLast || this.lasso.active || this.viewState.locked) return false
+    const done = !!this.options.ink.undoManager.redo()
+    if (done) this.options.onInkChange()
     this.options.ink.endStep()
+    return done
   }
 }
