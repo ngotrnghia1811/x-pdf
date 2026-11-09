@@ -30,6 +30,8 @@ import { checkPolish2 } from "./check-editor-polish2.mjs"
 import { checkText } from "./check-editor-text.mjs"
 import { checkPicture } from "./check-editor-picture.mjs"
 import { checkRecent } from "./check-editor-recent.mjs"
+import { checkPolish3 } from "./check-editor-polish3.mjs"
+import { checkSweep } from "./check-editor-sweep.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -1362,6 +1364,8 @@ async function checkBrowser(name, launcher, launchOptions) {
     // WHY: a run of the steps of one file only, to repair that file fast.
     // `X_PDF_CHECK_ONLY=lasso pnpm check:editor` runs the steps of unit 2.2 alone.
     // `X_PDF_CHECK_ONLY=text` runs the steps of unit 3.1 alone.
+    // `X_PDF_CHECK_ONLY=picture`, `recent` and `polish3` run the steps of units 3.2, 4.1 and 4.2 alone.
+    // `X_PDF_CHECK_ONLY=sweep` runs only the visual sweep of unit 4.2.
     if (process.env.X_PDF_CHECK_ONLY === "lasso") {
       await checkLasso(name, page, shot, kit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
@@ -1379,6 +1383,16 @@ async function checkBrowser(name, launcher, launchOptions) {
     }
     if (process.env.X_PDF_CHECK_ONLY === "recent") {
       await checkRecent(name, page, shot, kit, context)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+    if (process.env.X_PDF_CHECK_ONLY === "sweep") {
+      await checkSweep(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+    if (process.env.X_PDF_CHECK_ONLY === "polish3") {
+      await checkPolish3(name, page, shot, kit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
@@ -1889,6 +1903,10 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     await checkRecent(name, page, shot, kit, context)
 
+    // ---- Unit 4.2 ---------------------------------------------------------------
+
+    await checkPolish3(name, page, shot, kit)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     // The first lines of a Playwright error name the call and its selector.
@@ -1947,12 +1965,16 @@ try {
   const traversal = await httpsGet("/%2e%2e/%2e%2e/package.json")
   expect(traversal.status === 403 || traversal.status === 404, "a path with .. is refused", `status ${traversal.status}`)
 
-  await checkBrowser("webkit", webkit, {})
-  // WHY a new hub: Chromium must start with an empty library too.
-  await stopServer()
-  newDataDir()
-  server = await startServer()
-  await checkBrowser("chromium", chromium, { args: [`--ignore-certificate-errors-spki-list=${certSpkiHash()}`] })
+  // WHY X_PDF_CHECK_BROWSER: a run of one browser only, to repair a step fast.
+  const only = process.env.X_PDF_CHECK_BROWSER
+  if (only !== "chromium") await checkBrowser("webkit", webkit, {})
+  if (only !== "webkit") {
+    // WHY a new hub: Chromium must start with an empty library too.
+    await stopServer()
+    newDataDir()
+    server = await startServer()
+    await checkBrowser("chromium", chromium, { args: [`--ignore-certificate-errors-spki-list=${certSpkiHash()}`] })
+  }
 } catch (error) {
   report("FAIL", "the check could not finish", error instanceof Error ? error.message : String(error))
 } finally {
