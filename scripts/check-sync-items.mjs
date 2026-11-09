@@ -78,4 +78,20 @@ export async function checkSyncedItems(name, a, b, shot, { expect, cut, waitStat
     expect(composed && (await a.inputValue(selector)).includes("REMOTE"), `${name}: 20g ${kind} composition keeps a simultaneous remote edit`, await b.inputValue(selector))
     for (const page of [a, b]) await tapPage(page, "p1", [0.8, 0.8], 210)
   }
+  // 20h. Unit 4.2: the My notes count on B follows a comment that A deletes (Q-A 19.2 line 4).
+  // Both the text box and the comment hold "REMOTE" after step 20g.
+  const noteCount = (page) => page.evaluate(() => document.querySelector(".search-count")?.textContent?.trim() ?? "")
+  const waitNoteCount = (page, total) => page.waitForFunction((total) => new RegExp(`^\\d+ of ${total}$`).test(document.querySelector(".search-count")?.textContent?.trim() ?? ""), total, { timeout: 10_000 }).then(() => true).catch(() => false)
+  await b.click('[data-action="tool-panel"]')
+  await b.click('.search-mode[data-mode="notes"]')
+  await b.fill(".search-field", "remote")
+  const twoNotes = await waitNoteCount(b, 2)
+  const before20h = await noteCount(b)
+  await a.click(".note-icon")
+  await a.click('[data-action="comment-delete"]')
+  const oneNote = await waitNoteCount(b, 1)
+  expect(twoNotes && oneNote, `${name}: 20h the My notes count on B follows a comment that A deletes`, `before ${before20h}, after ${await noteCount(b)}`)
+  await b.fill(".search-field", "")
+  await b.click('.search-mode[data-mode="pdf"]')
+  await b.click('[data-action="tool-panel"]')
 }

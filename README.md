@@ -579,6 +579,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Unit 2.2 step 19: A moves a selected stroke with the lasso. During the drag B shows no change. After pen up B shows the moved stroke and the old one is gone, and an Undo on A puts it back on B. A holds the pen on a rough box: B shows the clean box on the live layer during the hold and the saved box after pen up, and an Undo on A takes it away on B.
   - The check cuts only the WebSocket of B for the offline step.
   - Unit 3.1 step 20 checks live typing, offline edits in one text box, per-device undo, comments and text highlights.
+    - Step 20h (unit 4.2): B searches "My notes" and sees "1 of 2". A deletes the comment, and B shows "1 of 1".
     - A reload keeps all three item kinds on B.
     - Text boxes and comments keep simultaneous remote edits during IME composition.
   - Unit 3.2 checks picture pixels after byte arrival, crop sync, offline insert, Trash retention and Empty Trash cleanup.
