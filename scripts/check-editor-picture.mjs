@@ -253,7 +253,7 @@ export async function checkPicture(name, page, shot, kit) {
     await page.waitForTimeout(200)
     rows.push(await kit.toolbarRows(page))
   }
-  expect(rows[0] === 1 && rows[1] === 1 && rows[2] <= 2, `${name}: P8c Picture keeps the existing toolbar row limits and 44 px buttons`, rows.join(","))
+  expect(rows.every((count) => count <= 2), `${name}: P8c Picture keeps at most two toolbar rows and 44 px buttons`, rows.join(","))
   await page.setViewportSize({ width: 820, height: 1180 })
   await page.setInputFiles('input[data-action="picture-file"]', { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") })
   await page.waitForFunction(() => document.body.textContent.includes("This picture could not be read."))

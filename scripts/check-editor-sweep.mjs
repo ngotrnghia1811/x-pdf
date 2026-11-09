@@ -21,7 +21,7 @@
 import { mkdirSync } from "node:fs"
 import path from "node:path"
 import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
-import { makePicture, picturePixels, waitPictures } from "./check-editor-picture.mjs"
+import { dragHandle, makePicture, picturePixels, waitPictures } from "./check-editor-picture.mjs"
 import { pathPage, tapPage } from "./check-editor-textbox.mjs"
 
 // The four sizes of Q-A 19.2: iPad mini 5, M1 iPad upright, M1 iPad sideways, Mac window.
@@ -38,7 +38,7 @@ const TOUCH_MIN = 44
 
 // Runs in the page. Measures the controls inside the first visible element
 // that matches `root`. A control counts when it is shown and not clipped away.
-const SCAN = ({ root, touch }) => {
+export const SCAN = ({ root, touch }) => {
   const rootEl = [...document.querySelectorAll(root)].find((el) => el.getClientRects().length > 0)
   if (!rootEl) return { present: false, pairs: [], small: [] }
   const labelOf = (el) => {
@@ -377,6 +377,9 @@ export async function checkSweep(name, page, shot, kit) {
     await screen("side", async () => {
       await ensureSide(page)
       await snap("side-pages", [".side-panel"])
+      await dragHandle(page, '.panel-edge[data-side="left"]', 80, 0)
+      await snap("side-resized", [".side-panel"])
+      await page.locator('.panel-edge[data-side="left"]').dblclick()
       await page.click('.pages-tab .thumb-item [data-action="page-menu"]')
       await page.waitForSelector(".menu")
       await page.click('.menu [data-item="add-page"]')
@@ -424,7 +427,7 @@ export async function checkSweep(name, page, shot, kit) {
       await reveal(p2, 0.5)
       await pathPage(page, p2, [[0.03, 0.44], [0.97, 0.44], [0.97, 0.55], [0.03, 0.55], [0.03, 0.45]], 91)
       await page.waitForSelector(".lasso-box[data-count='1']", { state: "visible", timeout: 4000 })
-      await snap("lasso")
+      await snap("lasso", [".lasso-layer"])
       await page.click('[data-tool="pen"]')
     })
     // A text box in edit.
@@ -506,9 +509,9 @@ export async function checkSweep(name, page, shot, kit) {
   const lines = (map) => [...map].map(([key, where]) => `${key} [${where.length}x: ${where.slice(0, 3).join(", ")}${where.length > 3 ? ", ..." : ""}]`)
   expect(overlaps.size === 0, `${name}: P3-8a no two visible controls overlap in the list header, the toolbar, the tool panel, the side panel, Settings and the dialogs (4 sizes, Light and Dark)`, overlaps.size === 0 ? "no overlap" : lines(overlaps).join("; "))
   expect(unreachable.length === 0, `${name}: P3-8b the sweep reaches every screen`, unreachable.length === 0 ? "every screen reached" : unreachable.slice(0, 12).join("; "))
-  // A combination of theme and size has 30 screens: 14 in the list and Settings, 4 in the view, 5 in the side panel, 3 in the tool panel and 4 on the page.
+   // A combination of theme and size has 31 screens, including the resized panel.
   const combinations = themes.length * sizes.length
-  expect(taken >= combinations * 30, `${name}: P3-8c the sweep takes its 30 screenshots for each theme and size in ${path.relative(logDir, dir)}`, `${taken} screenshots for ${combinations} combinations`)
+  expect(taken >= combinations * 31, `${name}: P3-8c the sweep takes its 31 screenshots for each theme and size in ${path.relative(logDir, dir)}`, `${taken} screenshots for ${combinations} combinations`)
   // WHY only printed: the brief fails the check on an overlap, not on a small button.
   // The list is the input for the fixes of the sweep.
   console.log(`    sweep ${name}: ${taken} screenshots in ${dir}`)

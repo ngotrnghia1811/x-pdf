@@ -31,6 +31,7 @@ import { checkText } from "./check-editor-text.mjs"
 import { checkPicture } from "./check-editor-picture.mjs"
 import { checkRecent } from "./check-editor-recent.mjs"
 import { checkPolish3 } from "./check-editor-polish3.mjs"
+import { checkPolish4 } from "./check-editor-polish4.mjs"
 import { checkSweep } from "./check-editor-sweep.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -558,7 +559,7 @@ const thumbsDrawn = (page) =>
 // The rows of the toolbar: the count of different tops of its visible children.
 const toolbarRows = (page) =>
   page.evaluate(() => {
-    const kids = [...document.querySelector(".view-bar").children].filter((c) => c.getClientRects().length > 0)
+    const kids = [...document.querySelectorAll(".view-bar button, .view-bar .size-slider")].filter((c) => c.getClientRects().length > 0)
     return new Set(kids.map((c) => Math.round(c.getBoundingClientRect().top))).size
   })
 
@@ -1397,6 +1398,11 @@ async function checkBrowser(name, launcher, launchOptions) {
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
+    if (process.env.X_PDF_CHECK_ONLY === "polish4") {
+      await checkPolish4(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
 
     // 2. The group Work and the subgroup 2026.
     await page.click('[data-action="new-group"]')
@@ -1907,6 +1913,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // ---- Unit 4.2 ---------------------------------------------------------------
 
     await checkPolish3(name, page, shot, kit)
+    await checkPolish4(name, page, shot, kit)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
