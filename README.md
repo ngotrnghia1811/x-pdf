@@ -622,7 +622,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - P4-2 resizes a thin line with a pen and mouse, then a picture with a pen.
     - P4-3 checks the 240 px slider and a mouse drag beyond its edge.
     - P4-4 drags both panel edges, checks limits, reset and reload, and counts one final page layout.
-    - P4-5 checks PDF and note rows, page jumps and arrows. A 300-match PDF keeps fewer than 20 rows mounted.
+    - P4-5 checks PDF and note rows, page jumps, arrows and visible marks in a 200 px panel.
+      - A 300-match PDF keeps fewer than 20 rows mounted.
     - P4-6 moves toolbar buttons with a mouse and long-press touch. It checks reload and Reset.
     - P4-7 exports from the toolbar under Lock. P4-8 checks overlap and right alignment at both iPad sizes.
     - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=polish4 pnpm check:editor`.

@@ -57,9 +57,15 @@ export class SearchResults {
       page.textContent = `Page ${row.pageNumber}`
       const line = document.createElement("span")
       line.className = "search-result-text"
+      const before = document.createElement("span")
+      before.className = "search-result-before"
+      before.textContent = row.before
       const mark = document.createElement("mark")
       mark.textContent = row.match
-      line.append(document.createTextNode(row.before), mark, document.createTextNode(row.after))
+      const after = document.createElement("span")
+      after.className = "search-result-after"
+      after.textContent = row.after
+      line.append(before, mark, after)
       button.append(page, line)
       button.addEventListener("click", () => { button.blur(); this.select(row) })
       buttons.push(button)

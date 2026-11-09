@@ -1822,8 +1822,11 @@ button,
 }
 .search-result[aria-current="true"] { background: var(--hover); box-shadow: inset 3px 0 var(--accent); }
 .search-result-page { display: block; color: var(--muted); font-size: 0.8125rem; }
-.search-result-text { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.search-result mark { background: #ffe08a; color: #222; border-radius: 2px; }
+.search-result-text { display: flex; white-space: pre; overflow: hidden; }
+/* WHY: a narrow panel must trim context before it hides the matched word. */
+.search-result-before { flex: 0 1 auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.search-result-after { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.search-result mark { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; background: #ffe08a; color: #222; border-radius: 2px; }
 
 .search-field {
   flex: 1;
