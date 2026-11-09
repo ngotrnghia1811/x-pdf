@@ -630,10 +630,11 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Test hooks leave the real clipboard alone. The original PDF keeps its SHA-256.
   - Unit 3.2 step 27 checks the Mac picture picker, Keep ink copies, image objects and rendered Export pixels.
     - It checks that the original SHA-256 stays unchanged. The existing no-focus step still runs.
-  - Unit 4.3 steps MD1 to MD11 (`scripts/check-desktop-markdown.mjs`) import Markdown through the real Mac bridge.
+  - Unit 4.3 steps MD1 to MD13 (`scripts/check-desktop-markdown.mjs`) import Markdown through the real Mac bridge.
     - They check the "+" menu, the File menu shortcut, the busy note, duplicate blocking and the selected group.
     - `pdftotext` checks Vietnamese text and Mermaid labels. `pdfimages` checks a linked PNG. A missing picture gives one warning.
     - A second import gets `sample 2.pdf`. The first PDF syncs to the second Mac.
+    - A real dropped `.markdown` file keeps its disk path. A missing source shows an error and adds no PDF.
     - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=markdown pnpm check:desktop`.
     - Screenshots: `desktop-A-markdown-page-1.png` and `desktop-A-markdown-mermaid.png` in `check-logs/`.
     - The sample PDF is `check-logs/desktop-A-markdown-sample.pdf`. Its source is `check-logs/markdown-sample/sample.md`.

@@ -73,6 +73,13 @@ export async function prepareMedia(document: string, options: MediaOptions): Pro
     }
     const result: { [key: string]: Json } = {}
     for (const [key, part] of Object.entries(value)) result[key] = await walk(part)
+    if (result["t"] === "Figure" && Array.isArray(result["c"])) {
+      const blocks = result["c"][2]
+      const hasImage = (part: Json): boolean => Array.isArray(part) ? part.some(hasImage)
+        : !!part && typeof part === "object" && (part["t"] === "Image" || Object.values(part).some(hasImage))
+      // WHY: after a missing picture becomes alt text, its figure caption would repeat that text.
+      if (Array.isArray(blocks) && !hasImage(blocks)) return { t: "Div", c: [["", [], []], blocks] }
+    }
     return result
   }
   // WHY: sequential traversal bounds child processes. A file with many diagrams must not launch many Chromes.

@@ -5,6 +5,7 @@ import { ImportTimeout, runImportTool } from "../src/main/markdown-process"
 import { mkdtemp, readdir, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { MARKDOWN_HEADER } from "../src/main/markdown-style"
 
 describe("Markdown options", () => {
   it("uses the review look and literal paths with spaces and quotes", () => {
@@ -12,6 +13,8 @@ describe("Markdown options", () => {
     expect(args[0]).toBe("/a b/'input.json")
     for (const value of ["papersize=letter", "fontsize=8pt", "documentclass=extarticle", "mainfont=Arial Unicode MS", "monofont=Menlo", "geometry:left=2.4cm", "geometry:top=1.2cm", "--resource-path=/source files", "--pdf-engine=/Library/TeX/texbin/xelatex", "--highlight-style=kate", "--lua-filter=/filter.lua", "--include-in-header=/header.tex"]) expect(args).toContain(value)
     expect(args.slice(args.indexOf("-f"), args.indexOf("-f") + 2)).toEqual(["-f", "json"])
+    expect(MARKDOWN_HEADER).toContain('\\count255="226A')
+    expect(MARKDOWN_HEADER).not.toMatch(/"[0-9A-F]*[a-f]/)
   })
   it("looks up full executable paths without the Dock PATH", async () => {
     expect(await findTool("pandoc", async (file) => file === "/usr/local/bin/pandoc")).toBe("/usr/local/bin/pandoc")
@@ -47,6 +50,14 @@ describe("Markdown media fallback", () => {
     expect(result.blocks[1].t).toBe("CodeBlock")
     expect(result.blocks[1].c[0][1]).toEqual([])
     expect(warnings).toEqual({ pictures: 1, mermaid: 0, noMermaid: true })
+  })
+  it("removes the repeated caption of a missing picture", async () => {
+    const ast = { blocks: [{ t: "Figure", c: [["", [], []], [null, [{ t: "Plain", c: [{ t: "Str", c: "Lost" }] }]],
+      [{ t: "Plain", c: [{ t: "Image", c: [["", [], []], [{ t: "Str", c: "Lost" }], ["missing.png", ""]] }] }]] }] }
+    const result = JSON.parse(await prepareMedia(JSON.stringify(ast), { sourceDir: "/missing", temp: os.tmpdir(), mmdc: null, rsvg: null, sips: null,
+      warnings: { pictures: 0, mermaid: 0, noMermaid: false }, run: async () => "" }))
+    expect(result.blocks[0].t).toBe("Div")
+    expect(JSON.stringify(result).match(/Lost/g)).toHaveLength(1)
   })
   it("keeps failed diagrams as code but propagates a whole-import timeout", async () => {
     const temp = await mkdtemp(path.join(os.tmpdir(), "x-pdf-md-test-"))

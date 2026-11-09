@@ -474,7 +474,7 @@ async function main() {
   if (process.env.X_PDF_CHECK_ONLY === "markdown") {
     await startMac(B, electron)
     await checkDesktopMarkdown(A, B, { base, logDir: LOG_DIR, library, selectGroup, answerAsk, openPdf, until, expect, shot })
-    expect([...A.problems, ...B.problems].length === 0, "MD11 no page or console error", [...A.problems, ...B.problems].join(" | "))
+    expect([...A.problems, ...B.problems].length === 0, "MD13 no page or console error", [...A.problems, ...B.problems].join(" | "))
     stopFocusWatch()
     expect(focus.samples > 0 && focus.hits.length === 0, "20 the apps of this check never became the front app", `${focus.samples} samples, taken focus ${focus.hits.length}, ${[...focus.names.keys()].join(", ")}`)
     return

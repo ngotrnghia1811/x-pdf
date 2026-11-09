@@ -100,6 +100,23 @@ export async function checkDesktopMarkdown(A, B, kit) {
     await shot(page, "A-markdown-mermaid")
     expect(true, "MD10 screenshots and the sample PDF saved", path.join(logDir, "desktop-A-markdown-sample.pdf"))
     await library(page)
+    await selectGroup(page, "Markdown imports")
+    const droppedSource = path.join(sampleDir, "dropped.markdown")
+    copyFileSync(source, droppedSource)
+    const cdp = await page.context().newCDPSession(page)
+    try {
+      const data = { items: [], files: [droppedSource], dragOperationsMask: 1 }
+      for (const type of ["dragEnter", "dragOver", "drop"]) await cdp.send("Input.dispatchDragEvent", { type, x: 100, y: 180, data })
+      await page.waitForSelector(".markdown-note:not([hidden])")
+      await page.waitForSelector(".markdown-note", { state: "hidden", timeout: 130000 })
+      expect(await until(() => existsSync(path.join(A.folder, "Markdown imports", "dropped.pdf")), 20000), "MD11 a real dropped .markdown file resolves its disk path through the preload", await page.textContent("#message"))
+    } finally { await cdp.detach() }
+    await A.app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }) }, path.join(sampleDir, "absent.md"))
+    await A.app.evaluate(({ Menu }) => {
+      Menu.getApplicationMenu().items.find((entry) => entry.label === "File").submenu.items.find((entry) => entry.label === "Import Markdown…").click()
+    })
+    const failed = await until(async () => (await page.textContent("#message")).startsWith("Markdown import failed\n"), 10000)
+    expect(failed && !(await page.locator('.row.file[data-name="absent"]').count()), "MD12 a failed import shows its error in the page and adds no PDF", await page.textContent("#message"))
   } finally {
     await A.app.evaluate(({ dialog }) => { dialog.showOpenDialog = globalThis.xPdfOriginalMarkdownDialog })
   }
