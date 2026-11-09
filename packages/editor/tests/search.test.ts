@@ -122,6 +122,24 @@ describe("search engine", () => {
     expect(engine.state().current).toBe(3)
   })
 
+  it("selects a result row and keeps the current row in step with the arrows", async () => {
+    const engine = new SearchEngine(source({ "own:1": ["cat"], "own:3": ["cat cat"] }), () => undefined)
+    engine.setPages([own(1), own(3)])
+    engine.setQuery("cat")
+    await settle(engine)
+    const version = engine.cursorVersion
+    engine.select("p3", 1)
+    expect(engine.current).toEqual({ pageId: "p3", index: 1 })
+    expect(engine.state().current).toBe(3)
+    expect(engine.cursorVersion).toBe(version + 1)
+    engine.select("missing", 0)
+    engine.select("p3", 99)
+    expect(engine.state().current).toBe(3)
+    engine.previous()
+    expect(engine.state().current).toBe(2)
+    engine.destroy()
+  })
+
   it("searches in the order of the page list, and skips template pages", async () => {
     const reads: string[] = []
     const engine = new SearchEngine(source({ "own:1": ["foo"], "own:2": ["foo"], [`${"c".repeat(64)}:1`]: ["foo"] }, reads), () => undefined)

@@ -7,6 +7,7 @@ import { noteMatchRects, shownMarkRect, type NoteMatch } from "../search/note-se
 import type { TextItemLite } from "../search/page-text"
 import { SearchEngine, textKey, type CurrentMatch, type SearchState } from "../search/search-engine"
 import { measureText } from "../search/text-measure"
+import { noteSearchRows, pdfSearchRows, type SearchRow } from "../search/search-rows"
 import type { PageColumn } from "./page-column"
 import type { PdfPool } from "./pdf-pool"
 import { SearchSection } from "./search-section"
@@ -55,6 +56,7 @@ export class SearchController {
   private currentBox: CurrentBox | null = null
   // The last comment marks that the view got. WHY: the view builds its icons again for a change.
   private hitsSignature = ""
+  private readonly rowCache = new Map<string, { matches: unknown; number: number; rows: SearchRow[] }>()
 
   constructor(private readonly options: SearchControllerOptions) {
     this.section = new SearchSection(
@@ -65,6 +67,7 @@ export class SearchController {
         },
         next: () => this.active.next(),
         previous: () => this.active.previous(),
+        select: (row) => this.active.select(row.pageId, row.index),
         close: () => options.close(),
         mode: (mode) => this.setMode(mode),
       },
@@ -96,8 +99,10 @@ export class SearchController {
 
   destroy(): void {
     this.engine.destroy()
+    this.section.destroy()
     this.items.clear()
     this.drawn.clear()
+    this.rowCache.clear()
   }
 
   focus(): void {
@@ -153,7 +158,9 @@ export class SearchController {
   }
 
   private changed(): void {
-    this.section.show(this.state())
+    const state = this.state()
+    this.section.show(state)
+    this.section.showRows(this.rows(), state.current)
     this.refreshMarks()
     this.pushNoteHits()
     const version = this.active.cursorVersion
@@ -161,6 +168,25 @@ export class SearchController {
       this.seenCursor = version
       this.showCurrent()
     }
+  }
+
+  private rows(): SearchRow[] {
+    const rows: SearchRow[] = []
+    this.options.column.entries().forEach((entry, index) => {
+      const matches = this.active.matchesOf(entry.id)
+      if (!matches.length) return
+      const key = `${this.mode}:${entry.id}`
+      let cached = this.rowCache.get(key)
+      if (!cached || cached.matches !== matches || cached.number !== index + 1) {
+        const found = this.mode === "notes"
+          ? noteSearchRows(entry.id, index + 1, new Map(this.options.ink.items.list(entry.inkKey).map((item) => [item.id, item.kind === "text" || item.kind === "note" ? item.text : ""])), this.notes.matchesOf(entry.id))
+          : pdfSearchRows(entry.id, index + 1, this.items.get(textKey(entry) ?? "") ?? [], this.engine.matchesOf(entry.id))
+        cached = { matches, number: index + 1, rows: found }
+        this.rowCache.set(key, cached)
+      }
+      rows.push(...cached.rows)
+    })
+    return rows
   }
 
   // Scrolls to the current match when the panel is open. The card of a

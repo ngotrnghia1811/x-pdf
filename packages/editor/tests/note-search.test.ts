@@ -137,6 +137,21 @@ describe("NoteEngine", () => {
     expect(engine.matchesOf("p3").length).toBe(2)
   })
 
+  it("selects a result row and keeps the current row in step with the arrows", () => {
+    const { engine } = setup({ p1: [text("a", "milk")], p3: [note("b", "milk milk")] })
+    engine.setQuery("milk")
+    const version = engine.cursorVersion
+    engine.select("p3", 1)
+    expect(engine.current).toEqual({ pageId: "p3", index: 1 })
+    expect(engine.state().current).toBe(3)
+    expect(engine.cursorVersion).toBe(version + 1)
+    engine.select("missing", 0)
+    engine.select("p3", 99)
+    expect(engine.state().current).toBe(3)
+    engine.previous()
+    expect(engine.state().current).toBe(2)
+  })
+
   it("steps to the next and the previous match and wraps", () => {
     const { engine } = setup({ p1: [text("a", "milk")], p2: [note("b", "milk")] })
     engine.setQuery("milk")

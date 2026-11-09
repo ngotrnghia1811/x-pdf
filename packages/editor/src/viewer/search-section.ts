@@ -1,15 +1,18 @@
 import { icon } from "../app/icons"
 import type { SearchMode } from "../app/prefs"
 import type { SearchState } from "../search/search-engine"
+import type { SearchRow } from "../search/search-rows"
+import { SearchResults } from "./search-results"
 
 // The Search section of the tool panel (Q-A 10.4): a field, the count
-// "3 of 12", and the arrows for the previous and the next match. There is no
-// result list. A switch under the field picks what the search reads: the text
+// "3 of 12", the arrows and a list of matches (Q-A 21.3).
+// A switch under the field picks what the search reads: the text
 // of the PDF or the notes of the user (Q-A 19.2 line 4).
 
 const TYPE_DELAY_MS = 150
 
 export interface SearchSectionHost {
+  select(row: SearchRow): void
   query(text: string): void
   next(): void
   previous(): void
@@ -33,6 +36,7 @@ export class SearchSection {
   private readonly nextButton: HTMLButtonElement
   private readonly modeButtons = new Map<SearchMode, HTMLButtonElement>()
   private timer = 0
+  private readonly results: SearchResults
 
   constructor(
     private readonly host: SearchSectionHost,
@@ -79,7 +83,8 @@ export class SearchSection {
     this.count.setAttribute("aria-live", "polite")
     this.note = document.createElement("p")
     this.note.className = "search-note"
-    this.element.append(row, modes, this.count, this.note)
+    this.results = new SearchResults((row) => host.select(row))
+    this.element.append(row, modes, this.count, this.note, this.results.element)
 
     this.field.addEventListener("input", () => {
       window.clearTimeout(this.timer)
@@ -140,6 +145,10 @@ export class SearchSection {
     this.field.focus()
     this.field.select()
   }
+
+  showRows(rows: readonly SearchRow[], current: number): void { this.results.show(rows, current - 1) }
+
+  destroy(): void { window.clearTimeout(this.timer); this.results.destroy() }
 
   show(state: SearchState): void {
     const none = state.total === 0

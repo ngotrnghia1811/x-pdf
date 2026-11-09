@@ -117,6 +117,13 @@ export class NoteEngine {
     this.step(-1)
   }
 
+  select(pageId: string, index: number): void {
+    if (!this.matches.get(pageId)?.[index]) return
+    this.cursor = { pageId, index }
+    this.cursorVersionValue += 1
+    this.changed()
+  }
+
   private step(direction: 1 | -1): void {
     const all: CurrentMatch[] = []
     for (const entry of this.pages) (this.matches.get(entry.id) ?? []).forEach((_m, index) => all.push({ pageId: entry.id, index }))
