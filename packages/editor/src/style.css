@@ -735,6 +735,14 @@ button,
   position: relative;
 }
 
+/* WHY: during a pinch the pages are one scaled picture (page-column.ts). The
+   selection, the text box, the comment icons and the live canvases stay at the
+   old place, so they hide until the pinch ends. Opacity keeps the focus of a
+   text box that is in edit. */
+.pinching .stage > :not(.scroller):not(.show-bar) {
+  opacity: 0;
+}
+
 .page {
   position: absolute;
   background: #fff;

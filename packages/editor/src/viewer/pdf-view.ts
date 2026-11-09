@@ -203,6 +203,10 @@ export class PdfView implements ViewInputHost {
           this.lasso.reposition()
           this.tools.reposition()
         },
+        // WHY: during a pinch the pages are one scaled picture. The overlays
+        // (selection, text box, comment icons, live canvases) would stay at
+        // the old place, so the style sheet hides them until the pinch ends.
+        pinch: (active) => this.element.classList.toggle("pinching", active),
         position: () => this.showPosition(),
         inkChanged: (surface) => {
           this.lasso.inkChanged(surface.entry.inkKey)
@@ -468,6 +472,8 @@ export class PdfView implements ViewInputHost {
   // ---- Drawing ----------------------------------------------------------------
 
   drawStart(event: PointerEvent): boolean {
+    // WHY: a stylus that touches down during a pinch needs the real layout.
+    if (this.column.pinching) this.column.zoomEnd()
     if (this.tools.consume(event)) return false
     if (this.viewState.locked) return false
     const prefs = this.toolbar.current

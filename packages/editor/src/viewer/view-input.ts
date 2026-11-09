@@ -284,8 +284,12 @@ export class ViewInput {
       // Pan with the center, then zoom around it.
       const panX = cx - this.pinch.cx
       const panY = cy - this.pinch.cy
-      this.host.scroller.scrollLeft -= panX
-      this.host.scroller.scrollTop -= panY
+      // WHY no scroll once the zoom runs: the page column moves its picture
+      // of the pages with the fingers (page-column.ts zoomTo).
+      if (!this.pinch.zooming) {
+        this.host.scroller.scrollLeft -= panX
+        this.host.scroller.scrollTop -= panY
+      }
       const dt = Math.max(1, e.timeStamp - this.velocity.time)
       this.velocity = { x: 0.8 * (panX / dt) + 0.2 * this.velocity.x, y: 0.8 * (panY / dt) + 0.2 * this.velocity.y, time: e.timeStamp }
       this.pinch.cx = cx

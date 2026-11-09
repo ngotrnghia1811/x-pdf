@@ -7,6 +7,7 @@ import { unrotatePoint } from "../pages/rotation"
 import { canvasBudget, chooseWithinBudget, type PageCandidate } from "./canvas-budget"
 import { canvasScale, clampZoom, fitWidthScale, layoutPages, pageAt, pagesInView, pagesToRender, PAGE_MARGIN, type Layout } from "./layout"
 import { PageSurface } from "./page-surface"
+import { pinchFrame, type PinchFrame, type PinchStart, type PinchView } from "./pinch-frame"
 import { needsRender } from "./render-plan"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels } from "./render-page"
@@ -32,6 +33,9 @@ export interface ColumnEvents {
   moved(): void
   // The layout or the size of the view changed.
   resized(): void
+  // A pinch or a wheel zoom starts (true) or ends (false). While it runs, the
+  // pages are one scaled picture and the overlays on top of them must hide.
+  pinch(active: boolean): void
   // The page at the reading line of the view changed.
   position(index: number): void
   // The saved ink of a page changed (a local or a remote change).
@@ -58,6 +62,19 @@ export interface PagePoint {
   inside: boolean
 }
 
+// A pinch or a wheel zoom that is on (see pinch-frame.ts).
+interface PinchRun {
+  start: PinchStart
+  view: PinchView
+  // The left and top of the scroll box on the screen.
+  left: number
+  top: number
+  // The zoom that the fingers ask for, and where they are in the scroll box.
+  zoom: number
+  holdX: number
+  holdY: number
+}
+
 export class PageColumn {
   readonly scroller: HTMLElement
   private readonly content: HTMLElement
@@ -65,6 +82,7 @@ export class PageColumn {
   private readonly byId = new Map<string, PageSurface>()
   private layoutValue: Layout = { scale: 1, contentWidth: 0, contentHeight: 0, pages: [] }
   private zoomValue = 1
+  private run: PinchRun | null = null
   private zooming = false
   private zoomEndTimer = 0
   private updateFrame = 0
@@ -137,8 +155,14 @@ export class PageColumn {
     return this.layoutValue
   }
 
+  // The zoom that the user asks for. During a pinch it is ahead of the layout.
   get zoom(): number {
-    return this.zoomValue
+    return this.run?.zoom ?? this.zoomValue
+  }
+
+  // True while a pinch or a wheel zoom shows the pages as one picture.
+  get pinching(): boolean {
+    return this.run !== null
   }
 
   entries(): PageEntry[] {
@@ -164,6 +188,8 @@ export class PageColumn {
   // ---- The page list --------------------------------------------------------------
 
   private reconcile(keepPlace = true): void {
+    // WHY: the page list changes the layout. A pinch in the air ends first.
+    this.commitPinch()
     const anchor = keepPlace ? this.position() : null
     const entries = this.options.pageList.entries()
     const next: PageSurface[] = []
@@ -230,22 +256,19 @@ export class PageColumn {
     this.options.events.resized()
   }
 
-  // Zooms so that the point under the client position stays in place.
+  // Zooms so that the point under the fingers (the client position) stays in
+  // place. The call moves a picture of the pages. It does no layout.
+  //
+  // WHY a transform (Q-A 18.6 "The two-finger zoom on ipad is a bit weird
+  // (stuttering)", Q-A 19.2 line 7): a layout at each finger move costs too
+  // much on the iPad mini 5. The layout happens once, in commitPinch.
   zoomTo(zoom: number, clientX: number, clientY: number): void {
-    const next = clampZoom(zoom)
-    if (Math.abs(next - this.zoomValue) < 1e-4) return
-    const box = this.scroller.getBoundingClientRect()
-    const vx = clientX - box.left
-    const vy = clientY - box.top
-    const cx = this.scroller.scrollLeft + vx
-    const cy = this.scroller.scrollTop + vy
-    const index = pageAt(this.layoutValue, cx, cy)
-    const before = this.layoutValue.pages[index]
-    if (!before) return
-    const u = (cx - before.x) / this.layoutValue.scale
-    const v = (cy - before.y) / this.layoutValue.scale
-    this.zoomValue = next
-    this.zooming = true
+    if (this.layoutValue.pages.length === 0) return
+    let run = this.run
+    if (!run) run = this.beginPinch(clientX, clientY)
+    run.zoom = clampZoom(zoom)
+    run.holdX = clientX - run.left
+    run.holdY = clientY - run.top
     // WHY a timer: while `zooming` is true, no page renders. If an input path
     // misses its zoomEnd, the pages stay white (Q-A 15.4, 17.6). The timer
     // ends the zoom 400 ms after the last zoom step in any case.
@@ -253,22 +276,81 @@ export class PageColumn {
     this.zoomEndTimer = window.setTimeout(() => {
       if (this.zooming) this.zoomEnd()
     }, ZOOM_END_MS)
-    this.applyLayout()
-    const after = this.layoutValue.pages[index] as { x: number; y: number }
-    this.scroller.scrollLeft = after.x + u * this.layoutValue.scale - vx
-    this.scroller.scrollTop = after.y + v * this.layoutValue.scale - vy
-    this.scheduleUpdate()
+    this.paintPinch(run)
+  }
+
+  private beginPinch(clientX: number, clientY: number): PinchRun {
+    const box = this.scroller.getBoundingClientRect()
+    const view: PinchView = { width: this.viewWidth(), height: this.scroller.clientHeight, scrollLeft: this.scroller.scrollLeft, scrollTop: this.scroller.scrollTop }
+    const sizes = this.sizes()
+    const run: PinchRun = {
+      start: {
+        zoom: this.zoomValue,
+        fit: fitWidthScale(sizes, view.width),
+        widest: Math.max(1, ...sizes.map((size) => size.width)),
+        contentWidth: this.layoutValue.contentWidth,
+        contentHeight: this.layoutValue.contentHeight,
+        anchorX: view.scrollLeft + clientX - box.left,
+        anchorY: view.scrollTop + clientY - box.top,
+      },
+      view,
+      left: box.left,
+      top: box.top,
+      zoom: this.zoomValue,
+      holdX: clientX - box.left,
+      holdY: clientY - box.top,
+    }
+    this.run = run
+    this.zooming = true
+    this.content.style.transformOrigin = "0 0"
+    this.content.style.willChange = "transform"
+    this.options.events.pinch(true)
+    return run
+  }
+
+  private frameOf(run: PinchRun): PinchFrame {
+    return pinchFrame(run.start, run.zoom, run.holdX, run.holdY, run.view)
+  }
+
+  private paintPinch(run: PinchRun): void {
+    const frame = this.frameOf(run)
+    this.content.style.transform = `translate3d(${frame.tx}px, ${frame.ty}px, 0) scale(${frame.factor})`
+  }
+
+  // Ends the picture: one layout at the new zoom, then the scroll position
+  // that keeps the point under the fingers. The pages render after it.
+  private commitPinch(): void {
+    const run = this.run
+    if (!run) return
+    this.run = null
+    const frame = this.frameOf(run)
+    this.content.style.transform = ""
+    this.content.style.transformOrigin = ""
+    this.content.style.willChange = ""
+    if (Math.abs(run.zoom - this.zoomValue) >= 1e-4) {
+      this.zoomValue = run.zoom
+      this.applyLayout()
+    }
+    this.scroller.scrollLeft = frame.scrollLeft
+    this.scroller.scrollTop = frame.scrollTop
+    // WHY: a scroll that does not change fires no scroll event. The overlays
+    // must still find their place before they show again.
+    this.options.events.moved()
+    this.options.events.resized()
+    this.options.events.pinch(false)
   }
 
   // The end of a pinch or a wheel zoom: render the pages at the new scale.
   zoomEnd(): void {
     clearTimeout(this.zoomEndTimer)
+    this.commitPinch()
     this.zooming = false
     this.scheduleUpdate()
     this.scheduleSave()
   }
 
   fitWidth(): void {
+    this.commitPinch()
     const place = this.position()
     this.zoomValue = 1
     this.applyLayout()
@@ -278,6 +360,7 @@ export class PageColumn {
   }
 
   private onResize(): void {
+    this.commitPinch()
     const place = this.position()
     this.applyLayout()
     this.restoreAnchor(place)
