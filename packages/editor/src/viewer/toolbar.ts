@@ -89,7 +89,6 @@ export class Toolbar {
   private readonly stopPins: () => void
   private pageCount = 0
   private pageNumber = 0
-  private scale = 1 // CSS px per page unit, for the size preview
 
   constructor(
     config: ToolbarConfig,
@@ -332,12 +331,6 @@ export class Toolbar {
     this.pageButton.hidden = false
   }
 
-  // CSS px per page unit of the view now. The size preview uses it.
-  setScale(scale: number): void {
-    this.scale = scale
-    this.paintPreview()
-  }
-
   // ---- Color and pins -----------------------------------------------------
 
   // The tool whose color the bar shows. The eraser, the lasso and the comment
@@ -403,7 +396,6 @@ export class Toolbar {
     const tool = this.sizeTool
     const next: ToolPrefs = tool === "eraser" ? { ...this.prefs, eraserSize: value } : { ...this.prefs, [tool]: { ...this.prefs[tool], width: value } }
     this.prefs = next
-    this.paintPreview()
     this.actions.change(next)
   }
 
@@ -411,12 +403,6 @@ export class Toolbar {
     this.prefs = prefs
     this.render()
     this.actions.change(prefs)
-  }
-
-  private paintPreview(): void {
-    const tool = this.sizeTool
-    if (tool === "eraser") this.slider.preview("#6e6e73", this.prefs.eraserSize * 2, true)
-    else this.slider.preview(this.prefs[tool].color, this.prefs[tool].width * this.scale, false)
   }
 
   private render(): void {
@@ -445,7 +431,6 @@ export class Toolbar {
 
     const sized = this.sizeTool
     this.slider.show(SIZE_RANGES[sized], sized === "eraser" ? this.prefs.eraserSize : this.prefs[sized].width)
-    this.paintPreview()
 
     if (tool !== "eraser" && tool !== "comment") {
       const color = this.colorNow()

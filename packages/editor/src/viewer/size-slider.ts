@@ -7,12 +7,14 @@ import { sizeText, snapSize, type SizeRange } from "../app/sizes"
 // tap or a drag anywhere on its track, from a finger, the stylus or a mouse.
 // It has touch-action none, so a drag on it never scrolls, and it is outside
 // the page, so a contact on it never draws.
+//
+// WHY no dot under the slider: the user does not need it (Q-A 18.6, Q-A 19.2
+// line 3). The number stays.
 
 export class SizeSlider {
   readonly element: HTMLElement
   private readonly track: HTMLElement
   private readonly knob: HTMLElement
-  private readonly dot: HTMLElement
   private readonly label: HTMLElement
   private range: SizeRange = { min: 0, max: 1, step: 1, default: 0 }
   private value = 0
@@ -35,11 +37,9 @@ export class SizeSlider {
     slider.append(this.track)
     const preview = document.createElement("span")
     preview.className = "size-preview"
-    this.dot = document.createElement("span")
-    this.dot.className = "size-dot"
     this.label = document.createElement("span")
     this.label.className = "size-value"
-    preview.append(this.dot, this.label)
+    preview.append(this.label)
     root.append(slider, preview)
     this.element = root
 
@@ -83,18 +83,6 @@ export class SizeSlider {
     slider.setAttribute("aria-valuemin", String(range.min))
     slider.setAttribute("aria-valuemax", String(range.max))
     this.paint()
-  }
-
-  // The look of the preview dot: its color, and its size on the screen in
-  // CSS px. WHY on the screen: the user sees the line before drawing it.
-  preview(color: string, screenPx: number, ring: boolean): void {
-    // WHY a cap: a wide highlighter or eraser must not make the toolbar taller.
-    const side = Math.max(2, Math.min(32, screenPx))
-    this.dot.style.width = `${side}px`
-    this.dot.style.height = `${side}px`
-    this.dot.style.setProperty("--dot-color", color)
-    this.dot.classList.toggle("ring", ring)
-    this.dot.dataset["px"] = screenPx.toFixed(1)
   }
 
   private setFromX(clientX: number): void {

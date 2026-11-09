@@ -653,8 +653,7 @@ button,
   box-shadow: 0 1px 0.1875rem rgb(0 0 0 / 25%);
 }
 
-/* The preview: a dot at the size of the line on the screen. WHY px in the
-   script: it shows the real line size, which the UI scale does not change. */
+/* The size number under the slider. */
 .size-preview {
   position: absolute;
   left: 0;
@@ -665,19 +664,7 @@ button,
   line-height: 1rem;
   display: flex;
   align-items: center;
-  gap: 0.125rem;
   min-width: 0;
-}
-
-.size-dot {
-  flex: none;
-  border-radius: 50%;
-  background: var(--dot-color);
-}
-
-.size-dot.ring {
-  background: none;
-  border: 1.5px solid var(--dot-color);
 }
 
 .size-value {
