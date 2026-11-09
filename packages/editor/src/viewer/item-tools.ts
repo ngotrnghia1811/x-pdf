@@ -56,6 +56,9 @@ export class ItemTools {
   // The pointer whose tap only closed an editor. It starts nothing more.
   private consumed: number | null = null
   private readonly onDown: (event: PointerEvent) => void
+  // The comments that the search finds, and the current one (Q-A 19.2 line 4).
+  private noteHits: ReadonlySet<string> = new Set()
+  private noteCurrent: string | null = null
 
   constructor(private readonly options: ItemToolsOptions) {
     this.editor = new TextEditor({
@@ -202,6 +205,24 @@ export class ItemTools {
     }
   }
 
+  // The search marks the icons of the matching comments.
+  setNoteHits(hits: ReadonlySet<string>, currentId: string | null): void {
+    this.noteHits = hits
+    this.noteCurrent = currentId
+    this.refreshNotes()
+  }
+
+  // The search shows a comment. WHY no focus: the search field keeps its cursor.
+  showNote(key: string | null, id: string | null): void {
+    if (key === null || id === null) {
+      this.card.close()
+      return
+    }
+    this.editor.close()
+    this.card.open(key, id, false, false)
+    this.refreshNotes()
+  }
+
   // Only visible pages get buttons. Buttons keep a finger-sized target at
   // every zoom. The lasso bypasses them and selects their page-space bounds.
   refreshNotes(): void {
@@ -222,6 +243,8 @@ export class ItemTools {
         button.dataset["noDraw"] = "1"
         button.dataset["id"] = item.id
         button.dataset["pageId"] = entry.id
+        if (this.noteHits.has(item.id)) button.classList.add("hit")
+        if (this.noteCurrent === item.id) button.classList.add("current")
         button.setAttribute("aria-label", "Open comment")
         button.textContent = "▤"
         Object.assign(button.style, { left: `${left}px`, top: `${top}px` })

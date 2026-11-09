@@ -208,6 +208,7 @@ export class PdfView implements ViewInputHost {
           this.lasso.inkChanged(surface.entry.inkKey)
           this.tools?.refreshNotes()
           this.tools?.select.reposition()
+          this.search?.inkChanged(surface.entry.id)
         },
         pagesChanged: () => {
           this.lasso.pagesChanged()
@@ -233,8 +234,11 @@ export class PdfView implements ViewInputHost {
     this.search = new SearchController({
       pool: options.pool,
       column: this.column,
+      ink: options.ink,
       panel: this.toolPanel,
       close: () => this.setViewState({ ...this.viewState, toolPanel: false }),
+      noteHits: (ids, currentId) => this.tools?.setNoteHits(ids, currentId),
+      showNote: (key, id) => this.tools?.showNote(key, id),
     })
     this.exportSection = new ExportSection(options.exporter)
     this.toolPanel.addSection("export", "Export", this.exportSection.element)

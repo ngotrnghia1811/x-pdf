@@ -44,6 +44,7 @@ const HIDDEN_BUTTONS_KEY = "x-pdf.toolbar-hidden"
 const THEME_KEY = "x-pdf.theme"
 const RECENT_KEY = "x-pdf.recent"
 const RECENT_FOLDED_KEY = "x-pdf.recent-folded"
+const SEARCH_MODE_KEY = "x-pdf.search-mode"
 const viewKey = (fileId: string): string => `x-pdf.view.${fileId}`
 
 function readJson(key: string): unknown {
@@ -195,6 +196,22 @@ export function loadRecentFolded(): boolean {
 
 export function saveRecentFolded(folded: boolean): void {
   writeJson(RECENT_FOLDED_KEY, folded)
+}
+
+// The search switch of the tool panel (Q-A 19.2 line 4): the text of the PDF
+// or the notes of the user. Per device, not synced.
+export type SearchMode = "pdf" | "notes"
+
+export function parseSearchMode(value: unknown): SearchMode {
+  return value === "notes" ? "notes" : "pdf"
+}
+
+export function loadSearchMode(): SearchMode {
+  return parseSearchMode(readJson(SEARCH_MODE_KEY))
+}
+
+export function saveSearchMode(mode: SearchMode): void {
+  writeJson(SEARCH_MODE_KEY, mode)
 }
 
 export function loadOpenGroups(): Set<string> {

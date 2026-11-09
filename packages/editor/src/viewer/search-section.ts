@@ -1,9 +1,11 @@
 import { icon } from "../app/icons"
+import type { SearchMode } from "../app/prefs"
 import type { SearchState } from "../search/search-engine"
 
 // The Search section of the tool panel (Q-A 10.4): a field, the count
 // "3 of 12", and the arrows for the previous and the next match. There is no
-// result list.
+// result list. A switch under the field picks what the search reads: the text
+// of the PDF or the notes of the user (Q-A 19.2 line 4).
 
 const TYPE_DELAY_MS = 150
 
@@ -13,7 +15,14 @@ export interface SearchSectionHost {
   previous(): void
   // Esc in the field.
   close(): void
+  // The switch changed.
+  mode(mode: SearchMode): void
 }
+
+const MODES: readonly { mode: SearchMode; label: string; placeholder: string }[] = [
+  { mode: "pdf", label: "PDF text", placeholder: "Search in this PDF" },
+  { mode: "notes", label: "My notes", placeholder: "Search in my notes" },
+]
 
 export class SearchSection {
   readonly element: HTMLElement
@@ -22,9 +31,13 @@ export class SearchSection {
   private readonly note: HTMLElement
   private readonly previous: HTMLButtonElement
   private readonly nextButton: HTMLButtonElement
+  private readonly modeButtons = new Map<SearchMode, HTMLButtonElement>()
   private timer = 0
 
-  constructor(private readonly host: SearchSectionHost) {
+  constructor(
+    private readonly host: SearchSectionHost,
+    mode: SearchMode,
+  ) {
     this.element = document.createElement("div")
     this.element.className = "search"
     const row = document.createElement("div")
@@ -40,12 +53,33 @@ export class SearchSection {
     this.previous = this.stepButton("search-previous", "Previous match", "up")
     this.nextButton = this.stepButton("search-next", "Next match", "down")
     row.append(this.field, this.previous, this.nextButton)
+    const modes = document.createElement("div")
+    modes.className = "search-modes"
+    modes.setAttribute("role", "group")
+    modes.setAttribute("aria-label", "Search in")
+    for (const entry of MODES) {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = "search-mode"
+      button.dataset["action"] = "search-mode"
+      button.dataset["mode"] = entry.mode
+      button.textContent = entry.label
+      button.addEventListener("click", () => {
+        // WHY a blur: the button must not keep the focus (Q-A 6.2).
+        button.blur()
+        if (this.shownMode === entry.mode) return
+        this.setMode(entry.mode)
+        host.mode(entry.mode)
+      })
+      this.modeButtons.set(entry.mode, button)
+      modes.append(button)
+    }
     this.count = document.createElement("p")
     this.count.className = "search-count"
     this.count.setAttribute("aria-live", "polite")
     this.note = document.createElement("p")
     this.note.className = "search-note"
-    this.element.append(row, this.count, this.note)
+    this.element.append(row, modes, this.count, this.note)
 
     this.field.addEventListener("input", () => {
       window.clearTimeout(this.timer)
@@ -70,7 +104,19 @@ export class SearchSection {
         host.close()
       }
     })
+    this.setMode(mode)
     this.show({ query: "", total: 0, current: 0, reading: false, noText: false, waiting: false })
+  }
+
+  private shownMode: SearchMode = "pdf"
+
+  // Shows the switch and the hint in the field.
+  setMode(mode: SearchMode): void {
+    this.shownMode = mode
+    for (const [key, button] of this.modeButtons) button.setAttribute("aria-pressed", String(key === mode))
+    const placeholder = MODES.find((entry) => entry.mode === mode)?.placeholder ?? ""
+    this.field.placeholder = placeholder
+    this.field.setAttribute("aria-label", placeholder)
   }
 
   private stepButton(action: string, title: string, name: "up" | "down"): HTMLButtonElement {

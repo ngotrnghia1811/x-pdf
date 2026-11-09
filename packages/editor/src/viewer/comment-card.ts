@@ -70,7 +70,9 @@ export class CommentCard {
     })
   }
 
-  open(key: string, id: string, fresh = false): void {
+  // `focus` false opens the card without the cursor. WHY: the search shows a
+  // comment while the user types in the search field.
+  open(key: string, id: string, fresh = false, focus = true): void {
     this.close()
     const text = this.ink.items.text(key, id)
     if (!text) return
@@ -84,7 +86,7 @@ export class CommentCard {
       if (!this.ink.items.get(key, id)) this.close()
     })
     this.element.hidden = false
-    this.field.focus({ preventScroll: true })
+    if (focus) this.field.focus({ preventScroll: true })
   }
 
   close(): void {

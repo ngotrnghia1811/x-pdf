@@ -1707,6 +1707,29 @@ button,
   padding: 0;
 }
 
+/* The switch "PDF text | My notes" under the field (Q-A 19.2 line 4). */
+.search-modes {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+}
+
+.search-mode {
+  flex: 1;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.search-mode[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 0.125rem var(--accent);
+}
+
 .search-step .icon {
   display: inline-flex;
   width: 1.25rem;
@@ -1988,6 +2011,9 @@ button,
 .note-icons { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 .note-icon { position: absolute; pointer-events: auto; width: 44px; height: 44px; padding: 0; color: #694d00; background: #f5c542; border: 1px solid #7a5b00; border-radius: 5px; font-size: 1.4rem; }
 .pdf-view[data-active-tool="lasso"] .note-icon { pointer-events: none; }
+/* The search marks a comment icon like a text mark: yellow, and orange for the current one. */
+.note-icon.hit { outline: 3px solid rgb(255 214 0); outline-offset: 1px; }
+.note-icon.hit.current { outline-color: rgb(255 120 0); }
 .comment-card, .text-select-menu { position: absolute; z-index: 8; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; box-shadow: 0 3px 14px #0003; max-width: calc(100% - 8px); }
 .comment-card { width: 300px; }
 .comment-edit { display: block; box-sizing: border-box; width: 100%; min-height: 120px; max-height: 220px; resize: vertical; font: 16px/1.4 "Noto Sans", sans-serif; color: inherit; background: var(--surface); border: 1px solid var(--line); }
