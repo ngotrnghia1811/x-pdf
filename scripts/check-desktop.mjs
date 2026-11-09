@@ -685,8 +685,10 @@ async function main() {
   await openSettings(a2)
   const tabs18 = await a2.$$eval(".settings-tab", (nodes) => nodes.map((n) => n.dataset.section).join(","))
   const loaded = async (section, line) => {
+    // WHY: another tab click restarts the storage request. Poll the value without clicking again.
+    await a2.click(`.settings-tab[data-section="${section}"]`)
     const text = await until(async () => {
-      const value = await settingsText(a2, section, line)
+      const value = await a2.textContent(`.settings-body[data-section="${section}"] [data-line="${line}"] .settings-value, .settings-body[data-section="${section}"] [data-line="${line}"] .sync-status`)
       return value && value !== "..." ? value : false
     }, 15000)
     return text || ""
