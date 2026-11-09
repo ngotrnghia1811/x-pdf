@@ -40,7 +40,12 @@ export type HostCommand =
   | { kind: "undo" }
   | { kind: "redo" }
   | { kind: "settings" }
+  | { kind: "import-markdown" }
   | { kind: "open-files"; files: { name: string; bytes: Uint8Array }[] }
+
+export type MarkdownResult =
+  | { ok: true; name: string; bytes: Uint8Array; note: string }
+  | { ok: false; error: string }
 
 // A disk change with the bytes that it writes.
 export type DiskOpWithBytes = DiskOp & { bytes?: Uint8Array }
@@ -67,6 +72,10 @@ export interface XPdfHost {
   // Puts a PNG picture on the clipboard. The Screenshot of the lasso uses it.
   copyImage(png: Uint8Array): Promise<void>
   copyText(text: string): Promise<void>
+  // WHY optional: older Mac bridges and the iPads have no Markdown converter.
+  importMarkdown?(path: string): Promise<MarkdownResult>
+  chooseMarkdown?(): Promise<string | null>
+  pathForFile?(file: File): string
   onFolderChange(listener: () => void): void
   onCommand(listener: (command: HostCommand) => void): void
   onState(listener: (state: HostState) => void): void

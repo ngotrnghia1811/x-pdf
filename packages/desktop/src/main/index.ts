@@ -13,6 +13,7 @@ import { FolderAgent } from "./folder-agent"
 import { hostConfig, hubHost } from "./hub-address"
 import { HubController } from "./hub-controller"
 import { isWindowColor, loadWindowColor, saveWindowColor } from "./window-color"
+import { importMarkdown } from "./markdown-import"
 
 // The x-pdf Mac app: one window with the editor page, the hub inside the app
 // on the MacBook, and the PDF folder link (P17).
@@ -181,6 +182,12 @@ function registerIpc(): void {
       return
     }
     await clipboard.write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }) })])
+  })
+  handle(CHANNELS.importMarkdown, (file: string) => importMarkdown(file))
+  handle(CHANNELS.chooseMarkdown, async () => {
+    const options: Electron.OpenDialogOptions = { title: "Import Markdown", properties: ["openFile"], filters: [{ name: "Markdown", extensions: ["md", "markdown"] }] }
+    const answer = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    return answer.canceled ? null : (answer.filePaths[0] ?? null)
   })
 }
 

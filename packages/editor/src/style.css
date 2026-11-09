@@ -504,6 +504,8 @@ button,
 }
 
 #message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   position: fixed;
   z-index: 30;
   left: 50%;

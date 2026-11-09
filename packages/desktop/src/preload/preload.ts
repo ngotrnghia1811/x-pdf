@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron"
+import { contextBridge, ipcRenderer, webUtils } from "electron"
 import type { HostCommand, HostState, XPdfHost } from "../../../editor/src/host/host-api"
 import { CHANNELS } from "../shared/channels"
 
@@ -19,6 +19,9 @@ const xPdfHost: XPdfHost = {
   setWindowColor: (color) => ipcRenderer.invoke(CHANNELS.setWindowColor, color),
   copyImage: (png) => ipcRenderer.invoke(CHANNELS.copyImage, png),
   copyText: (text) => ipcRenderer.invoke(CHANNELS.copyText, text),
+  importMarkdown: (path) => ipcRenderer.invoke(CHANNELS.importMarkdown, path),
+  chooseMarkdown: () => ipcRenderer.invoke(CHANNELS.chooseMarkdown),
+  pathForFile: (file) => webUtils.getPathForFile(file),
   onFolderChange: (listener) => {
     ipcRenderer.on(CHANNELS.folderChanged, () => listener())
   },

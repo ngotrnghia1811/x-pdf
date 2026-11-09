@@ -18,6 +18,8 @@ import { ChangeStamp } from "./library/change-stamp"
 import { Library, type FileInfo } from "./library/library-model"
 import { pdfBaseName } from "./library/names"
 import { FileList, settingsButton } from "./list/file-list"
+import { MarkdownImport, isMarkdown } from "./list/markdown-import"
+import { canImportMarkdown } from "./list/markdown-menu"
 import type { NewNotebook } from "./list/ask-dialog"
 import { PageList } from "./pages/page-list"
 import { SettingsDialog } from "./settings/settings-dialog"
@@ -193,6 +195,17 @@ async function boot(): Promise<void> {
     }
   }
 
+  const markdown = mac && canImportMarkdown(mac) ? new MarkdownImport({
+    host: mac,
+    busy: (text) => list.importing(text),
+    message,
+    add: async (name, bytes, groupId) => {
+      const stored = await storeBytes(bytes)
+      stored.finish()
+      library.addFile({ name: pdfBaseName(name), sha256: stored.sha256, size: stored.size, pageCount: stored.pageCount, groupId })
+    },
+  }) : null
+
   // A notebook is a real 1-page PDF. It enters the library like "Add PDF" does.
   async function addNotebook(notebook: NewNotebook, groupId: string | null): Promise<void> {
     const name = pdfBaseName(notebook.name.trim()) || "Notebook"
@@ -328,6 +341,7 @@ async function boot(): Promise<void> {
     hasBytes: (sha256) => hub.hasBytes(sha256),
     readBytes: getPdfBytes,
     openSettings: () => settings.open(),
+    ...(markdown ? { importMarkdown: () => void markdown.choose(list.selectedGroup()) } : {}),
     ...(mac && folder
       ? {
           showInFinder: {
@@ -497,7 +511,10 @@ async function boot(): Promise<void> {
     const files = [...(event.dataTransfer?.files ?? [])]
     if (files.length === 0) return
     event.preventDefault()
-    void addFiles(files, list.selectedGroup())
+    const group = list.selectedGroup()
+    const pdfs = files.filter((file) => !markdown || !isMarkdown(file.name))
+    for (const file of files) if (markdown && isMarkdown(file.name)) void markdown.drop(file, group)
+    if (pdfs.length) void addFiles(pdfs, group)
   })
   // WHY: Safari on the Mac zooms the whole page on a trackpad pinch.
   document.addEventListener("gesturestart", (event) => event.preventDefault())
@@ -506,6 +523,7 @@ async function boot(): Promise<void> {
     if (command.kind === "undo") current?.view.undo()
     else if (command.kind === "redo") current?.view.redo()
     else if (command.kind === "settings") settings.open()
+    else if (command.kind === "import-markdown") void markdown?.choose(list.selectedGroup())
     else if (command.kind === "open-files") {
       const files = command.files.map((item) => new File([item.bytes as Uint8Array<ArrayBuffer>], item.name, { type: "application/pdf" }))
       void addFiles(files, list.selectedGroup())

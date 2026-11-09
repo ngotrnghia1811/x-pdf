@@ -10,6 +10,7 @@ import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
 import { openedRecent, removedRecent, shownRecent } from "./recent"
 import { el, indent, menuButton, tagDots } from "./row-parts"
 import { ThumbQueue } from "./thumbs"
+import { markdownMenuItems } from "./markdown-menu"
 
 // The file list: the group tree, the PDFs of each group, and the Trash.
 //
@@ -40,6 +41,7 @@ export interface FileListActions {
   exportFile(fileId: string): void
   // Only in the Mac app, which has a PDF folder.
   showInFinder?: { file(fileId: string): void; group(groupId: string): void }
+  importMarkdown?: () => void
 }
 
 // The cog button that opens Settings (Q-A 6.3).
@@ -64,6 +66,7 @@ export class FileList {
   private readonly rows: HTMLElement
   private readonly header: HTMLElement
   private readonly targetLine: HTMLElement
+  private readonly importNote: HTMLElement
   private readonly search: HTMLInputElement
   private readonly filterDots = new Map<TagColor, HTMLButtonElement>()
   private readonly topTarget: HTMLElement
@@ -103,7 +106,21 @@ export class FileList {
     newGroup.type = "button"
     newGroup.dataset["action"] = "new-group"
     newGroup.addEventListener("click", () => void this.askNewGroup(null))
-    header.append(add, notebook, newGroup, settingsButton(() => actions.openSettings()))
+    if (actions.importMarkdown) {
+      const plus = el("button", "bar-button primary", "+")
+      plus.type = "button"
+      plus.dataset["action"] = "add-menu"
+      plus.setAttribute("aria-label", "Add")
+      plus.addEventListener("click", () => showMenu(plus, [
+        { label: "Add PDF", run: () => input.click() },
+        { label: "New notebook", run: () => void this.askNewNotebook() },
+        ...markdownMenuItems(actions.importMarkdown),
+      ]))
+      // WHY: the PDF picker stays in the DOM for the native dialog and existing Add PDF checks.
+      add.hidden = true
+      header.append(plus, add)
+    } else header.append(add, notebook)
+    header.append(newGroup, settingsButton(() => actions.openSettings()))
     this.header = header
 
     const find = el("div", "find-bar")
@@ -143,10 +160,13 @@ export class FileList {
     find.append(searchBox, filter, this.topTarget)
 
     this.targetLine = el("p", "target-line")
+    this.importNote = el("p", "target-line markdown-note")
+    this.importNote.setAttribute("role", "status")
+    this.importNote.hidden = true
     this.tree = el("div", "tree")
     this.rows = el("div", "rows")
     this.tree.append(this.rows)
-    root.append(header, find, this.targetLine, this.tree)
+    root.append(header, find, this.targetLine, this.importNote, this.tree)
     this.element = root
     this.thumbs = new ThumbQueue({ readBytes: actions.readBytes }, this.tree)
     new DragMove({
@@ -167,6 +187,11 @@ export class FileList {
   // The selected group, or null for the top level.
   selectedGroup(): string | null {
     return this.selected !== null && this.library.group(this.selected) ? this.selected : null
+  }
+
+  importing(text: string): void {
+    this.importNote.textContent = text
+    this.importNote.hidden = text === ""
   }
 
   // A PDF was opened on this device (a new PDF or notebook too). The list is

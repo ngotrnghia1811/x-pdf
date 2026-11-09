@@ -28,7 +28,11 @@ export function setAppMenu(actions: MenuActions): void {
     },
     {
       label: "File",
-      submenu: [{ label: "Open...", accelerator: "CmdOrCtrl+O", click: () => actions.openFiles() }, { type: "separator" }, { role: "close" }],
+      submenu: [
+        { label: "Open...", accelerator: "CmdOrCtrl+O", click: () => actions.openFiles() },
+        { label: "Import Markdown…", accelerator: "Shift+CmdOrCtrl+O", click: () => actions.command({ kind: "import-markdown" }) },
+        { type: "separator" }, { role: "close" },
+      ],
     },
     {
       label: "Edit",
