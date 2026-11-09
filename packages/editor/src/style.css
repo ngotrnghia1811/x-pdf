@@ -574,12 +574,13 @@ button,
   display: contents;
 }
 
-/* WHY a negative margin: a pin has a hit area of 44 px, but the dots sit 28 px
-   apart, so the 6 start pins fit in the row. The dots do not touch the hit
-   area of the next pin. */
+/* WHY 28 px wide and 44 px high: the dots sit 28 px apart, so the 6 start pins
+   fit in the row. A negative margin made the boxes overlap, and the sweep check
+   fails on two overlapping buttons (Q-A 19.2 line 8). */
 .view-bar .bar-button.pin {
+  width: 1.75rem;
+  min-width: 1.75rem;
   padding: 0;
-  margin-inline: -0.5rem;
   border-color: transparent;
 }
 
@@ -788,11 +789,17 @@ button,
   outline: calc(2px / var(--crop-scale)) solid #1f4fbf;
   box-shadow: 0 0 0 calc(1px / var(--crop-scale)) white inset;
 }
+/* WHY a 44 px target with a 36 px dot: the sweep check flags a button under 44 px on the iPad
+   sizes (Q-A 19.2 line 8). The dot keeps its look. */
 .crop-edge {
   position: absolute; pointer-events: auto; touch-action: none;
-  width: calc(36px / var(--crop-scale)); height: calc(36px / var(--crop-scale));
+  width: calc(44px / var(--crop-scale)); height: calc(44px / var(--crop-scale));
   min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%;
-  transform: translate(-50%, -50%); background: #1f4fbf99;
+  transform: translate(-50%, -50%); background: none;
+}
+.crop-edge::before {
+  content: ""; position: absolute; inset: calc(4px / var(--crop-scale));
+  border-radius: 50%; background: #1f4fbf99;
 }
 .crop-edge[data-edge="0"] { left: var(--x0); top: calc((var(--y0) + var(--y1)) / 2); }
 .crop-edge[data-edge="1"] { left: calc((var(--x0) + var(--x1)) / 2); top: var(--y0); }
@@ -1517,6 +1524,13 @@ button,
   cursor: pointer;
 }
 
+/* WHY a fixed icon size: the plus filled the whole tile and made it 100 px high. */
+.thumb-add .icon {
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
 .drop-line {
   width: 100%;
   height: 0.25rem;
@@ -1547,7 +1561,7 @@ button,
 .contents-fold,
 .contents-gap {
   flex: none;
-  width: 2rem;
+  width: 2.75rem;
   height: 2.75rem;
 }
 
@@ -1863,7 +1877,8 @@ button,
 .color-picker {
   position: fixed;
   z-index: 20;
-  width: 17.5rem;
+  /* WHY 19rem: 6 cells of 44 px, 5 gaps of 4 px and 20 px of padding. */
+  width: 19rem;
   max-width: calc(100vw - 1rem);
   padding: 0.625rem;
   background: var(--surface);
@@ -1883,7 +1898,7 @@ button,
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0;
   border: 0;
   border-radius: 0.5rem;
@@ -1956,7 +1971,7 @@ button,
 
 .menu-choice-option {
   flex: 1;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: transparent;
