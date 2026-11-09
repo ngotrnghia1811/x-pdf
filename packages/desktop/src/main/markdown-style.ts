@@ -30,7 +30,7 @@ export const MARKDOWN_HEADER = String.raw`
 \XeTeXinterchartokenstate=1
 \newXeTeXintercharclass\drFallbackClass
 ` + [[0x2016, 0x2016], [0x226a, 0x226b], [0x2329, 0x232a], [0x3000, 0x303f], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xff00, 0xffef]]
-  .map(([lo, hi]) => `\\count255="${lo!.toString(16)}\\loop\\XeTeXcharclass\\count255=\\drFallbackClass\\ifnum\\count255<"${hi!.toString(16)}\\advance\\count255 by 1\\repeat`).join("\n") + String.raw`
+  .map(([lo, hi]) => `\\count255="${lo!.toString(16).toUpperCase()}\\loop\\XeTeXcharclass\\count255=\\drFallbackClass\\ifnum\\count255<"${hi!.toString(16).toUpperCase()}\\advance\\count255 by 1\\repeat`).join("\n") + String.raw`
 \XeTeXinterchartoks 0 \drFallbackClass={\begingroup\drfallbackfont}
 \XeTeXinterchartoks 4095 \drFallbackClass={\begingroup\drfallbackfont}
 \XeTeXinterchartoks \drFallbackClass 0={\endgroup}
