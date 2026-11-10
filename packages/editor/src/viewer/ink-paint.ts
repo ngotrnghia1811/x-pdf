@@ -39,7 +39,10 @@ function drawDot(ctx: CanvasRenderingContext2D, points: FlatPoints, width: numbe
   ctx.fill()
 }
 
-// WHY separate opaque pieces: live and saved pens use identical stable pieces.
+// WHY separate opaque pieces for the live pen: each frame adds only its new
+// pieces. The pieces have the same geometry as the one path below.
+// WHY one path for a saved stroke: separate pieces leave thin seams at their
+// joints, from the edge smoothing of each piece. The seams show at 4x zoom.
 // A translucent highlighter uses one stroke call, so it never darkens itself.
 export function paintLine(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind, from = 0, cached?: Path2D): void {
   if (points.length < 2) return
@@ -50,7 +53,7 @@ export function paintLine(ctx: CanvasRenderingContext2D, points: FlatPoints, wid
   ctx.fillStyle = color
   ctx.globalAlpha = highlighter ? HIGHLIGHTER_ALPHA : 1
   if (points.length === 2) drawDot(ctx, points, width)
-  else if (highlighter || shape) ctx.stroke(cached ?? linePath(lineCommands(points, shape)))
+  else if (highlighter || shape || cached) ctx.stroke(cached ?? linePath(lineCommands(points, shape)))
   else {
     if (from === 0) drawDot(ctx, points, width)
     for (let i = Math.max(2, from); i + 1 < points.length; i += 2) {

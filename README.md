@@ -79,6 +79,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A pen tap makes a round dot as wide as the line. Only the highlighter can grow during a hold.
     - A lift within 2 screen pixels of the last sample adds no point. WHY: small lift movement can make a hook.
     - The live pen adds only new pieces. Saved strokes, remote strokes, page pictures and Export use the same geometry.
+    - A saved stroke draws as one path. WHY: separate pieces left thin seams at their joints, visible at 4x zoom.
     - Predicted points stay out. WHY: a later real sample can take back guessed ink and cause flicker.
   - On a Mac, a mouse or trackpad drag draws with the pen tool. Pinch or Ctrl+wheel zooms.
   - The size slider sets the size of the current tool. Each tool keeps its own size on this device.
