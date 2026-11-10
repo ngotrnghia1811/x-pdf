@@ -108,11 +108,11 @@ describe("export of a PDF", () => {
     expect(facts.pages[2]?.operators).toContain("paint:stroke")
   })
 
-  it("flattens the ink as filled vector paths and keeps the text", async () => {
+  it("flattens the ink as stroked vector paths and keeps the text", async () => {
     const bytes = await build([entry(1), entry(2)], { "page-1": [MARK, PEN] })
     const facts = await readPdf(bytes)
     const ops = facts.pages[0]?.operators ?? []
-    expect(ops.filter((op) => op === "paint:fill").length).toBe(2)
+    expect(ops.filter((op) => op === "paint:stroke").length).toBe(2)
     expect(ops).not.toContain("paintImageXObject")
     expect(facts.pages[0]?.text.trim()).toBe("Alpha page")
     expect(facts.pages[1]?.operators.filter((op) => op === "paint:fill").length).toBe(0)
@@ -141,10 +141,10 @@ describe("export of a PDF", () => {
     const ink = Buffer.from(decodePDFRawStream(contents.lookup(contents.size() - 1, PDFRawStream)).decode()).toString("latin1")
     const state = ink.search(/\/GInk-\d+ gs/)
     expect(state).toBeGreaterThan(-1)
-    expect(ink.indexOf("1 0.898 0 rg")).toBeGreaterThan(state)
-    expect(ink.indexOf("1 0.898 0 rg")).toBeLessThan(ink.indexOf("0.122 0.31 0.749 rg"))
+    expect(ink.indexOf("1 0.898 0 RG")).toBeGreaterThan(state)
+    expect(ink.indexOf("1 0.898 0 RG")).toBeLessThan(ink.indexOf("0.122 0.31 0.749 RG"))
     // The state ends before the pen: the pen color comes after a "Q" line.
-    expect(ink.slice(ink.indexOf("1 0.898 0 rg"), ink.indexOf("0.122 0.31 0.749 rg"))).toContain("\nQ\n")
+    expect(ink.slice(ink.indexOf("1 0.898 0 RG"), ink.indexOf("0.122 0.31 0.749 RG"))).toContain("\nQ\n")
   })
 
   it("keeps the table of contents for the pages that stay", async () => {
@@ -261,7 +261,7 @@ describe("the notebook PDF", () => {
     const hash = sha(bytes)
     const plan: ExportPage[] = [{ id: "p1", source: { kind: "pdf", sha256: hash, n: 1 }, width: 595.28, height: 841.89, rotation: 0, strokes: [PEN], items: [] }]
     const out = await readPdf(await buildExportPdf(plan, hash, { loadBytes: async () => bytes, yieldNow: noWait }))
-    expect(out.pages[0]?.operators).toContain("paint:fill")
+    expect(out.pages[0]?.operators.filter((op) => op === "paint:stroke")).toHaveLength(2)
     expect(out.pages[0]?.operators).toContain("paint:stroke")
   })
 })

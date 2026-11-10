@@ -50,9 +50,6 @@ importers:
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
-      perfect-freehand:
-        specifier: 1.2.3
-        version: 1.2.3
       y-indexeddb:
         specifier: ^9.0.12
         version: 9.0.12(yjs@13.6.33)

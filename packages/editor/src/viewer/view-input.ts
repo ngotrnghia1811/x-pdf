@@ -31,7 +31,7 @@ export const PINCH_START_RATIO = 0.08
 export interface ViewInputHost {
   readonly scroller: HTMLElement
   drawStart(event: PointerEvent): boolean
-  drawMove(points: PointerEvent[], predicted: PointerEvent[]): void
+  drawMove(points: PointerEvent[]): void
   // No event when the stroke ends with no last point (a lost capture).
   drawEnd(event: PointerEvent | null): void
   drawCancel(): void
@@ -190,9 +190,9 @@ export class ViewInput {
     if (kind === undefined || e.pointerId !== this.drawPointer) return
     e.preventDefault()
     const coalesced = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : []
-    const predicted = typeof e.getPredictedEvents === "function" ? e.getPredictedEvents() : []
     // A synthetic event has no coalesced events. It counts as one sample.
-    this.host.drawMove(coalesced.length > 0 ? coalesced : [e], predicted)
+    // WHY no predictions: guesses can retreat on the next real sample (Q-A 23.3).
+    this.host.drawMove(coalesced.length > 0 ? coalesced : [e])
   }
 
   private onUp(e: PointerEvent): void {

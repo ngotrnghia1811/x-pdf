@@ -3,7 +3,7 @@ import { HOLD_MS, HOLD_SLOP_PX, HoldDetector, type HoldClock } from "../src/ink/
 import { LiveStroke, type LiveStrokeListener } from "../src/ink/live-stroke"
 import { decodePoints } from "../src/ink/point-codec"
 import { makeStroke, strokePiece, strokeShape } from "../src/ink/stroke-model"
-import { outlineOptions, savedOutline, strokeOutline } from "../src/ink/stroke-outline"
+import { lineCommands } from "../src/ink/stroke-line"
 import { RemoteLiveStrokes, liveMessage, readLiveMessage } from "../src/sync/live-message"
 
 // A clock that the test moves by hand.
@@ -191,39 +191,14 @@ describe("the stroke with a shape", () => {
   })
 })
 
-describe("the outline options of a shape", () => {
-  it("uses sharp options for a shape and the old options for a normal stroke", () => {
-    const normal = outlineOptions(3, true)
-    expect(normal.smoothing).toBe(0.5)
-    expect(normal.streamline).toBe(0.5)
-    for (const kind of ["line", "box", "ellipse"] as const) {
-      const sharp = outlineOptions(3, true, kind)
-      expect(sharp.smoothing).toBe(0)
-      expect(sharp.streamline).toBe(0)
-      expect(sharp.thinning).toBe(0)
-      expect(sharp.size).toBe(3)
-    }
-  })
-
-  it("keeps the corner of a box that smoothing would cut", () => {
-    // A path of 100 units along the top, then 100 units down. The corner is (100, 0).
-    const points: number[] = []
-    for (let i = 0; i <= 50; i++) points.push(i * 2, 0)
-    for (let i = 1; i <= 50; i++) points.push(100, i * 2)
-    // How far the outline reaches past the corner, toward the outer diagonal (+x, -y).
-    const reach = (outline: number[][]): number => Math.max(...outline.map((p) => (p[0] as number) - 100 + (0 - (p[1] as number))))
-    // The width is 4, so the pen reaches 2 past the corner with a round join.
-    expect(reach(strokeOutline(points, 4, true, "box"))).toBeGreaterThan(1.9)
-    // The normal options cut the corner to half of that.
-    expect(reach(strokeOutline(points, 4, true))).toBeLessThan(1.2)
-  })
-
-  it("makes the outline of a saved stroke with its own shape", () => {
+describe("the center line of a shape", () => {
+  it("keeps every exact corner without smoothing", () => {
     const points = [0, 0, 100, 0, 100, 100, 0, 100, 0, 0]
-    const box = makeStroke({ tool: "pen", color: "#000", width: 3, points, device: "d", time: 1, shape: "box" })
-    const free = makeStroke({ tool: "pen", color: "#000", width: 3, points, device: "d", time: 1 })
-    expect(savedOutline(box)).toEqual(strokeOutline(points, 3, true, "box"))
-    expect(savedOutline(free)).toEqual(strokeOutline(points, 3, true))
-    expect(savedOutline(box)).not.toEqual(savedOutline(free))
+    for (const shape of ["line", "box", "ellipse"] as const) {
+      const commands = lineCommands(points, shape)
+      expect(commands.map((command) => [command.x, command.y]).flat()).toEqual(points)
+      expect(commands.slice(1).every((command) => command.op === "L")).toBe(true)
+    }
+    expect(lineCommands(points).some((command) => command.op === "Q")).toBe(true)
   })
 })

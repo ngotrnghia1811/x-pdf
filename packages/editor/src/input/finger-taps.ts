@@ -4,7 +4,7 @@
 export const TAP_MAX_MS = 300
 export const TAP_MAX_MOVE_PX = 10
 // WHY 450 and not 350: on the iPad mini 5, the 350 ms window split most
-// triple taps into doubles (R32).
+// multi-finger pairs apart (R32).
 export const MULTI_TAP_GAP_MS = 450
 
 export type TapAction = "undo" | "redo"
@@ -26,7 +26,7 @@ export class FingerTaps {
   private gestureStart = 0
   private maxFingers = 0
   private spoiled = false
-  // The two-finger taps in a row, and the time when the last one ended.
+  // The same-count taps in a row, and the time when the last one ended.
   private count = 0
   private lastEnd = 0
   private fingers = 0

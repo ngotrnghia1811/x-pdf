@@ -17,7 +17,8 @@ import type { TemplateKind } from "../pages/page-model"
 import { rotationMatrix } from "../pages/rotation"
 import type { RemoteLiveStroke } from "../sync/live-message"
 import { canvasBudget } from "./canvas-budget"
-import { paintLive } from "./ink-paint"
+import { paintLine, paintLive } from "./ink-paint"
+import { keepLiftPoint } from "../ink/stroke-line"
 import type { JoinCandidate } from "./join-picker"
 import { ExportSection, type ExportSectionHost } from "./export-section"
 import { ItemTools } from "./item-tools"
@@ -99,6 +100,8 @@ export class PdfView implements ViewInputHost {
   private readonly pictures: PictureInsert
   private pictureBusy = false
   private readonly liveCanvas: HTMLCanvasElement
+  private readonly localCanvas: HTMLCanvasElement
+  private localPainted = 0
   // The live highlights. WHY a second canvas: the page multiplies it onto the
   // PDF, like the highlight canvas of a page (ink-layers.ts).
   private readonly liveHighlight: HTMLCanvasElement
@@ -201,6 +204,10 @@ export class PdfView implements ViewInputHost {
           this.tools.reposition()
         },
         moved: () => {
+          if (this.live.active) {
+            this.clearLocal()
+            this.scheduleLivePaint()
+          }
           // WHY: the live canvas does not scroll. A remote live stroke must move.
           if (this.remoteLive && this.remoteLive.strokes().length > 0) this.scheduleLivePaint()
           this.lasso.reposition()
@@ -260,6 +267,8 @@ export class PdfView implements ViewInputHost {
     stage.className = "stage"
     this.liveCanvas = document.createElement("canvas")
     this.liveCanvas.className = "live-ink"
+    this.localCanvas = document.createElement("canvas")
+    this.localCanvas.className = "live-ink local-ink"
     this.liveHighlight = document.createElement("canvas")
     this.liveHighlight.className = "live-hl"
     // WHY outside the scroller: a tap on this button never reaches the input
@@ -275,7 +284,7 @@ export class PdfView implements ViewInputHost {
       this.showBarButton.blur()
       this.setViewState({ ...this.viewState, toolbarHidden: false })
     })
-    stage.append(this.scroller, this.liveHighlight, this.liveCanvas, this.lasso.overlay.element, this.showBarButton)
+    stage.append(this.scroller, this.liveHighlight, this.liveCanvas, this.localCanvas, this.lasso.overlay.element, this.showBarButton)
     this.tools = new ItemTools({
       ink: options.ink,
       column: this.column,
@@ -373,6 +382,8 @@ export class PdfView implements ViewInputHost {
     this.liveCanvas.height = 0
     this.liveHighlight.width = 0
     this.liveHighlight.height = 0
+    this.localCanvas.width = 0
+    this.localCanvas.height = 0
     canvasBudget.set("live", 0)
   }
 
@@ -508,6 +519,7 @@ export class PdfView implements ViewInputHost {
       return true
     }
     const pick = prefs[prefs.tool]
+    this.clearLocal()
     this.live.start({ id: randomId(), page: point.key, tool: prefs.tool, color: pick.color, width: pick.width })
     this.live.add([point.x, point.y])
     this.hold.start(event.clientX, event.clientY)
@@ -565,7 +577,7 @@ export class PdfView implements ViewInputHost {
     this.tools.fingerTap(event)
   }
 
-  drawMove(events: PointerEvent[], predicted: PointerEvent[]): void {
+  drawMove(events: PointerEvent[]): void {
     if (this.lasso.active) return this.lasso.move(events)
     if (this.tools.active) {
       const last = events[events.length - 1]
@@ -597,12 +609,6 @@ export class PdfView implements ViewInputHost {
       if (point) added.push(point.x, point.y)
     }
     this.live.add(added)
-    const ahead: FlatPoints = []
-    for (const e of predicted) {
-      const point = this.column.pagePoint(e.clientX, e.clientY, index)
-      if (point) ahead.push(point.x, point.y)
-    }
-    this.live.predicted = ahead
     const lastEvent = events[events.length - 1]
     if (lastEvent) {
       this.hold.move(lastEvent.clientX, lastEvent.clientY)
@@ -619,6 +625,7 @@ export class PdfView implements ViewInputHost {
     const found = detectShape(this.live.points, this.column.layout.scale, info.tool)
     if (!found) return
     this.live.replace(found.points, found.kind)
+    this.clearLocal()
     this.scheduleLivePaint()
   }
 
@@ -636,13 +643,15 @@ export class PdfView implements ViewInputHost {
     if (info && event && !this.live.shape) {
       const index = this.column.indexOfKey(info.page)
       const point = index < 0 ? null : this.column.pagePoint(event.clientX, event.clientY, index)
-      if (point) this.live.add([point.x, point.y])
+      if (point && keepLiftPoint(this.live.points, point.x, point.y, this.column.layout.scale)) this.live.add([point.x, point.y])
     }
     const result = this.live.end()
     this.scheduleLivePaint()
     if (!result || result.points.length === 0) return
     const { info: start, points, shape } = result
     this.options.ink.addStroke(start.page, makeStroke({ id: start.id, tool: start.tool, color: start.color, width: start.width, points, device: this.options.device, time: Date.now(), ...(shape ? { shape } : {}) }))
+    // WHY synchronous: saved page ink paints before the live pixels leave.
+    this.clearLocal()
     this.options.ink.endStep()
     this.options.onInkChange()
   }
@@ -654,6 +663,7 @@ export class PdfView implements ViewInputHost {
     this.tools.cancel()
     this.eraserLast = null
     this.live.cancel()
+    this.clearLocal()
     this.options.ink.endStep()
     this.scheduleLivePaint()
   }
@@ -687,6 +697,9 @@ export class PdfView implements ViewInputHost {
     const box = this.liveCanvas.getBoundingClientRect()
     this.liveCanvas.width = Math.round(box.width * dpr)
     this.liveCanvas.height = Math.round(box.height * dpr)
+    this.localCanvas.width = this.liveCanvas.width
+    this.localCanvas.height = this.liveCanvas.height
+    this.localPainted = 0
     // WHY zero: the highlight canvas gets its size when a highlight needs it.
     this.liveHighlight.width = 0
     this.liveHighlight.height = 0
@@ -694,7 +707,7 @@ export class PdfView implements ViewInputHost {
   }
 
   private countLive(): void {
-    canvasBudget.set("live", this.liveCanvas.width * this.liveCanvas.height + this.liveHighlight.width * this.liveHighlight.height)
+    canvasBudget.set("live", this.liveCanvas.width * this.liveCanvas.height + this.localCanvas.width * this.localCanvas.height + this.liveHighlight.width * this.liveHighlight.height)
   }
 
   private scheduleLivePaint(): void {
@@ -703,6 +716,13 @@ export class PdfView implements ViewInputHost {
       this.liveFrame = 0
       this.paintLiveStroke()
     })
+  }
+
+  private clearLocal(): void {
+    const ctx = this.localCanvas.getContext("2d")
+    ctx?.setTransform(1, 0, 0, 1, 0, 0)
+    ctx?.clearRect(0, 0, this.localCanvas.width, this.localCanvas.height)
+    this.localPainted = 0
   }
 
   private paintLiveStroke(): void {
@@ -757,7 +777,18 @@ export class PdfView implements ViewInputHost {
     this.liveCanvas.dataset["remote"] = String(remote.length)
     for (const stroke of remote) paint(stroke.page, stroke.points, stroke.width, stroke.color, stroke.tool === "highlighter", stroke.shape)
     const info = this.live.info
-    if (info) paint(info.page, [...this.live.points, ...this.live.predicted], info.width, info.color, info.tool === "highlighter", this.live.shape ?? undefined)
+    if (info?.tool === "pen" && !this.live.shape) {
+      const target = this.localCanvas.getContext("2d")
+      const index = this.column.indexOfKey(info.page)
+      const rect = layout.pages[index]
+      const entry = this.column.surfaceAt(index)?.entry
+      if (target && rect && entry && this.live.points.length > this.localPainted) {
+        const [a, b, c, d, e, f] = rotationMatrix(entry.rotation, entry)
+        target.setTransform(s * a, s * b, s * c, s * d, s * e + (rect.x - this.scroller.scrollLeft) * dpr, s * f + (rect.y - this.scroller.scrollTop) * dpr)
+        paintLine(target, this.live.points, info.width, info.color, false, undefined, this.localPainted)
+        this.localPainted = this.live.points.length
+      }
+    } else if (info) paint(info.page, this.live.points, info.width, info.color, info.tool === "highlighter", this.live.shape ?? undefined)
     this.lasso.paint(onPage)
     // WHY: with no live highlight the canvas gives its memory back.
     if (!highlightCtx && (this.liveHighlight.width !== 0 || this.liveHighlight.height !== 0)) {
@@ -798,8 +829,7 @@ export class PdfView implements ViewInputHost {
 
   // Lock stops undo and redo too: the buttons hide, and the two-finger taps
   // and Cmd+Z do nothing (Q-A 7.4 line 2).
-  // Both return true when they changed something. WHY: a triple tap needs to
-  // know if its second tap undid anything (input/two-finger-taps.ts).
+  // Both return true when they changed something.
   undo(): boolean {
     if (this.live.active || this.eraserLast || this.lasso.active || this.viewState.locked) return false
     const done = !!this.options.ink.undoManager.undo()

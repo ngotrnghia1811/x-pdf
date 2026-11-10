@@ -1,8 +1,8 @@
 import { HIGHLIGHTER_ALPHA } from "../app/presets"
 import type { PageInk } from "../ink/page-items"
 import type { FlatPoints } from "../ink/point-codec"
-import { savedOutline, strokeOutline } from "../ink/stroke-outline"
-import type { ShapeKind, StrokeItem } from "../ink/stroke-model"
+import { lineCommands, linePiece, type LineCommand } from "../ink/stroke-line"
+import { strokePoints, strokeShape, type ShapeKind, type StrokeItem } from "../ink/stroke-model"
 import type { Matrix } from "../pages/rotation"
 import { paintNoteGlyphs, paintTextBoxes, paintTextHighlights } from "./item-paint"
 
@@ -10,32 +10,60 @@ import { paintNoteGlyphs, paintTextBoxes, paintTextHighlights } from "./item-pai
 
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 
-// The curve code is the one in the README of perfect-freehand.
-export function outlinePath(outline: number[][]): Path2D {
+function linePath(commands: LineCommand[]): Path2D {
   const path = new Path2D()
-  const first = outline[0]
-  if (!first) return path
-  path.moveTo(first[0] as number, first[1] as number)
-  for (let i = 0; i < outline.length; i++) {
-    const a = outline[i] as number[]
-    const b = outline[(i + 1) % outline.length] as number[]
-    path.quadraticCurveTo(a[0] as number, a[1] as number, ((a[0] as number) + (b[0] as number)) / 2, ((a[1] as number) + (b[1] as number)) / 2)
+  for (const command of commands) {
+    if (command.op === "M") path.moveTo(command.x, command.y)
+    else if (command.op === "L") path.lineTo(command.x, command.y)
+    else if (command.op === "Q") path.quadraticCurveTo(command.cx, command.cy, command.x, command.y)
   }
-  path.closePath()
   return path
 }
 
 // WHY a cache: a page draws all its strokes again after each change. The
-// outline of a saved stroke never changes, so each one is made once.
+// center line of a saved stroke never changes, so each path is made once.
 const pathCache = new WeakMap<StrokeItem, Path2D>()
 
 function strokePath(stroke: StrokeItem): Path2D {
   let path = pathCache.get(stroke)
   if (!path) {
-    path = outlinePath(savedOutline(stroke))
+    path = linePath(lineCommands(strokePoints(stroke), strokeShape(stroke)))
     pathCache.set(stroke, path)
   }
   return path
+}
+
+function drawDot(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number): void {
+  ctx.beginPath()
+  ctx.arc(points[0] as number, points[1] as number, width / 2, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+// WHY separate opaque pieces: live and saved pens use identical stable pieces.
+// A translucent highlighter uses one stroke call, so it never darkens itself.
+export function paintLine(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind, from = 0, cached?: Path2D): void {
+  if (points.length < 2) return
+  ctx.lineWidth = width
+  ctx.lineCap = "round"
+  ctx.lineJoin = "round"
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.globalAlpha = highlighter ? HIGHLIGHTER_ALPHA : 1
+  if (points.length === 2) drawDot(ctx, points, width)
+  else if (highlighter || shape) ctx.stroke(cached ?? linePath(lineCommands(points, shape)))
+  else {
+    if (from === 0) drawDot(ctx, points, width)
+    for (let i = Math.max(2, from); i + 1 < points.length; i += 2) {
+      const piece = linePiece(points, i)
+      if (!piece) continue
+      ctx.stroke(linePath([{ op: "M", x: points[i - 2] as number, y: points[i - 1] as number }, piece]))
+    }
+  }
+  ctx.globalAlpha = 1
+}
+
+function drawSaved(ctx: CanvasRenderingContext2D, stroke: StrokeItem): void {
+  paintLine(ctx, strokePoints(stroke), stroke.width, stroke.color, stroke.tool === "highlighter", strokeShape(stroke), 0, strokePath(stroke))
 }
 
 // WHY two layers (Q-A 15.4): a highlight is a background. The text under it
@@ -71,8 +99,7 @@ export function paintHighlights(canvas: HTMLCanvasElement, content: PageInk, pix
   ctx.globalAlpha = HIGHLIGHTER_ALPHA
   for (const stroke of content.strokes) {
     if (stroke.tool !== "highlighter") continue
-    ctx.fillStyle = stroke.color
-    ctx.fill(strokePath(stroke))
+    drawSaved(ctx, stroke)
   }
   ctx.globalAlpha = 1
   paintTextHighlights(ctx, content.items)
@@ -86,8 +113,7 @@ export function paintPens(canvas: HTMLCanvasElement, content: PageInk, pixelsPer
   if (!ctx) return
   for (const stroke of content.strokes) {
     if (stroke.tool !== "pen") continue
-    ctx.fillStyle = stroke.color
-    ctx.fill(strokePath(stroke))
+    drawSaved(ctx, stroke)
   }
   paintTextBoxes(ctx, content.items)
   if (notes) paintNoteGlyphs(ctx, content.items)
@@ -105,39 +131,27 @@ export function paintOnPage(canvas: HTMLCanvasElement, content: PageInk, pixelsP
   ctx.globalAlpha = HIGHLIGHTER_ALPHA
   for (const stroke of content.strokes) {
     if (stroke.tool !== "highlighter") continue
-    ctx.fillStyle = stroke.color
-    ctx.fill(strokePath(stroke))
+    drawSaved(ctx, stroke)
   }
   ctx.globalAlpha = 1
   paintTextHighlights(ctx, content.items)
   ctx.globalCompositeOperation = "source-over"
   for (const stroke of content.strokes) {
     if (stroke.tool !== "pen") continue
-    ctx.fillStyle = stroke.color
-    ctx.fill(strokePath(stroke))
+    drawSaved(ctx, stroke)
   }
   paintTextBoxes(ctx, content.items)
   paintNoteGlyphs(ctx, content.items)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
 }
 
-// Draws one saved stroke with its cached outline. The lasso uses it for the
-// strokes that it moves. WHY the cached outline: a move or a resize of the
-// whole canvas transform draws the same outline at another place or size, so
-// a drag costs one fill for each stroke and builds no new outline.
+// WHY a shared path: lasso pictures use the same line as pages and live ink.
 export function paintSaved(ctx: CanvasRenderingContext2D, stroke: StrokeItem): void {
-  ctx.globalAlpha = stroke.tool === "highlighter" ? HIGHLIGHTER_ALPHA : 1
-  ctx.fillStyle = stroke.color
-  ctx.fill(strokePath(stroke))
-  ctx.globalAlpha = 1
+  drawSaved(ctx, stroke)
 }
 
 // Draws the stroke in progress. The transform maps page units to the pixels
 // of the live canvas.
 export function paintLive(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind): void {
-  if (points.length < 2) return
-  ctx.globalAlpha = highlighter ? HIGHLIGHTER_ALPHA : 1
-  ctx.fillStyle = color
-  ctx.fill(outlinePath(strokeOutline(points, width, shape !== undefined, shape)))
-  ctx.globalAlpha = 1
+  paintLine(ctx, points, width, color, highlighter, shape)
 }

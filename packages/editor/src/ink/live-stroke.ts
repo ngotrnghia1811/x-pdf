@@ -32,9 +32,6 @@ export class LiveStroke {
   // The clean shape after hold to shape, else null. The stroke then takes no
   // more points.
   shape: ShapeKind | null = null
-  // Points that the browser predicts. The view draws them, and the next real
-  // point replaces them. They are never saved.
-  predicted: FlatPoints = []
   private readonly listeners = new Set<LiveStrokeListener>()
 
   listen(listener: LiveStrokeListener): () => void {
@@ -49,7 +46,6 @@ export class LiveStroke {
   start(info: LiveStrokeStart): void {
     this.info = info
     this.points.length = 0
-    this.predicted = []
     this.shape = null
     for (const l of this.listeners) l.start(info)
   }
@@ -60,8 +56,9 @@ export class LiveStroke {
     // WHY: a pen that rests gives the same point again. It adds nothing.
     const fresh: FlatPoints = []
     for (let i = 0; i + 1 < added.length; i += 2) {
-      const x = added[i] as number
-      const y = added[i + 1] as number
+      // WHY: saved points use 0.01 units. Live points must have the same geometry.
+      const x = Math.round((added[i] as number) * 100) / 100
+      const y = Math.round((added[i + 1] as number) * 100) / 100
       const lastX = fresh.length > 0 ? fresh[fresh.length - 2] : this.points[this.points.length - 2]
       const lastY = fresh.length > 0 ? fresh[fresh.length - 1] : this.points[this.points.length - 1]
       if (x === lastX && y === lastY) continue
@@ -85,7 +82,6 @@ export class LiveStroke {
     if (!this.info || this.shape) return
     this.points.length = 0
     this.points.push(...points)
-    this.predicted = []
     this.shape = shape
     for (const l of this.listeners) l.reset(points, shape)
   }
@@ -98,7 +94,6 @@ export class LiveStroke {
     const shape = this.shape
     this.info = null
     this.points.length = 0
-    this.predicted = []
     this.shape = null
     for (const l of this.listeners) l.end()
     return { info, points, shape }
@@ -108,7 +103,6 @@ export class LiveStroke {
     if (!this.info) return
     this.info = null
     this.points.length = 0
-    this.predicted = []
     this.shape = null
     for (const l of this.listeners) l.cancel()
   }

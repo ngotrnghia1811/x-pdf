@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { planExport, planSources, planTakes } from "../src/export/export-plan"
 import { inkCopyFileName, inkCopyPath, isInkCopyFile } from "../src/export/ink-copy-name"
-import { colorOperands, inkContent, inkMatrix, num, outlineOperators, templateContent } from "../src/export/ink-content"
+import { colorOperands, inkContent, inkMatrix, num, lineOperators, templateContent } from "../src/export/ink-content"
 import { pageRotate, pageScale, visibleBox } from "../src/export/page-box"
 import { InkDoc, pageKey } from "../src/ink/ink-doc"
 import { makeStroke } from "../src/ink/stroke-model"
@@ -128,38 +128,31 @@ describe("the PDF content", () => {
     expect(colorOperands("red")).toBe("0 0 0")
   })
 
-  it("closes a stroke path and fills it", () => {
-    const ops = outlineOperators([
-      [0, 0],
-      [10, 0],
-      [10, 10],
-    ])
+  it("strokes a path and gives a single point round caps", () => {
+    const ops = lineOperators([{ op: "M", x: 0, y: 0 }, { op: "L", x: 10, y: 0 }])
     expect(ops.startsWith("0 0 m\n")).toBe(true)
-    expect(ops.endsWith("h f")).toBe(true)
-    expect(ops.split("\n").filter((line) => line.endsWith(" c"))).toHaveLength(3)
-    expect(outlineOperators([])).toBe("")
+    expect(ops.endsWith("S")).toBe(true)
+    expect(lineOperators([{ op: "M", x: 4, y: 5 }])).toBe("4 5 m\n4 5 l\nS")
+    expect(lineOperators([])).toBe("")
   })
 
   it("turns the quadratic curve of the screen into a cubic curve of the same shape", () => {
     // The screen starts at (0, 0). Each curve has an outline point as control point
     // and ends in the middle between that point and the next one.
-    const ops = outlineOperators([
-      [0, 0],
-      [30, 0],
-      [30, 30],
-    ])
+    const ops = lineOperators([{ op: "M", x: 0, y: 0 }, { op: "Q", cx: 30, cy: 0, x: 30, y: 30 }])
     const curves = ops.split("\n").filter((line) => line.endsWith(" c"))
     // Curve 1: control (0, 0), end (15, 0). C1 = p0 + 2/3 (q - p0) = (0, 0). C2 = end + 2/3 (q - end) = (5, 0).
-    expect(curves[0]).toBe("0 0 5 0 15 0 c")
+    expect(curves[0]).toBe("20 0 30 10 30 30 c")
     // Curve 2: from (15, 0), control (30, 0), end (30, 15). C1 = (25, 0). C2 = (30, 5).
-    expect(curves[1]).toBe("25 0 30 5 30 15 c")
+    expect(curves).toHaveLength(1)
   })
 
   it("draws the highlighter first with the state, then the pen without it", () => {
     const content = inkContent([stroke("pen", 10), stroke("highlighter", 50)], [1, 0, 0, -1, 0, 800], "/GInk-1")
     expect(content.startsWith("q 1 0 0 -1 0 800 cm\nq /GInk-1 gs\n")).toBe(true)
-    expect(content.indexOf("1 0.898 0 rg")).toBeLessThan(content.indexOf("0 0 0 rg"))
-    expect(content.indexOf("\nQ\n")).toBeLessThan(content.indexOf("0 0 0 rg"))
+    expect(content.indexOf("1 0.898 0 RG")).toBeLessThan(content.indexOf("0 0 0 RG"))
+    expect(content.indexOf("\nQ\n")).toBeLessThan(content.indexOf("0 0 0 RG"))
+    expect(content.match(/1 J\n1 j/g)).toHaveLength(2)
     expect(content.endsWith("\nQ")).toBe(true)
   })
 

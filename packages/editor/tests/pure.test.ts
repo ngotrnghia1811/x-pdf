@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { splitStroke, sweepHitsStroke } from "../src/ink/eraser"
 import { decodePoints, encodePoints } from "../src/ink/point-codec"
-import { outlineOptions, strokeOutline } from "../src/ink/stroke-outline"
+import { keepLiftPoint, lineCommands } from "../src/ink/stroke-line"
 import { FingerTaps, type TapAction } from "../src/input/finger-taps"
 import { canvasScale, layoutPages, MAX_CANVAS_PIXELS, pagesToRender } from "../src/viewer/layout"
 
@@ -34,27 +34,21 @@ describe("point encoding", () => {
   })
 })
 
-describe("stroke outline", () => {
-  it("uses options for even width", () => {
-    const options = outlineOptions(3, true)
-    expect(options.thinning).toBe(0)
-    expect(options.simulatePressure).toBe(false)
-    expect(options.size).toBe(3)
+describe("stroke center line", () => {
+  it("ends at the real last point and drops exact duplicates", () => {
+    expect(lineCommands([0, 0, 0, 0, 3, 0, 4, 1]).at(-1)).toMatchObject({ x: 4, y: 1 })
+    expect(lineCommands([0, 0, 0, 0, 3, 0])).toHaveLength(2)
+    expect(lineCommands([4, 5])).toEqual([{ op: "M", x: 4, y: 5 }])
+    expect(lineCommands([])).toEqual([])
   })
-
-  it("has the same width at a slow part and a fast part of the line", () => {
-    // Slow part: points 0.5 apart. Fast part: points 8 apart.
-    const points: number[] = []
-    for (let x = 0; x <= 50; x += 0.5) points.push(x, 100)
-    for (let x = 58; x <= 300; x += 8) points.push(x, 100)
-    const outline = strokeOutline(points, 4, true)
-    const widthAt = (x: number): number => {
-      const ys = outline.filter((p) => Math.abs((p[0] as number) - x) < 6).map((p) => p[1] as number)
-      return Math.max(...ys) - Math.min(...ys)
-    }
-    expect(widthAt(25)).toBeGreaterThan(3.5)
-    expect(widthAt(25)).toBeLessThan(4.5)
-    expect(Math.abs(widthAt(200) - widthAt(25))).toBeLessThan(0.5)
+  it("never changes an existing piece when more points arrive", () => {
+    const short = [0, 0, 2, 0, 4, 1]
+    expect(lineCommands([...short, 8, 1]).slice(0, 3)).toEqual(lineCommands(short))
+  })
+  it("ignores a lift within two CSS pixels", () => {
+    expect(keepLiftPoint([0, 0, 10, 10], 11, 10, 1)).toBe(false)
+    expect(keepLiftPoint([0, 0, 10, 10], 11, 10, 4)).toBe(true)
+    expect(keepLiftPoint([0, 0, 10, 10], 10, 12, 1)).toBe(false)
   })
 })
 

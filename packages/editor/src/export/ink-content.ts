@@ -1,7 +1,7 @@
 import { highlightRects } from "../ink/item-geometry"
 import type { PageItem } from "../ink/page-items"
-import { savedOutline } from "../ink/stroke-outline"
-import type { StrokeItem } from "../ink/stroke-model"
+import { lineCommands, type LineCommand } from "../ink/stroke-line"
+import { strokePoints, strokeShape, type StrokeItem } from "../ink/stroke-model"
 import { LINE_COLOR, LINE_WIDTH, templateLines } from "../viewer/template-art"
 import type { TemplateKind } from "../pages/page-model"
 
@@ -34,30 +34,28 @@ export function colorOperands(hex: string): string {
 // screen draws a quadratic curve from each outline point to the middle of
 // the next one. A PDF has no quadratic curve, so each one becomes a cubic
 // curve with the same shape.
-export function outlineOperators(outline: readonly (readonly number[])[]): string {
-  const first = outline[0]
-  if (!first || outline.length < 2) return ""
-  let cx = first[0] as number
-  let cy = first[1] as number
+export function lineOperators(commands: readonly LineCommand[]): string {
+  const first = commands[0]
+  if (!first) return ""
+  let cx = first.x
+  let cy = first.y
   const parts: string[] = [`${num(cx)} ${num(cy)} m`]
-  for (let i = 0; i < outline.length; i++) {
-    const a = outline[i] as readonly number[]
-    const b = outline[(i + 1) % outline.length] as readonly number[]
-    const qx = a[0] as number
-    const qy = a[1] as number
-    const ex = (qx + (b[0] as number)) / 2
-    const ey = (qy + (b[1] as number)) / 2
-    parts.push(`${num(cx + ((qx - cx) * 2) / 3)} ${num(cy + ((qy - cy) * 2) / 3)} ${num(ex + ((qx - ex) * 2) / 3)} ${num(ey + ((qy - ey) * 2) / 3)} ${num(ex)} ${num(ey)} c`)
-    cx = ex
-    cy = ey
+  for (const command of commands.slice(1)) {
+    if (command.op === "Q") {
+      parts.push(`${num(cx + ((command.cx - cx) * 2) / 3)} ${num(cy + ((command.cy - cy) * 2) / 3)} ${num(command.x + ((command.cx - command.x) * 2) / 3)} ${num(command.y + ((command.cy - command.y) * 2) / 3)} ${num(command.x)} ${num(command.y)} c`)
+    } else parts.push(`${num(command.x)} ${num(command.y)} ${command.op === "M" ? "m" : "l"}`)
+    cx = command.x
+    cy = command.y
   }
-  parts.push("h f")
+  // WHY a zero-length line: PDF round caps draw a single-point stroke as a dot.
+  if (commands.length === 1) parts.push(`${num(cx)} ${num(cy)} l`)
+  parts.push("S")
   return parts.join("\n")
 }
 
 function strokeOperators(stroke: StrokeItem): string {
-  const path = outlineOperators(savedOutline(stroke))
-  return path === "" ? "" : `${colorOperands(stroke.color)} rg\n${path}`
+  const path = lineOperators(lineCommands(strokePoints(stroke), strokeShape(stroke)))
+  return path === "" ? "" : `${colorOperands(stroke.color)} RG\n${num(stroke.width)} w\n1 J\n1 j\n${path}`
 }
 
 // The boxes of one text highlight as filled rectangles.
