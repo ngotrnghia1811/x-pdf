@@ -33,6 +33,7 @@ import { checkRecent } from "./check-editor-recent.mjs"
 import { checkPolish3 } from "./check-editor-polish3.mjs"
 import { checkPolish4 } from "./check-editor-polish4.mjs"
 import { checkSweep } from "./check-editor-sweep.mjs"
+import { checkPen, fingerTaps } from "./check-editor-pen.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -169,21 +170,7 @@ const drag = (page, { pointerType, pointerId = 1, from, to, steps = 20, size, st
 
 // A two-finger tap made of touch Pointer Events. Desktop WebKit cannot make
 // Touch objects, but it can make PointerEvents of type "touch".
-const twoFingerTaps = (page, count) =>
-  page.evaluate(async (count) => {
-    const scroller = document.querySelector(".scroller")
-    const rect = scroller.getBoundingClientRect()
-    const fire = (type, id, x) =>
-      scroller.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: "touch", isPrimary: id === 11, clientX: x, clientY: rect.top + 300, width: 50, height: 50, buttons: type === "pointerup" ? 0 : 1 }))
-    for (let i = 0; i < count; i++) {
-      fire("pointerdown", 11, rect.left + 200)
-      fire("pointerdown", 12, rect.left + 300)
-      await new Promise((r) => setTimeout(r, 60))
-      fire("pointerup", 11, rect.left + 200)
-      fire("pointerup", 12, rect.left + 300)
-      if (i < count - 1) await new Promise((r) => setTimeout(r, 150))
-    }
-  }, count)
+const twoFingerTaps = (page, count) => fingerTaps(page, count, 2)
 
 // A two-finger move made of touch Pointer Events around the middle of the
 // scroller. `from` and `to` are the x offsets of the two fingers from the
@@ -1190,7 +1177,7 @@ async function checkUnit21(name, page, shot, context) {
   expect(panelExport.fileName === "export-3-pages (ink).pdf" && note34 === 'Exported "export-3-pages (ink).pdf".', `${name}: 34a Export in the tool panel downloads "name (ink).pdf" and says so`, `file "${panelExport.fileName}", note "${note34}"`)
   const pages34 = await readExport(panelExport.bytes)
   const [p1, p2, p3] = pages34
-  const ink34 = !!p1 && / c\n/.test(p1.content) && /\/GInk[-\d]* gs/.test(p1.content) && / f\n?/.test(p1.content)
+  const ink34 = !!p1 && / c\n/.test(p1.content) && /\/GInk[-\d]* gs/.test(p1.content) && /1 J\n1 j/.test(p1.content) && /\nS\n?/.test(p1.content)
   const lined34 = !!p2 && /RG 0\.6 w/.test(p2.content) && / l\n/.test(p2.content) && !/ c\n/.test(p2.content)
   expect(
     pages34.length === 3 && pages34.every((p) => p.width === 612 && p.height === 792) && pages34.map((p) => p.rotation).join(",") === "0,0,90" && ink34 && lined34 && !!p3 && !/ c\n/.test(p3.content),
@@ -1403,6 +1390,11 @@ async function checkBrowser(name, launcher, launchOptions) {
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
+    if (process.env.X_PDF_CHECK_ONLY === "pen") {
+      await checkPen(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
 
     // 2. The group Work and the subgroup 2026.
     await page.click('[data-action="new-group"]')
@@ -1501,9 +1493,9 @@ async function checkBrowser(name, launcher, launchOptions) {
     // WHY no wait: the double tap undoes at once (Q-A 19.2 line 1).
     const after8a = await waitStrokes(page, 3)
     expect(after8a === 3, `${name}: 8a a two-finger double tap undoes at once`, `count ${after8a}`)
-    await twoFingerTaps(page, 3)
+    await fingerTaps(page, 2, 3)
     const after8b = await waitStrokes(page, 4)
-    expect(after8b === 4, `${name}: 8b a two-finger triple tap redoes`, `count ${after8b}`)
+    expect(after8b === 4, `${name}: 8b a three-finger double tap redoes`, `count ${after8b}`)
     await page.keyboard.press("Meta+z")
     const after8c = await waitStrokes(page, 3)
     await page.keyboard.press("Meta+Shift+z")
@@ -1914,6 +1906,7 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     await checkPolish3(name, page, shot, kit)
     await checkPolish4(name, page, shot, kit)
+    await checkPen(name, page, shot, kit)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
@@ -1925,7 +1918,7 @@ async function checkBrowser(name, launcher, launchOptions) {
 }
 
 // The helpers that the steps of the other check files use.
-const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, rowMenu, touchDragRow, mouseDragRow, logDir: LOG_DIR, hubDataDir: () => dataDir }
+const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, rowMenu, touchDragRow, mouseDragRow, tapSlider, logDir: LOG_DIR, hubDataDir: () => dataDir }
 
 // ---- Main ------------------------------------------------------------------------
 

@@ -792,9 +792,9 @@ async function checkBrowser(name, launcher, launchOptions) {
     await penPath(a, [[0.35, 0.68], [0.4, 0.71], [0.45, 0.74], [0.5, 0.75], [0.55, 0.74], [0.6, 0.71], [0.65, 0.68], [0.7, 0.65]])
     await penUp(a, [0.7, 0.65])
     const vSeen = await waitFor(async () => (await strokesOn(b)) === base19 + 1)
-    // WHY 0.74 and not 0.75: the outline of the pen rounds the tip of the V a little.
-    const apexOld = [0.5, 0.74]
-    const apexNew = [0.5, 0.64]
+    // WHY the real sample: the center line now reaches the tip without outline shrinkage.
+    const apexOld = [0.5, 0.75]
+    const apexNew = [0.5, 0.65]
     const aOld = await waitFor(async () => (await alphaOf(b, apexOld)) > 200)
     // A selects the V with the lasso.
     await a.click('[data-tool="lasso"]')

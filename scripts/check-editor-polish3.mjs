@@ -14,6 +14,7 @@
 import { checkSweep } from "./check-editor-sweep.mjs"
 import { makePicture, picturePixels, waitPictures } from "./check-editor-picture.mjs"
 import { openToolPdf, pageItems, pathPage, tapPage } from "./check-editor-textbox.mjs"
+import { fingerTaps as tapPairs } from "./check-editor-pen.mjs"
 
 export async function checkPolish3(name, page, shot, kit) {
   const { expect, dragPage, inkOf, strokesOf, goToNumber, isShown } = kit
@@ -71,16 +72,16 @@ export async function checkPolish3(name, page, shot, kit) {
   // The Undo button takes the third stroke. The redo stack then holds that stroke.
   await page.click('[data-action="undo"]')
   const two = await waitStrokes(tapId, 2)
-  // A triple tap: undo (the second stroke goes), redo (it comes back), redo (the third stroke comes back).
-  await fingerTaps(3, tapId)
+  // WHY three fingers: a fast second undo must never turn into redo (Q-A 23.2).
+  await tapPairs(page, 2, 3)
   const tripled = await waitStrokes(tapId, 3, 3000)
-  expect(two && tripled, `${name}: P3-1a a triple tap ends with the stroke back and the earlier undone stroke redone`, `strokes after the Undo button ${two ? 2 : "?"}, after the triple tap ${await strokesOf(page, tapId)}`)
+  expect(two && tripled, `${name}: P3-1a a three-finger double tap redoes one stroke`, `strokes ${await strokesOf(page, tapId)}`)
   await page.waitForTimeout(700)
   const ms = await fingerTaps(2, tapId)
   const undone = await waitStrokes(tapId, 2, 1500)
   expect(undone && ms !== null && ms < 100, `${name}: P3-1b the second tap of a two-finger double tap undoes within 100 ms`, `${ms === null ? "no time" : ms.toFixed(1)} ms, strokes ${await strokesOf(page, tapId)} (the old wait was 450 ms)`)
   await page.waitForTimeout(700)
-  // An undo that did nothing: a double tap on a page with no stroke left to undo, then a triple tap.
+  // A double tap on empty undo does nothing. A three-finger pair still redoes.
   await page.click('[data-action="undo"]')
   await page.click('[data-action="undo"]')
   await waitStrokes(tapId, 0)
@@ -89,10 +90,10 @@ export async function checkPolish3(name, page, shot, kit) {
   await page.waitForTimeout(300)
   const none = await strokesOf(page, tapId)
   await page.waitForTimeout(700)
-  await fingerTaps(3, tapId, false)
+  await tapPairs(page, 2, 3)
   await page.waitForTimeout(400)
   const redoOnce = await strokesOf(page, tapId)
-  expect(none === 0 && redoOnce === 1, `${name}: P3-1c a double tap with nothing to undo changes nothing, and a triple tap then redoes one stroke`, `after the double tap ${none}, after the triple tap ${redoOnce}`)
+  expect(none === 0 && redoOnce === 1, `${name}: P3-1c empty undo changes nothing and three fingers redo one stroke`, `after undo ${none}, after redo ${redoOnce}`)
 
   // ---- P3-2 Hold to grow starts after 0.6 s (Q-A 19.2 line 2) ----------------------
   // One highlighter stroke that rests `holdMs` at its start with a small shake, then moves right.
