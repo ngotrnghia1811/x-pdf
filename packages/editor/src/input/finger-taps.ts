@@ -1,21 +1,5 @@
-// Finds two-finger taps on the iPads: a double tap is undo, a triple tap is
-// redo (Q-A 3.4). Pure code: the caller passes the time of each event.
-//
-// The rules come from packages/pen-test/src/analysis.ts, with the gap from
-// Q-A 5.3 line 6:
-// - A tap: all fingers go down and up within TAP_MAX_MS, and no finger moves
-//   more than TAP_MAX_MOVE_PX.
-// - A two-finger tap: at most and at least two fingers were down together.
-// - The taps of one gesture: the next tap starts at most MULTI_TAP_GAP_MS
-//   after the last finger of the tap before it went up.
-//
-// WHY undo at once (Q-A 18.6, Q-A 19.2 line 1): the user wants undo to show on
-// the second tap, with no wait for a third tap. The second tap calls undo. A
-// third tap in the same run first cancels that undo with one redo, then calls
-// the real redo. So a triple tap still ends as one redo.
-// - If the undo did nothing (an empty stack), the third tap calls one redo.
-// - If the redo stack held only the item that the undo took, the second redo
-//   finds nothing and does nothing. That is right.
+// WHY separate finger counts (Q-A 23.2): fast undo pairs must never become redo.
+// Pure code. The host flushes the run after an idle gap for one log line.
 
 export const TAP_MAX_MS = 300
 export const TAP_MAX_MOVE_PX = 10
@@ -31,7 +15,13 @@ interface Finger {
   moved: boolean
 }
 
-export class TwoFingerTaps {
+export interface TapRun {
+  fingers: number
+  taps: number
+  action: TapAction | "none"
+}
+
+export class FingerTaps {
   private readonly down = new Map<number, Finger>()
   private gestureStart = 0
   private maxFingers = 0
@@ -39,11 +29,10 @@ export class TwoFingerTaps {
   // The two-finger taps in a row, and the time when the last one ended.
   private count = 0
   private lastEnd = 0
-  // True when the undo of the second tap changed something.
-  private undone = false
+  private fingers = 0
 
   // `onAction` returns true when the undo or the redo changed something.
-  constructor(private readonly onAction: (action: TapAction) => boolean) {}
+  constructor(private readonly onAction: (action: TapAction) => boolean, private readonly onRun: (run: TapRun) => void = () => {}) {}
 
   pointerDown(id: number, x: number, y: number, time: number): void {
     if (this.down.size === 0) {
@@ -68,23 +57,17 @@ export class TwoFingerTaps {
     if (finger.moved) this.spoiled = true
     this.down.delete(id)
     if (this.down.size > 0) return
-    const tap = !this.spoiled && this.maxFingers === 2 && time - this.gestureStart <= TAP_MAX_MS
+    const tap = !this.spoiled && (this.maxFingers === 2 || this.maxFingers === 3) && time - this.gestureStart <= TAP_MAX_MS
     if (!tap) {
       // A scroll, a pinch or a slow touch: the run of taps before it stands.
       this.endRun()
       return
     }
+    if (this.fingers !== this.maxFingers) this.endRun()
+    this.fingers = this.maxFingers
     this.count += 1
     this.lastEnd = time
-    if (this.count === 2) {
-      this.undone = this.onAction("undo")
-    } else if (this.count >= 3) {
-      this.count = 0
-      // Cancel the undo of the second tap, then do the real redo.
-      if (this.undone) this.onAction("redo")
-      this.undone = false
-      this.onAction("redo")
-    }
+    if (this.count % 2 === 0) this.onAction(this.fingers === 2 ? "undo" : "redo")
   }
 
   // A cancelled pointer (for example the system took the touch).
@@ -94,8 +77,13 @@ export class TwoFingerTaps {
     if (this.down.size === 0) this.endRun()
   }
 
+  flush(): void {
+    if (this.down.size === 0) this.endRun()
+  }
+
   private endRun(): void {
+    if (this.count > 0) this.onRun({ fingers: this.fingers, taps: this.count, action: this.count >= 2 ? (this.fingers === 2 ? "undo" : "redo") : "none" })
     this.count = 0
-    this.undone = false
+    this.fingers = 0
   }
 }

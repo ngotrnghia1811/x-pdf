@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { splitStroke, sweepHitsStroke } from "../src/ink/eraser"
 import { decodePoints, encodePoints } from "../src/ink/point-codec"
 import { outlineOptions, strokeOutline } from "../src/ink/stroke-outline"
-import { TwoFingerTaps, type TapAction } from "../src/input/two-finger-taps"
+import { FingerTaps, type TapAction } from "../src/input/finger-taps"
 import { canvasScale, layoutPages, MAX_CANVAS_PIXELS, pagesToRender } from "../src/viewer/layout"
 
 describe("point encoding", () => {
@@ -89,7 +89,7 @@ describe("two-finger taps", () => {
     const actions: TapAction[] = []
     const times: number[] = []
     let now = 0
-    const taps = new TwoFingerTaps((a) => {
+    const taps = new FingerTaps((a) => {
       actions.push(a)
       times.push(now)
       return result(a)
@@ -123,31 +123,26 @@ describe("two-finger taps", () => {
     expect(actions).toEqual(["undo"])
   })
 
-  it("a triple tap cancels the undo with one redo, then redoes", () => {
+  it("four fast two-finger taps undo twice", () => {
     const { actions, tap } = setup()
     tap(0)
     tap(400)
     tap(800)
-    expect(actions).toEqual(["undo", "redo", "redo"])
+    tap(1000)
+    expect(actions).toEqual(["undo", "undo"])
   })
 
-  it("a triple tap after an undo that did nothing calls one redo", () => {
+  it("two three-finger taps redo once", () => {
     const { actions, tap } = setup((a) => a !== "undo")
-    tap(0)
-    tap(400)
-    tap(800)
-    expect(actions).toEqual(["undo", "redo"])
+    tap(0, 3)
+    tap(400, 3)
+    expect(actions).toEqual(["redo"])
   })
 
-  it("a fourth tap starts a new run", () => {
+  it("six three-finger taps redo three times", () => {
     const { actions, tap } = setup()
-    tap(0)
-    tap(400)
-    tap(800)
-    tap(1200)
-    expect(actions).toEqual(["undo", "redo", "redo"])
-    tap(1600)
-    expect(actions).toEqual(["undo", "redo", "redo", "undo"])
+    for (let i = 0; i < 6; i++) tap(i * 200, 3)
+    expect(actions).toEqual(["redo", "redo", "redo"])
   })
 
   it("accepts a gap of 440 ms (iPad mini 5) and splits at 460 ms", () => {
@@ -155,7 +150,7 @@ describe("two-finger taps", () => {
     tap(0)
     tap(85 + 440)
     tap(85 + 440 + 85 + 440)
-    expect(actions).toEqual(["undo", "redo", "redo"])
+    expect(actions).toEqual(["undo"])
     const second = setup()
     second.tap(0)
     second.tap(85 + 460)
@@ -163,7 +158,7 @@ describe("two-finger taps", () => {
   })
 
   it("gives nothing for a slow tap, a moving tap, or one finger", () => {
-    for (const variant of [{ duration: 400, move: 0, fingers: 2 }, { duration: 80, move: 30, fingers: 2 }, { duration: 80, move: 0, fingers: 1 }, { duration: 80, move: 0, fingers: 3 }]) {
+    for (const variant of [{ duration: 400, move: 0, fingers: 2 }, { duration: 80, move: 30, fingers: 2 }, { duration: 80, move: 0, fingers: 1 }, { duration: 80, move: 0, fingers: 4 }]) {
       const { actions, tap } = setup()
       tap(0, variant.fingers, variant.duration, variant.move)
       tap(300, variant.fingers, variant.duration, variant.move)
@@ -190,6 +185,23 @@ describe("two-finger taps", () => {
     taps.pointerCancel(9)
     tap(600)
     expect(actions).toEqual(["undo"])
+  })
+
+  it("a mixed finger count ends the pair and reports each run once", () => {
+    const actions: string[] = []
+    const runs: unknown[] = []
+    const taps = new FingerTaps((action) => { actions.push(action); return true }, (run) => runs.push(run))
+    const tap = (time: number, fingers: number): void => {
+      for (let i = 0; i < fingers; i++) taps.pointerDown(i, 100 * i, 0, time)
+      for (let i = 0; i < fingers; i++) taps.pointerUp(i, time + 50)
+    }
+    tap(0, 2)
+    tap(100, 3)
+    tap(200, 3)
+    taps.flush()
+    taps.flush()
+    expect(actions).toEqual(["redo"])
+    expect(runs).toEqual([{ fingers: 2, taps: 1, action: "none" }, { fingers: 3, taps: 2, action: "redo" }])
   })
 })
 

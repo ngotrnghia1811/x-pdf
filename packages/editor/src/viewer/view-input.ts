@@ -1,5 +1,6 @@
 import { TouchLog, sameContact, type ContactKind, type PointerContact } from "../input/contact-kind"
-import { TAP_MAX_MOVE_PX, TwoFingerTaps } from "../input/two-finger-taps"
+import { FingerTaps, MULTI_TAP_GAP_MS, TAP_MAX_MOVE_PX } from "../input/finger-taps"
+import { clientLog } from "../app/client-log-setup"
 
 // Two fingers zoom only after their distance changes by this part. Below it
 // they scroll. 8 percent is about 16 px for fingers 200 px apart.
@@ -70,7 +71,7 @@ export class ViewInput {
   // after its pointerdown turns the contact into the stylus.
   private readonly fingerDowns = new Map<number, PointerEvent>()
   private readonly touches = new Map<number, TouchPoint>()
-  private mode: "none" | "pending" | "scroll" | "pinch" = "none"
+  private mode: "none" | "pending" | "scroll" | "pinch" | "blocked" = "none"
   private pinch: { distance: number; zoom: number; cx: number; cy: number; zooming: boolean } | null = null
   private velocity = { x: 0, y: 0, time: 0 }
   private inertiaFrame = 0
@@ -79,11 +80,12 @@ export class ViewInput {
   private tapCandidate: PointerEvent | null = null
   private gestureZoom: number | null = null
   private wheelTimer = 0
-  private readonly taps: TwoFingerTaps
+  private readonly taps: FingerTaps
+  private tapTimer = 0
   private readonly removers: (() => void)[] = []
 
   constructor(private readonly host: ViewInputHost) {
-    this.taps = new TwoFingerTaps((action) => (action === "undo" ? host.undo() : host.redo()))
+    this.taps = new FingerTaps((action) => (action === "undo" ? host.undo() : host.redo()), (run) => clientLog.add("finger-taps", `fingers ${run.fingers}, taps ${run.taps}, action ${run.action}`))
     const el = host.scroller
     this.on(el, "pointerdown", (e) => this.onDown(e as PointerEvent))
     this.on(el, "pointermove", (e) => this.onMove(e as PointerEvent))
@@ -111,6 +113,8 @@ export class ViewInput {
     for (const remove of this.removers) remove()
     cancelAnimationFrame(this.inertiaFrame)
     clearTimeout(this.wheelTimer)
+    clearTimeout(this.tapTimer)
+    this.taps.flush()
   }
 
   private on(target: EventTarget, type: string, handler: (event: Event) => void, options?: AddEventListenerOptions): void {
@@ -140,6 +144,10 @@ export class ViewInput {
     if (this.drawPointer !== null) return
     this.stopInertia()
     if (!this.host.drawStart(e)) return
+    // WHY: a resting palm that preceded the pen must not finish a tap pair.
+    for (const id of this.touches.keys()) this.taps.pointerCancel(id)
+    this.touches.clear()
+    this.mode = "none"
     e.preventDefault()
     this.drawPointer = e.pointerId
     try {
@@ -235,6 +243,7 @@ export class ViewInput {
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
     this.tapCandidate = this.touches.size === 1 ? e : null
     this.taps.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp)
+    clearTimeout(this.tapTimer)
     try {
       this.host.scroller.setPointerCapture(e.pointerId)
     } catch {
@@ -242,7 +251,8 @@ export class ViewInput {
     }
     // A new finger starts a new movement: the old one ends.
     if (this.mode === "pinch" || this.mode === "scroll") this.host.zoomEnd()
-    this.mode = "pending"
+    // WHY: three fingers belong only to taps. Keep their whole gesture still.
+    this.mode = this.touches.size >= 3 || this.mode === "blocked" ? "blocked" : "pending"
     this.pinch = null
     this.velocity = { x: 0, y: 0, time: e.timeStamp }
   }
@@ -257,6 +267,7 @@ export class ViewInput {
     this.taps.pointerMove(e.pointerId, e.clientX, e.clientY)
     // The palm rule also holds for a touch that was down before the stroke.
     if (this.drawPointer !== null) return
+    if (this.mode === "blocked") return
     const list = [...this.touches.values()]
     // WHY a slop: a tap moves a little. It must never scroll or zoom.
     if (this.mode === "pending") {
@@ -312,6 +323,8 @@ export class ViewInput {
   private touchUp(e: PointerEvent): void {
     if (!this.touches.delete(e.pointerId)) return
     this.taps.pointerUp(e.pointerId, e.timeStamp)
+    clearTimeout(this.tapTimer)
+    this.tapTimer = window.setTimeout(() => this.taps.flush(), MULTI_TAP_GAP_MS + 1)
     if (this.touches.size > 0) {
       // One finger of a pinch went up. The zoom ends here, and the other
       // finger goes on to scroll.
