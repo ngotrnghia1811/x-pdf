@@ -11,6 +11,9 @@ import { canvasPixels, renderPageEntry } from "./render-page"
 import { RETRY_NOTE } from "./render-plan"
 import type { PictureItem } from "../ink/picture-item"
 import type { PictureCache } from "./picture-cache"
+import { DetailLayer } from "./detail-layer"
+import type { DetailRect } from "./detail-rect"
+import type { PageInk } from "../ink/page-items"
 
 // One page of the PDF view: its box, the page canvas, the ink canvas, the
 // search marks, the note "Downloading" and the note "Page did not load".
@@ -57,6 +60,8 @@ export class PageSurface {
   private pictures: PictureCache | undefined
   private stopPictures: (() => void) | undefined
   private picturePreview: PictureItem[] = []
+  readonly detail: DetailLayer
+  private pool: PdfPool | undefined
 
   constructor(
     entry: PageEntry,
@@ -67,6 +72,7 @@ export class PageSurface {
     this.entry = entry
     this.el = document.createElement("div")
     this.el.className = "page"
+    this.detail = new DetailLayer(this.el, `detail:${entry.id}`)
     this.pdfCanvas = document.createElement("canvas")
     this.pdfCanvas.className = "page-pdf"
     this.marks = document.createElement("div")
@@ -152,6 +158,7 @@ export class PageSurface {
 
   // Frees the canvases. Returns true when the page had a picture.
   free(): boolean {
+    this.detail.free()
     this.token += 1
     this.waiting = false
     this.renderingPpu = 0
@@ -217,6 +224,7 @@ export class PageSurface {
   // WHY a new canvas: a render into the shown canvas makes it blank until
   // pdf.js ends. The old canvas stays until the new one is ready.
   async render(pool: PdfPool, pixelsPerUnit: number): Promise<SurfaceResult> {
+    this.pool = pool
     if (!this.pictures) {
       this.pictures = pool.pictures
       this.stopPictures = pool.pictures.onChange(() => this.paintInk())
@@ -292,15 +300,22 @@ export class PageSurface {
     this.paintInk()
   }
 
+  private content(): PageInk {
+    const { strokes, items } = this.ink.content(this.entry.inkKey)
+    return { strokes: strokes.filter((stroke) => !this.hidden?.has(stroke.id)), items: [...items.filter((item) => item.id !== this.editing && !this.hidden?.has(item.id)), ...this.picturePreview] }
+  }
+
+  renderDetail(pool: PdfPool, rect: DetailRect): Promise<void> {
+    this.pool = pool
+    return this.detail.render(this.entry, rect, pool, () => this.content())
+  }
+
   paintInk(): void {
+    if (this.pool) this.detail.paint(this.entry, this.content(), this.pool)
     if (this.pixelsPerUnit === 0) return
     const entry = this.entry
     const matrix = rotationMatrix(entry.rotation, { width: entry.width, height: entry.height })
-    const hidden = this.hidden
-    const editing = this.editing
-    const { strokes, items } = this.ink.content(entry.inkKey)
-    const content = hidden || editing ? { strokes: strokes.filter((stroke) => !hidden?.has(stroke.id)), items: items.filter((item) => item.id !== editing && !hidden?.has(item.id)) } : { strokes, items }
-    this.layers.paint({ ...content, items: [...content.items, ...this.picturePreview] }, this.pixelsPerUnit, matrix, this.pdfCanvas.width, this.pdfCanvas.height, false, this.pictures)
+    this.layers.paint(this.content(), this.pixelsPerUnit, matrix, this.pdfCanvas.width, this.pdfCanvas.height, false, this.pictures)
     this.countPixels()
   }
 

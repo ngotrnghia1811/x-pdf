@@ -19,13 +19,15 @@ export function canvasPixels(entry: PageEntry, pixelsPerUnit: number): { width: 
 //
 // `origin` draws an area: the top left corner in page units of the page as
 // shown. The canvas then holds that area only.
-export async function renderPageEntry(pool: PdfPool, entry: PageEntry, canvas: HTMLCanvasElement, pixelsPerUnit: number, slot: string, origin?: { x: number; y: number }): Promise<RenderResult> {
+export async function renderPageEntry(pool: PdfPool, entry: PageEntry, canvas: HTMLCanvasElement, pixelsPerUnit: number, slot: string, origin?: { x: number; y: number }, signal?: AbortSignal): Promise<RenderResult> {
+  if (signal?.aborted) return "cancelled"
   if (entry.source.kind === "template") {
     drawTemplate(canvas, entry.source.template, entry.width, entry.height, entry.rotation, pixelsPerUnit, origin)
     return "done"
   }
   const found = await pool.findOrOpen(entry.source)
   if (!found) return "missing"
-  const done = await found.pdf.renderPage(found.index, canvas, pixelsPerUnit, { rotation: entry.rotation, slot, ...(origin ? { origin } : {}) })
+  if (signal?.aborted) return "cancelled"
+  const done = await found.pdf.renderPage(found.index, canvas, pixelsPerUnit, { rotation: entry.rotation, slot, ...(origin ? { origin } : {}), ...(signal ? { signal } : {}) })
   return done ? "done" : "cancelled"
 }

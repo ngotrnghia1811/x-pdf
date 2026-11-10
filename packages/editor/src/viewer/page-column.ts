@@ -11,6 +11,7 @@ import { pinchFrame, type PinchFrame, type PinchStart, type PinchView } from "./
 import { needsRender } from "./render-plan"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels } from "./render-page"
+import { detailRect } from "./detail-rect"
 
 // The column of pages in the PDF view: the scroll box, one surface for each
 // page of the page list, the layout, the zoom and the rendering.
@@ -87,6 +88,7 @@ export class PageColumn {
   private zoomEndTimer = 0
   private updateFrame = 0
   private saveTimer = 0
+  private detailTimer = 0
   private renderErrorShown = false
   private lastIndex = -1
   private readonly cleanups: (() => void)[] = []
@@ -117,6 +119,7 @@ export class PageColumn {
     this.scroller.append(this.content)
     this.cleanups.push(options.pageList.onChange(() => this.reconcile()))
     const onScroll = (): void => {
+      this.scheduleDetail()
       this.scheduleUpdate()
       this.scheduleSave()
       this.checkPosition()
@@ -146,6 +149,7 @@ export class PageColumn {
     cancelAnimationFrame(this.updateFrame)
     clearTimeout(this.saveTimer)
     clearTimeout(this.zoomEndTimer)
+    clearTimeout(this.detailTimer)
     for (const surface of this.surfaces) surface.destroy()
   }
 
@@ -240,6 +244,7 @@ export class PageColumn {
   }
 
   private applyLayout(): void {
+    this.surfaces.forEach((surface) => surface.detail.free())
     const sizes = this.sizes()
     const scale = fitWidthScale(sizes, this.viewWidth()) * this.zoomValue
     this.layoutValue = layoutPages(sizes, scale, this.viewWidth())
@@ -254,6 +259,7 @@ export class PageColumn {
     })
     this.options.events.zoomed(this.zoomValue, scale)
     this.options.events.resized()
+    this.scheduleDetail()
   }
 
   // Zooms so that the point under the fingers (the client position) stays in
@@ -302,6 +308,8 @@ export class PageColumn {
     }
     this.run = run
     this.zooming = true
+    clearTimeout(this.detailTimer)
+    this.surfaces.forEach((surface) => surface.detail.cancel())
     this.content.style.transformOrigin = "0 0"
     this.content.style.willChange = "transform"
     this.options.events.pinch(true)
@@ -346,6 +354,7 @@ export class PageColumn {
     this.commitPinch()
     this.zooming = false
     this.scheduleUpdate()
+    this.scheduleDetail()
     this.scheduleSave()
   }
 
@@ -356,6 +365,7 @@ export class PageColumn {
     this.applyLayout()
     this.restoreAnchor(place)
     this.scheduleUpdate()
+    this.scheduleDetail()
     this.scheduleSave()
   }
 
@@ -514,7 +524,42 @@ export class PageColumn {
 
   // The scale of a page canvas on this screen.
   private scaleOf(surface: PageSurface): number {
-    return canvasScale(entryShownSize(surface.entry), this.layoutValue.scale, window.devicePixelRatio || 1)
+    const shown = entryShownSize(surface.entry)
+    const capped = canvasScale(shown, this.layoutValue.scale, window.devicePixelRatio || 1)
+    if (capped >= this.layoutValue.scale * (window.devicePixelRatio || 1)) return capped
+    // WHY reserve eight viewport layers: three live, four detail and one pending.
+    // Five page layers cover PDF, pen, highlight, pictures and a pending PDF.
+    const visible = Math.max(1, pagesInView(this.layoutValue, this.scroller.scrollTop, this.scroller.scrollTop + this.scroller.clientHeight).length)
+    const viewportPixels = (this.scroller.clientWidth + 96) * (this.scroller.clientHeight + 96) * (window.devicePixelRatio || 1) ** 2
+    const available = canvasBudget.limit - viewportPixels * 8
+    const cap = Math.max(1_000_000, available / (visible * 5))
+    return Math.min(capped, Math.sqrt(cap / (shown.width * shown.height)))
+  }
+
+  private scheduleDetail(): void {
+    clearTimeout(this.detailTimer)
+    for (const surface of this.surfaces) surface.detail.cancel()
+    if (this.zooming || this.run) return
+    this.detailTimer = window.setTimeout(() => this.updateDetail(), 200)
+  }
+
+  private updateDetail(): void {
+    if (this.zooming || this.run) return
+    const layout = this.layoutValue
+    const x = this.scroller.scrollLeft
+    const y = this.scroller.scrollTop
+    const index = pageAt(layout, x + this.scroller.clientWidth / 2, y + this.scroller.clientHeight / 2)
+    const page = layout.pages[index]
+    const surface = this.surfaces[index]
+    const wanted = layout.scale * (window.devicePixelRatio || 1)
+    for (const other of this.surfaces) if (other !== surface) other.detail.free()
+    if (!surface || !page || this.scaleOf(surface) >= wanted - 0.001) {
+      surface?.detail.free()
+      return
+    }
+    const rect = detailRect(entryShownSize(surface.entry), { x: (x - page.x) / layout.scale, y: (y - page.y) / layout.scale, width: this.scroller.clientWidth / layout.scale, height: this.scroller.clientHeight / layout.scale }, layout.scale, window.devicePixelRatio || 1)
+    if (!rect) return surface.detail.free()
+    void surface.renderDetail(this.options.pool, rect).catch((error: unknown) => clientLog.add("detail-failed", String(error)))
   }
 
   // The pages that may keep canvases: the visible pages, and the pages before

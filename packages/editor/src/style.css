@@ -760,6 +760,13 @@ button,
   height: 100%;
 }
 
+/* WHY: a viewport-sized sharp tile covers the capped page without changing layout. */
+.page-detail {
+  position: absolute;
+  pointer-events: none;
+  isolation: isolate;
+}
+
 .live-ink,
 .live-hl {
   position: absolute;

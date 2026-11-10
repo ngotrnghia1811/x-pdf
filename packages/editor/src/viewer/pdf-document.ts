@@ -28,6 +28,7 @@ const DATA_FOLDERS = {
 const MAX_OUTLINE_ITEMS = 3000
 
 export interface RenderOptions {
+  signal?: AbortSignal
   // The turn that the user set, on top of the rotation of the PDF page.
   rotation?: number
   // Renders with the same slot cancel each other. WHY: the view and the
@@ -97,7 +98,7 @@ export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
     sizes,
     async renderPage(index, canvas, pixelsPerUnit, options = {}) {
       const page = pages[index]
-      if (!page) return false
+      if (!page || options.signal?.aborted) return false
       const fault = testHooks().fault
       if (fault === "hang") return new Promise<boolean>(() => undefined)
       if (fault === "fail") throw new Error("forced render failure (test)")
@@ -107,6 +108,8 @@ export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
       const viewport = page.getViewport({ scale: pixelsPerUnit, rotation: viewRotation(page, options.rotation ?? 0), offsetX: -origin.x * pixelsPerUnit, offsetY: -origin.y * pixelsPerUnit })
       const render = page.render({ canvas, viewport, background: "#ffffff" })
       running.set(slot, render)
+      const abort = (): void => render.cancel()
+      options.signal?.addEventListener("abort", abort, { once: true })
       try {
         await render.promise
         return true
@@ -114,6 +117,7 @@ export async function openPdf(bytes: Uint8Array): Promise<OpenPdf> {
         if ((error as { name?: string }).name === "RenderingCancelledException") return false
         throw error
       } finally {
+        options.signal?.removeEventListener("abort", abort)
         if (running.get(slot) === render) running.delete(slot)
       }
     },
