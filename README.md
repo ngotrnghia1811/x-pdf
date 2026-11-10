@@ -74,6 +74,12 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - The pages look a little soft during the pinch and for about 0.4 s after it. The note icons, the lasso box and the text editor hide during the pinch and come back after it.
       - Pen down during a pinch ends the zoom first. Ctrl+wheel, a trackpad pinch and the Safari gesture events use the same path.
   - The page takes a contact as the stylus when Safari reports a pen, when the Touch has touchType `stylus`, or when the contact is 1 px or smaller. WHY: Safari can report the stylus as a finger, for example after a color tap.
+  - Pen and highlighter strokes use an even-width center line with round ends and joins (Q-A 23.3).
+    - Light curves soften freehand samples. Each curve reaches its real last point, so the tip does not trail.
+    - A pen tap makes a round dot as wide as the line. Only the highlighter can grow during a hold.
+    - A lift within 2 screen pixels of the last sample adds no point. WHY: small lift movement can make a hook.
+    - The live pen adds only new pieces. Saved strokes, remote strokes, page pictures and Export use the same geometry.
+    - Predicted points stay out. WHY: a later real sample can take back guessed ink and cause flicker.
   - On a Mac, a mouse or trackpad drag draws with the pen tool. Pinch or Ctrl+wheel zooms.
   - The size slider sets the size of the current tool. Each tool keeps its own size on this device.
     - The slider is at least 240 px long on the screen (Q-A 21.2).
@@ -117,6 +123,13 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The canvas budget is 64 million pixels on touch devices and 400 million on desktops.
     - Near pages render again as you scroll. The saved PDF and ink stay on the device.
     - Error lines go to `logs/client.log` in the hub data folder. They hold no PDF text or comment text.
+  - Above the whole-page canvas cap, one sharp detail layer covers the visible area of the middle page (Q-A 23.4).
+    - It draws the PDF, pictures, highlights, text boxes and pen at the device resolution, with a 48 screen pixel margin.
+    - It starts about 0.2 seconds after scrolling or zooming stops. It never renders during a pinch.
+    - The softer whole-page picture stays underneath. WHY: scrolling must show the page before its new sharp picture is ready.
+    - New ink redraws the detail ink. The live stroke uses screen-sized canvases at device resolution, also at 4x.
+    - Its pixels count in the canvas budget. Whole-page pictures yield resolution to keep the visible part sharp.
+    - Fit width, a page leaving the view and closing the PDF free the detail layer.
   - Hold to shape: draw a line, a box, a circle or an oval, then hold the pen still for 0.5 s at the end.
     - The stroke turns into a clean shape at once, while the pen is still down. Lift the pen to keep it. More movement after the shape does not change it.
     - If no shape fits, nothing changes. The detector refuses writing, zigzags, scribbles, spirals and half circles. A missed shape costs less than a false shape.
@@ -125,7 +138,8 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The mouse on a Mac works the same way, with the button held still. There is no shape tool.
     - The other screens show the clean shape while you hold. A device with an older build skips the new live message and shows the stroke at pen up.
     - A shape is a normal stroke with the extra field `shape` (`line`, `box` or `ellipse`). `v` stays 1, so an older build draws it as a normal stroke.
-      - A shape has sharp corners. One function (`outlineOptions` in `ink/stroke-outline.ts`) sets the outline for the screen, the live layer, the page pictures and Export. The corner has a round join of half the line width.
+      - A shape keeps its exact corners without smoothing. `ink/stroke-line.ts` shares its center line across screen and Export.
+      - The corner has a round join of half the line width.
       - The eraser, the lasso, Export, undo and sync work on a shape. A part erase makes normal pieces that keep the field `shape`, so a box keeps sharp corners.
   - Lasso: the Lasso button is after the Eraser. Draw a loop around ink with the stylus or the mouse.
     - An item is selected when any part of it is inside the loop or when the loop line crosses it (Q-A 19.2 line 5). A dashed box with 4 corner handles shows around the selection. The loop closes with a straight line.
@@ -158,9 +172,13 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The file name is `<PDF name> page <N>.png`. The picture never goes into the PDF or the PDF folder. The code of the delivery is in one file, `export/deliver-picture.ts`.
     - A failed Screenshot shows one plain line.
   - Undo and redo act only on changes of this device, including text, comments and pictures.
-    - Use the buttons, Cmd+Z, Cmd+Shift+Z, or two-finger double and triple taps.
-  - The second tap of a two-finger double tap undoes at once. A third tap inside the tap window redoes twice: the first redo brings back what the undo took, and the second is the real redo (Q-A 19.2 line 1).
-    - If the second tap had nothing to undo, the third tap redoes once. On a triple tap the last stroke goes away and comes back in a blink.
+    - Use the buttons, Cmd+Z, Cmd+Shift+Z, a two-finger double tap for undo, or a three-finger double tap for redo.
+    - Each second tap acts at once. Four fast two-finger taps undo twice. Six fast three-finger taps redo three times.
+    - WHY separate fingers: a fast second undo must never become redo (Q-A 23.2).
+    - A pair allows 0.45 seconds between taps. Another finger count, a slow touch or movement ends the run.
+    - Three fingers never scroll or pinch. WHY: movement during a redo gesture must not move the page.
+    - Each run logs its finger count, tap count and action to the private hub client log.
+      - The log shows whether Safari passes three-finger taps. It holds no page content.
   - Lock: nothing draws or erases. The stylus and the mouse scroll like a finger. The tools (Pen, Highlighter, Eraser and Lasso), the color button, the pins, the slider, Undo and Redo hide. Lock clears a lasso selection.
     - Lock holds for all PDFs on this device and stays after a restart. It does not sync. Strokes from other devices still show.
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
@@ -242,7 +260,8 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Tap Export on the toolbar, "Export PDF" in the right panel, or "Export" in a file row menu.
     - One toolbar tap starts Export and opens the panel to show its result. Lock keeps the button shown.
     - The new PDF has the pages of the page list in their order. Deleted pages are not in it. Rotations, added blank, lined and grid pages and joined pages are in it.
-    - The ink is drawn into the pages as vector paths, with the same look as on the screen. The pen is solid. The highlighter is see-through. The ink stays sharp at any zoom.
+    - Ink uses stroked vector paths with round ends and joins, with the same center line as the screen.
+    - The pen is solid. The highlighter is see-through with multiply blending. Ink stays sharp at any zoom.
     - The text of the PDF stays selectable and searchable. The table of contents stays for the pages that stay.
     - The original PDF never changes. Export reads the stored bytes and builds a new file.
     - Text boxes become selectable PDF text with an embedded Noto Sans subset. Screen and Export share the line wrapping.
@@ -509,6 +528,9 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
 
 ## Checks
 
+- Run checks through `scripts/dev/cleanenv.sh`, for example `scripts/dev/cleanenv.sh pnpm test`.
+  - WHY: inherited app paths must never direct a check into live data. The wrapper sets isolated paths and background mode.
+  - Run one check at a time in the foreground. Wait for its result. Background mode prevents focus changes.
 - `pnpm typecheck` checks the types.
 - `pnpm test` runs the unit tests of the pen test analysis, the editor, the hub and the Mac app.
   - The folder link tests run two Macs on in-memory folders: Finder changes, changes while closed, a first run, a missing folder and name clashes.
@@ -527,7 +549,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `packages/desktop/tests/window-color.test.ts`: the window color file.
   - The unit 2.2 tests cover:
     - `shape-detect.test.ts`: 12 seeded hand paths for each case. Positive: lines at 7 angles, boxes (straight and turned 20, 35 and 70 degrees), circles, ovals (straight and turned), and a highlighter line. Negative (must give no shape): the letters o, l, e and m (small and large), a word, a zigzag, a scribble, a spiral, a half circle, an out-and-back line, a triangle, a check mark, an L, a U, an S, an arc, a tiny line, a dot, a tiny circle, a thin loop and a double circle. The line snap at 2.5 and 5 degrees.
-    - `shape-live.test.ts`: the hold timer with a fake clock, the live stroke that a shape replaces, the live message with `reset` and an unknown shape word, the stroke field `shape`, and the outline options of a shape and of a normal stroke.
+    - `shape-live.test.ts`: the hold timer, live replacement, shape messages and fields, exact shape corners and stable freehand curve prefixes.
     - `lasso-select.test.ts`: a point in a loop (concave loop, loop that crosses itself), the rule "any part inside or crossing" (one end of a long line, a loop that holds nothing, a box cut by the loop), and the speed with 300 strokes.
     - `lasso-transform.test.ts`: bounds, move inside the page, resize with proportions, the opposite corner fixed, the minimum size, the page bounds, the width scale, and the copy offset. Unit 4.2 adds the padded box (`padBox`), the corner that follows the pointer distance, and a flat line that stays flat.
     - `lasso-ink.test.ts`: move, resize, Color, Duplicate and Delete each make one undo step. A remote change never enters the undo stack. A stroke that another device erased is not put back. The merge results of the lasso.
@@ -540,7 +562,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Recovery tests cover timeouts, worker restarts, canvas budgets, retries and private client log content.
   - The unit 4.1 tests (`recent.test.ts`) cover the Recent list: add, move to the top, the cap of 8, remove, the drop of trashed and missing ids, and a broken saved value.
   - The unit 4.2 tests cover polish 3:
-    - `pure.test.ts`: the two-finger taps with fake times (undo at once, triple tap with redo twice, a double tap with nothing to undo, a slow or moving tap, a gap of 440 and 460 ms).
+    - `pure.test.ts`: finger pairs, repeated fast undo and redo, mixed counts, empty undo, movement, slow gaps and long presses.
     - `hold-grow.test.ts`: the start after 0.6 s and the full size after 1 s.
     - `note-search.test.ts`: the text of a note, the matches of a text box and a comment over a page list (case and accents), the rectangles of a match, the engine (count, next, previous, wrap, refresh after a change).
     - `lasso-picture.test.ts`: the place of the move handle and the menu that avoids it. `picture-item.test.ts` and `item-geometry.test.ts`: the any-part rule for pictures, text boxes, comments and highlights.
@@ -550,6 +572,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `panel-width.test.ts`: width limits, resets and invalid saved values.
     - `search-rows.test.ts`: page rows, context text, notes and the visible row window.
     - `corner-hit.test.ts`: square corner targets, overlapping targets and a rotated selection.
+  - Unit 4.5 tests cover the shared line, lift jitter and round stroked Export operators.
+    - `detail-rect.test.ts` checks visible bounds, margins, page clamps and the canvas cap, including 500 seeded rectangles.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -606,7 +630,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Screenshots: `editor-<browser>-recent-list.png`, `recent-folded.png` and `recent-search.png`.
   - Unit 4.2 steps P3-1 to P3-8 run in WebKit and Chromium. Input is synthetic Pointer Events.
     - The files are `scripts/check-editor-polish3.mjs` and `scripts/check-editor-sweep.mjs`.
-    - P3-1: the two-finger taps. The second tap undoes within 100 ms. A triple tap ends with the stroke back and the earlier undone stroke redone. A double tap with nothing to undo changes nothing.
+    - P3-1: the second two-finger tap undoes within 100 ms. A three-finger pair redoes once. Empty undo changes nothing.
     - P3-2: a hold of 0.35 s does not grow the highlight. A hold of 1 s has grown it. P3-3: the size slider has no color dot and keeps its track, knob and number.
     - P3-4: the search switch. "My notes" finds a text box word and a comment word on two pages, marks them, opens the card, keeps the switch after a reload, and a Delete changes the count. "PDF text" still finds the PDF word.
     - P3-5: a loop around one end of a long line selects the line. A tall thin loop that cuts through a picture selects it. A loop that holds nothing selects nothing.
@@ -628,6 +652,16 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - P4-7 exports from the toolbar under Lock. P4-8 checks overlap and right alignment at both iPad sizes.
     - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=polish4 pnpm check:editor`.
     - Screenshots use `check-logs/editor-<browser>-polish4-` followed by `knobs`, `slider`, `panel-resized`, `search-list`, `settings-toolbar` or `toolbar-768`, then `.png`.
+  - Unit 4.5 steps PEN-1 to PEN-10 run in both browsers (`scripts/check-editor-pen.mjs`).
+    - PEN-1 and PEN-2 check repeated undo, three-finger redo, slow pairs and one client log line per run.
+    - PEN-3 records every short-stroke frame. It rejects retreating ends and disappearing ink, and compares a predicted-point reference.
+    - PEN-4 checks end widths and gaps. PEN-5 measures the dot. PEN-6 checks saved pixels before the live clear.
+    - PEN-7 measures detail and live resolution, edge sharpness and canvas pixels at 4x on a 768 x 1024 view.
+    - PEN-8 checks detail cleanup. PEN-9 reads round stroked Export paths and selectable text. PEN-10 checks page errors.
+    - Run alone with `X_PDF_CHECK_ONLY=pen scripts/dev/cleanenv.sh pnpm check:editor`.
+    - The isolated contexts mock log delivery and save traces. The real hub data stays untouched.
+    - Screenshots use `editor-<browser>-pen-short-strokes.png`, `pen-dot.png`, `pen-ends-4x.png`, `zoom-4x-detail.png` and `zoom-4x-text.png`.
+      - Each name starts with `editor-<browser>-`. Traces use `editor-<browser>-pen-trace.zip`.
   - The screenshots go to `check-logs/`. Git ignores the folder.
     - Unit 3.1: `editor-<browser>-text-highlight-multiply.png`, `text-box.png`, `text-box-export.png`, `text-select-menu.png`, `comment-card.png` and `page-retry-note.png`.
     - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
@@ -707,9 +741,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `toolbar-order.ts`: the three default parts, order migration and button moves. `panel-width.ts`: panel width limits. Pure code.
   - `pins.ts`: the start pins, add, remove and the limit of 12. Pure code. `presets.ts`: the start colors and the grid of 24 colors.
   - `themes.ts`: the table of colors of the six themes, `resolveTheme` and the contrast rule. Pure code. `theme-apply.ts`: puts the theme on the root element and follows the device mode.
-- `packages/editor/src/ink/`: the stroke format, the point encoding, the outline, the eraser and the undo per device. Pure code.
+- `packages/editor/src/ink/`: the stroke format, point encoding, center line, eraser and undo per device. Pure code.
   - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
-  - `stroke-outline.ts`: the one place that sets the outline options. A shape gets smoothing 0 and streamline 0, so its corners stay sharp.
+  - `stroke-line.ts`: shared center-line commands, light causal curves, exact shape corners and the 2 screen pixel lift rule.
   - `lasso-select.ts`: the strokes and boxes that have any part inside a loop or crossed by it (unit 4.2). `lasso-transform.ts`: bounds, the padded box (`padBox`), move, resize with proportions, the copy offset and the new stroke after a transform.
   - `hold-grow.ts`: the hold to grow rule (starts after 0.6 s, full size 1 s later).
   - `corner-hit.ts`: the 44 px square corner targets and the nearest corner rule. Pure code.
@@ -720,7 +754,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `text-layout.ts`, `font-metrics.ts`: shared screen and Export line wrapping with Noto Sans advances.
   - `text-diff.ts`, `text-composition.ts`: field edits, caret mapping and IME candidates that keep concurrent remote text.
   - `item-geometry.ts`: item bounds, hit tests, lasso selection and transforms.
-- `packages/editor/src/input/two-finger-taps.ts`: the tap rules for undo and redo. Pure code.
+- `packages/editor/src/input/finger-taps.ts`: two-finger undo pairs, three-finger redo pairs and run summaries. Pure code.
 - `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
 - `packages/editor/src/pages/`: the page list of a PDF in its ink document (unit 1.5). Pure code except `page-list.ts`, which reads and writes Yjs.
   - `page-id.ts`: the page ids and the ink array names. `order-key.ts`: the order keys between two pages.
@@ -736,6 +770,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases, the toolbar, the size slider and the input of the PDF view.
   - `pdf-view.ts`: joins the toolbar, the panels, the page column and the live stroke. `page-column.ts`: the page layout, the scroll, the pointer mapping and the pinch run. `pinch-frame.ts`: the transform, scroll and zoom of a pinch frame (unit 4.2). Pure code.
   - `page-surface.ts`: the canvases of one page. `render-page.ts`, `template-art.ts`, `pdf-pool.ts`: draw a PDF, joined or template page.
+  - `detail-rect.ts`: visible detail bounds, margin and pixel cap. Pure code. `detail-layer.ts`: cancelable sharp PDF and ink canvases.
   - `side-panel.ts`, `pages-tab.ts`, `contents-tab.ts`, `bookmarks-tab.ts`, `page-thumbs.ts`: the side panel and its tabs.
   - `panel-resize.ts`: panel edge drags, reset and per-device widths, with one final page layout.
   - `page-actions.ts`, `page-drag.ts`, `join-picker.ts`: the page menu, the drag to move and the list of PDFs to join.
@@ -790,6 +825,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-recent.mjs`: the browser steps RL1 to RL14 of unit 4.1. `check-editor.mjs` runs them and passes its helpers and the browser context.
 - `scripts/check-editor-polish3.mjs`: the browser steps P3-1 to P3-7 of unit 4.2. It ends with the sweep.
 - `scripts/check-editor-polish4.mjs`: the browser steps P4-1 to P4-8 of unit 4.4. They run after polish 3.
+- `scripts/check-editor-pen.mjs`: pen frames, dot size, end widths, tap logs, sharp zoom and stroked Export checks.
+- `scripts/dev/cleanenv.sh`: isolated data paths and no-focus mode for foreground checks.
 - `scripts/check-editor-sweep.mjs`: the visual sweep and the overlap steps P3-8a to P3-8c of unit 4.2. It writes the screenshots to `check-logs/sweep/`.
 - `scripts/check-editor-text.mjs`: the unit 3.1 highlight, text box, word selection, comment and recovery checks.
 - `scripts/check-editor-picture.mjs`: picture input, decoded pixels, offline reload, lasso, crop, order, Export and Screenshot checks.
