@@ -25,7 +25,7 @@
 - Run `pnpm typecheck` and `pnpm test` after each code change.
 - Check each build in a real Playwright browser, like `pnpm check:pen-test`.
 - `pnpm check:desktop` builds the last commit for its install step. Commit first.
-- Run every check in the background. A check or an install must never take the focus from the user's work (Q-A 12.1).
+- A check or an install must never take the focus from the user's work (Q-A 12.1). Run each check command in the foreground of the shell and wait for its result (Q-A 22.4).
 - Look at a screenshot with visual_inspect. Use overview first, then crop with numbers for x, y, w and h. Read a full image only when the crops are not enough (Q-A 20.6).
 - Finish one build step per round, with a check at the end of the step.
 
