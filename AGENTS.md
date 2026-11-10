@@ -15,9 +15,9 @@
 ## Stack
 
 - Use TypeScript, pnpm, Vite, and Electron on the Macs.
-- Use pdf.js 6.5.438, perfect-freehand 1.2.3, @cantoo/pdf-lib 2.11.1, and Yjs over the hub.
+- Use pdf.js 6.5.438, @cantoo/pdf-lib 2.11.1, and Yjs over the hub.
 - Keep PDF files outside the Yjs document, under a SHA-256 fingerprint.
-- Draw pen and highlighter strokes with even width. The stylus sends no pressure (Q-A 5.2).
+- Draw pen and highlighter strokes as a round-pen line: a center line with even width, round ends and round corners. The stylus sends no pressure (Q-A 5.2, Q-A 23.3).
 - Put every user setting in the Settings window behind the cog button (Q-A 6.3).
 
 ## Checks
@@ -26,7 +26,7 @@
 - Check each build in a real Playwright browser, like `pnpm check:pen-test`.
 - `pnpm check:desktop` builds the last commit for its install step. Commit first.
 - A check or an install must never take the focus from the user's work (Q-A 12.1). Run each check command in the foreground of the shell and wait for its result (Q-A 22.4).
-- Look at a screenshot with visual_inspect. Use overview first, then crop with numbers for x, y, w and h. Read a full image only when the crops are not enough (Q-A 20.6).
+- Look at a screenshot with visual_inspect. Use overview first, then crop_cells with a finer grid (for example 8x8) or crop_box. If crop_box refuses its numbers, use crop_cells. Read a full image only when the crops are not enough (Q-A 20.6, Q-A 23.5).
 - Finish one build step per round, with a check at the end of the step.
 
 ## Writing
