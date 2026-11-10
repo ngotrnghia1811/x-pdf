@@ -138,15 +138,14 @@ async function makePdf(file, text, pages = 2) {
   return file
 }
 
-// The pages of an ink copy: the turn of each page and its count of curve
-// operators. The ink of a copy is path data, and each stroke has curves.
+// WHY count strokes too: an exact box uses straight segments, not outline curves.
 async function readCopy(file) {
   const doc = await pdfLib.PDFDocument.load(readFileSync(file))
   return doc.getPages().map((page) => {
     const contents = page.node.Contents()
     const streams = contents instanceof pdfLib.PDFArray ? contents.asArray().map((_, index) => contents.lookup(index)) : contents ? [contents] : []
     const text = streams.map((stream) => Buffer.from(pdfLib.decodePDFRawStream(stream).decode()).toString("latin1")).join("\n")
-    return { rotation: page.getRotation().angle, curves: (text.match(/ c\n/g) ?? []).length }
+    return { rotation: page.getRotation().angle, curves: (text.match(/ c\n/g) ?? []).length, strokes: (text.match(/1 J\n1 j\n/g) ?? []).length }
   })
 }
 
@@ -893,17 +892,18 @@ async function main() {
   // page can lie above the part that shows. The menu of the lasso must show.
   await a3.evaluate(() => document.querySelector(".scroller").scrollTo(0, 0))
   await sleep(400)
-  // Exports and waits until the copy has more than `than` curve operators.
+  const roundPaths = async () => (existsSync(copy21) ? (await readCopy(copy21)).reduce((sum, page) => sum + page.strokes, 0) : -1)
+  // WHY round paths: shapes have no smoothing, so a box adds no curve operators.
   const exportCopy = async (than) => {
     await a3.click('[data-action="tool-panel"]')
     await a3.click('[data-action="export"]')
-    const made = await until(async () => (await curves()) > than, 20_000)
+    const made = await until(async () => (await roundPaths()) > than, 20_000)
     await a3.click('[data-action="tool-panel"]')
     return Boolean(made)
   }
   if (existsSync(copy21)) unlinkSync(copy21)
   const exported25 = await exportCopy(0)
-  const curves0 = await curves()
+  const paths0 = await roundPaths()
   // WHY these places: the pen strokes of the steps before lie at 0.3, 0.6, 0.7 and
   // 0.8 of the page height. The box sits between the first two, and the loop
   // around it touches none of them.
@@ -929,8 +929,8 @@ async function main() {
     "25a in the Mac app a held box becomes a shape, and the lasso Screenshot hands a picture to the Mac",
     `box shape ${Boolean(shaped25)}, lasso count ${selected25 ? 1 : 0}, picture ${copied25 ? `${copied25.width}x${copied25.height}` : "none"}, message "${note25}"`,
   )
-  const grew25 = exported25 ? await exportCopy(curves0) : false
-  expect(exported25 && Boolean(grew25) && sha256(original21) === sha19, "25b Export writes the box shape into the copy, and the original keeps its SHA-256", `curves ${curves0} -> ${await curves()}, original ${sha256(original21).slice(0, 8)} (was ${sha19.slice(0, 8)})`)
+  const grew25 = exported25 ? await exportCopy(paths0) : false
+  expect(exported25 && Boolean(grew25) && sha256(original21) === sha19, "25b Export writes the box shape into the copy, and the original keeps its SHA-256", `round paths ${paths0} -> ${await roundPaths()}, original ${sha256(original21).slice(0, 8)} (was ${sha19.slice(0, 8)})`)
   if (existsSync(copy21)) unlinkSync(copy21)
   await library(a3)
 
