@@ -184,7 +184,8 @@ interface Rect {
   angle: number
 }
 
-function convexHull(list: readonly Pt[]): Pt[] {
+// The convex hull in order. The scribble area (scribble-detect.ts) uses it too.
+export function convexHull(list: readonly Pt[]): Pt[] {
   const sorted = [...list].sort((a, b) => a.x - b.x || a.y - b.y)
   const cross = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
   const lower: Pt[] = []
