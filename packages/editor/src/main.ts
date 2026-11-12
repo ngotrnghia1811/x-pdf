@@ -1,7 +1,19 @@
 import "./style.css"
 import { loadToolbarOrder, saveToolbarOrder } from "./app/prefs"
 import { clientLog, startClientLog } from "./app/client-log-setup"
-import { deviceId, forgetViewPrefs, loadHiddenButtons, loadToolPrefs, loadUiScale, loadViewState, saveHiddenButtons, saveUiScale, saveViewState } from "./app/prefs"
+import {
+  deviceId,
+  forgetViewPrefs,
+  loadHiddenButtons,
+  loadScribbleErase,
+  loadToolPrefs,
+  loadUiScale,
+  loadViewState,
+  saveHiddenButtons,
+  saveScribbleErase,
+  saveUiScale,
+  saveViewState,
+} from "./app/prefs"
 import { ThemeController } from "./app/theme-apply"
 import { THEMES } from "./app/themes"
 import type { ToolbarButtonId } from "./app/toolbar-buttons"
@@ -112,6 +124,8 @@ async function boot(): Promise<void> {
   // The buttons that Settings, Toolbar hides. One list for this device.
   let hiddenButtons: ReadonlySet<ToolbarButtonId> = loadHiddenButtons()
   let toolbarOrder = loadToolbarOrder()
+  // Scribble to erase (Q-A 24.3 line 7): the switch of Settings, per device.
+  let scribbleErase = loadScribbleErase()
   let current: OpenView | null = null
   let routeToken = 0
   // A PDF that the user tapped while its bytes were not here yet.
@@ -295,6 +309,13 @@ async function boot(): Promise<void> {
         },
       },
       theme: { get: () => theme.value, set: (choice) => theme.set(choice) },
+      scribble: {
+        get: () => scribbleErase,
+        set: (on) => {
+          scribbleErase = on
+          saveScribbleErase(on)
+        },
+      },
       toolbar: {
         order: () => toolbarOrder,
         setOrder: (order) => { toolbarOrder = order; saveToolbarOrder(order); current?.view.setToolbarOrder(order) },
@@ -440,6 +461,7 @@ async function boot(): Promise<void> {
       viewState: loadViewState(),
       hiddenButtons,
       toolbarOrder,
+      scribbleErase: () => scribbleErase,
       pins: library,
       statusElement: status.element,
       settingsButton: settingsButton(() => settings.open()),

@@ -15,6 +15,8 @@ export interface SectionContext {
   status: SyncStatus
   uiScale: { get(): number; set(scale: number): void }
   theme: { get(): ThemeChoice; set(choice: ThemeChoice): void }
+  // The "Scribble to erase" switch (Q-A 24.3 line 7).
+  scribble: { get(): boolean; set(on: boolean): void }
   toolbar: ToolbarChoice
   storage(): Promise<StorageFacts>
   // The fingerprints of the app files that the service worker keeps, or null
@@ -93,11 +95,27 @@ function displaySection(context: SectionContext): SettingsSection {
       choose.addEventListener("change", () => context.theme.set(parseTheme(choose.value)))
       const themeLine = settingsLine("Theme", choose, "theme-line")
       themeLine.dataset["words"] = "color dark light mode appearance sepia solarized nord"
+      // Scribble to erase (Q-A 24.3 line 7): on by default. WHY a switch: the
+      // user can turn it off if it ever erases shading or hatching. It sits in
+      // Display because a new section would change the tab list of the checks.
+      const scribble = el("input", "settings-switch")
+      scribble.type = "checkbox"
+      scribble.dataset["setting"] = "scribbleErase"
+      scribble.checked = context.scribble.get()
+      scribble.addEventListener("change", () => context.scribble.set(scribble.checked))
+      const scribbleLine = el("label", "settings-line")
+      scribbleLine.dataset["line"] = "scribble-erase"
+      scribbleLine.dataset["words"] = "scribble scratch erase delete pen ink zigzag"
+      scribbleLine.append(el("span", "settings-label", "Scribble to erase"), scribble)
+      const scribbleNote = el("p", "settings-note", "Scribble over your ink with the pen to delete it.")
+      scribbleNote.dataset["words"] = "scribble scratch erase delete pen ink zigzag"
       body.append(
         themeLine,
         el("p", "settings-note", "System follows the light or dark mode of this device. A theme colors the app, never the PDF pages or the ink."),
         line,
         el("p", "settings-note", "The size of the buttons, the list, the menus and the text. The zoom of a PDF stays as it is."),
+        scribbleLine,
+        scribbleNote,
       )
       fill()
       return () => undefined

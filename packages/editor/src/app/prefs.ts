@@ -47,6 +47,7 @@ const THEME_KEY = "x-pdf.theme"
 const RECENT_KEY = "x-pdf.recent"
 const RECENT_FOLDED_KEY = "x-pdf.recent-folded"
 const SEARCH_MODE_KEY = "x-pdf.search-mode"
+const SCRIBBLE_ERASE_KEY = "x-pdf.scribble-erase"
 const viewKey = (fileId: string): string => `x-pdf.view.${fileId}`
 
 function readJson(key: string): unknown {
@@ -214,6 +215,20 @@ export function loadSearchMode(): SearchMode {
 
 export function saveSearchMode(mode: SearchMode): void {
   writeJson(SEARCH_MODE_KEY, mode)
+}
+
+// The "Scribble to erase" switch of Settings (Q-A 24.3 line 7). On unless the
+// user turned it off on this device. Per device, not synced.
+export function parseScribbleErase(value: unknown): boolean {
+  return value !== false
+}
+
+export function loadScribbleErase(): boolean {
+  return parseScribbleErase(readJson(SCRIBBLE_ERASE_KEY))
+}
+
+export function saveScribbleErase(on: boolean): void {
+  writeJson(SCRIBBLE_ERASE_KEY, on)
 }
 
 export function loadPanelWidth(side: PanelSide): number | null {

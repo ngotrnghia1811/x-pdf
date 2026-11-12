@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import * as Y from "yjs"
+import { parseScribbleErase } from "../src/app/prefs"
 import { InkDoc, pageKey } from "../src/ink/ink-doc"
 import { eraseByScribble, scribbleTargets } from "../src/ink/scribble-erase"
 import { detectScribble } from "../src/ink/scribble-detect"
@@ -49,6 +50,16 @@ function put(doc: InkDoc, strokes: StrokeItem[]): void {
 
 const ids = (doc: InkDoc): string[] => doc.strokes(key).map((s) => s.id)
 const kinds = (doc: InkDoc): string[] => doc.items.list(key).map((i) => i.kind)
+
+describe("the Settings switch", () => {
+  it("is on unless the user turned it off", () => {
+    expect(parseScribbleErase(undefined)).toBe(true)
+    expect(parseScribbleErase(null)).toBe(true)
+    expect(parseScribbleErase(true)).toBe(true)
+    expect(parseScribbleErase("false")).toBe(true)
+    expect(parseScribbleErase(false)).toBe(false)
+  })
+})
 
 describe("scribbleTargets", () => {
   it("takes the strokes of a word that lie under the scribble", () => {

@@ -9,6 +9,7 @@ import { GROW_AFTER_MS, HoldGrow } from "../ink/hold-grow"
 import type { InkDoc } from "../ink/ink-doc"
 import { LiveStroke } from "../ink/live-stroke"
 import type { FlatPoints } from "../ink/point-codec"
+import { eraseByScribble } from "../ink/scribble-erase"
 import { detectShape } from "../ink/shape-detect"
 import { makeStroke, randomId, type ShapeKind } from "../ink/stroke-model"
 import type { OutlineItem } from "../pages/outline-map"
@@ -65,6 +66,9 @@ export interface PdfViewOptions {
   // The buttons that Settings, Toolbar hides, the same for every PDF.
   hiddenButtons: ReadonlySet<ToolbarButtonId>
   toolbarOrder: ToolbarOrder
+  // The Settings switch "Scribble to erase". Read at each pen up, so a change
+  // of the switch works at once.
+  scribbleErase(): boolean
   // The pinned colors of the library.
   pins: PinStore
   // The sync status (a compact dot) and the cog, shown in the toolbar.
@@ -649,6 +653,19 @@ export class PdfView implements ViewInputHost {
     this.scheduleLivePaint()
     if (!result || result.points.length === 0) return
     const { info: start, points, shape } = result
+    // Scribble to erase (Q-A 24.3). WHY the pen only: the highlighter makes wide
+    // marks that often go back and forth. WHY not after a shape: a stroke that a
+    // hold turned into a shape is final, and a shape never erases. A scribble
+    // that ends in a hold stays a scribble, because detectShape refuses it.
+    // The live message already ended, so the other screens drop the live
+    // zigzag now and see the erase from the document.
+    if (start.tool === "pen" && !shape && this.options.scribbleErase() && eraseByScribble(this.options.ink, start.page, points, this.column.layout.scale, start.width)) {
+      // WHY synchronous: the ink that went is repainted by the document
+      // observer before the scribble pixels leave. No blank frame, no flash.
+      this.clearLocal()
+      this.options.onInkChange()
+      return
+    }
     this.options.ink.addStroke(start.page, makeStroke({ id: start.id, tool: start.tool, color: start.color, width: start.width, points, device: this.options.device, time: Date.now(), ...(shape ? { shape } : {}) }))
     // WHY synchronous: saved page ink paints before the live pixels leave.
     this.clearLocal()
