@@ -34,6 +34,7 @@ import { checkPolish3 } from "./check-editor-polish3.mjs"
 import { checkPolish4 } from "./check-editor-polish4.mjs"
 import { checkSweep } from "./check-editor-sweep.mjs"
 import { checkPen, fingerTaps } from "./check-editor-pen.mjs"
+import { checkScribble } from "./check-editor-scribble.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -1395,6 +1396,11 @@ async function checkBrowser(name, launcher, launchOptions) {
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
+    if (process.env.X_PDF_CHECK_ONLY === "scribble") {
+      await checkScribble(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
 
     // 2. The group Work and the subgroup 2026.
     await page.click('[data-action="new-group"]')
@@ -1907,6 +1913,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     await checkPolish3(name, page, shot, kit)
     await checkPolish4(name, page, shot, kit)
     await checkPen(name, page, shot, kit)
+
+    // ---- Unit 4.6 ---------------------------------------------------------------
+
+    await checkScribble(name, page, shot, kit)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
