@@ -142,6 +142,29 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - A shape keeps its exact corners without smoothing. `ink/stroke-line.ts` shares its center line across screen and Export.
       - The corner has a round join of half the line width.
       - The eraser, the lasso, Export, undo and sync work on a shape. A part erase makes normal pieces that keep the field `shape`, so a box keeps sharp corners.
+  - Scribble to erase (unit 4.6): scribble over your own ink with the pen to delete it (Q-A 23.3, Q-A 24.3).
+    - It works with the Pen tool only, with the stylus on an iPad or the mouse on a Mac. The highlighter never erases.
+    - A scribble is one stroke that goes back and forth at least 3 times in a narrow band. The band can be horizontal, vertical or slanted.
+      - The detector reads the path in screen pixels, so the feel is the same at every zoom. It runs once at pen up (`ink/scribble-detect.ts`).
+      - It finds the main axis of the points and cuts the path into passes along that axis. A pass is a run in one direction.
+      - A turn counts when the pen goes back by 20 percent of the length. The length is at least 36 screen px.
+      - Each inner pass is at least half the length, so the passes lie on top of each other. The band across the passes is at most 45 percent of the length.
+      - WHY it refuses so much: a false erase loses your writing. A missed scribble only leaves a zigzag that you can undo. When in doubt, the stroke stays.
+      - It refuses the letters m, w, n, u, e and l, a cursive word and rows of loops, a zigzag with 2 turns, a spiral, a circle, a box, a check mark, a line and a dot.
+      - It refuses hatching that moves across the paper while it goes up and down. WHY: that stroke is shading, and shading must stay (Q-A 24.3 line 8). Many separate parallel strokes are separate strokes, so they never erase.
+      - A dense up and down scribble in a narrow band counts, because it looks like a scribble. You can undo it.
+    - At pen up, the app deletes what the scribble covers and does not save the scribble.
+      - What goes: each pen or highlighter stroke and each text highlight that the scribble touches and whose middle lies inside the scribble area.
+      - The middle of a stroke is the center of its bounds. The middle of a highlight is the center of all its word boxes.
+      - The scribble area is the convex hull of the scribble, grown by half the line width.
+      - WHY the middle: a long line that the scribble only crosses must stay. Its middle lies far away.
+      - What stays: text boxes, comments and pictures. Delete them with the Lasso. The printed PDF text always stays.
+      - If the scribble covers no ink, it stays as a normal stroke, so you can still draw a zigzag.
+    - One Undo (a button, Cmd+Z or a two-finger double tap) brings back all deleted ink. Redo deletes it again. The other screens show the change at pen up.
+      - A scribble that ends in a still hold stays a scribble. The shape detector refuses it. A stroke that a hold made a shape never erases.
+      - The live stroke ends at pen up as for any stroke, so the other screens drop the live zigzag and show the deleted ink from the document.
+    - Settings, Display has the switch "Scribble to erase". It is on by default and each device keeps its own value. Turn it off if it ever erases shading.
+      - The Settings search finds it with "scribble" and "erase".
   - Lasso: the Lasso button is after the Eraser. Draw a loop around ink with the stylus or the mouse.
     - An item is selected when any part of it is inside the loop or when the loop line crosses it (Q-A 19.2 line 5). A dashed box with 4 corner handles shows around the selection. The loop closes with a straight line.
     - The lasso selects strokes, shapes, text boxes, text highlights, comment icons and pictures.
@@ -433,7 +456,9 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 
 - Click the cog button in the file list or in the PDF view. Close with Close or Esc. The iPads use the same window.
 - Type in the search box to find a section or a line. "No match" shows when nothing fits.
-- Display: the theme and the UI scale.
+- Display: the theme, the UI scale and the switch "Scribble to erase".
+  - Scribble to erase is on by default. The help line says "Scribble over your ink with the pen to delete it." The page keeps it in `x-pdf.scribble-erase` in local storage, so each device has its own value (Q-A 24.3 line 7).
+  - WHY in Display: a new Settings section would change the tab list that `check-editor.mjs` and `check-desktop.mjs` assert.
   - Theme: System (the default), Light, Dark, Sepia, Solarized light, Solarized dark or Nord. System follows the light or dark mode of the device and changes at once when the device changes.
   - A theme colors the toolbar, the panels, the file list, Settings, the dialogs, the menus and the area around the pages. It never changes a PDF page, a blank, lined or grid page, the ink, the page pictures or Export.
   - The colors of Sepia, Solarized light, Solarized dark and Nord come from the x-editor themes of the same name. x-editor has no plain dark theme, so Dark is its high-contrast dark theme with softer colors and a blue accent. Solarized light and Solarized dark have another accent, so that text reads at 4.5 to 1.
@@ -451,7 +476,7 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
   - On the Mac that runs the hub, "Address for the iPads" shows the address to open on an iPad.
 - Storage: the "kept" state of the storage, and the used and free space.
 - About: the app version, the git commit of the build and the build id of the service worker.
-- Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`. The page keeps the theme, the UI scale, the choice of toolbar buttons and the fold of the toolbar in the local storage of the page. The Mac app keeps the window color in `window-color.json` in the same folder.
+- Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`. The page keeps the theme, the UI scale, the switch "Scribble to erase", the choice of toolbar buttons and the fold of the toolbar in the local storage of the page. The Mac app keeps the window color in `window-color.json` in the same folder.
 
 ## The pen test
 
@@ -538,6 +563,9 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The sync tests start the real hub in the test process and connect two Yjs clients over WebSocket.
   - The page list tests (`packages/editor/tests/pages.test.ts`) cover order keys, defaults, old ink documents, the merge of two devices offline, delete with Undo, rotation and the Contents map.
   - The search tests (`packages/editor/tests/search.test.ts`) cover case and accents, matches across text items, mark boxes, and the skip of deleted and template pages.
+  - The scribble tests (unit 4.6) use seeded hand-like paths, 12 seeds for each case.
+    - `scribble-detect.test.ts`: scribbles that horizontal, vertical and slanted, small and large, at 1.3 and 3.9 screen px for each page unit, must be found. The letters m, w, n, u and e, a cursive word, loops, a 2-turn zigzag, spirals, shapes, shading and a dot must give null. It also keeps a stroke of 2,000 points under 5 ms.
+    - `scribble-erase.test.ts`: a word of 4 strokes goes, a long underline stays, a highlight goes, a text box, a comment and a picture stay, empty paper keeps the scribble, one undo brings all back, and a stroke of the other device never enters the local undo.
   - The hub tests cover the cleanup that keeps bytes named in `sources` and `pictures`, also for trashed PDFs.
     - Picture tests cover field validation, crop recovery, fit, pixel limits, lasso transforms, Undo, page copies and offline merges.
     - Export tests read image objects and crop clips back from the PDF. They check that source bytes stay unchanged.
@@ -663,6 +691,15 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - The isolated contexts mock log delivery and save traces. The real hub data stays untouched.
     - Screenshots use `editor-<browser>-pen-short-strokes.png`, `pen-dot.png`, `pen-ends-4x.png`, `zoom-4x-detail.png` and `zoom-4x-text.png`.
       - Each name starts with `editor-<browser>-`. Traces use `editor-<browser>-pen-trace.zip`.
+  - Unit 4.6 steps SC-1 to SC-7 run in both browsers (`scripts/check-editor-scribble.mjs`). They use a 768 x 1024 touch view with a synthetic stylus (pointerType `pen`, width 0.5) and a 1180 x 820 desktop view with the mouse.
+    - SC-1 writes a word of 4 strokes and a long underline, then scribbles over the word. The word goes, the underline stays, the scribble is not saved and no pixel stays on the stroke canvas.
+    - SC-2 checks that one two-finger double tap brings the word back and a three-finger double tap deletes it again.
+    - SC-3 checks that a zigzag over empty paper stays. SC-4 checks that 7 parallel strokes of shading over the word erase nothing.
+    - SC-5 checks that a text highlight under a scribble goes and one Undo brings it back, and that a text box and a picture under a scribble stay.
+    - SC-6 checks the Settings switch: the search finds it, the switch off keeps the scribble as a stroke, the switch on erases again.
+    - SC-7 checks the mouse in the desktop view, Cmd+Z and Cmd+Shift+Z.
+    - Run alone with `X_PDF_CHECK_ONLY=scribble scripts/dev/cleanenv.sh pnpm check:editor`.
+    - Screenshots use `editor-<browser>-scribble-before.png`, `scribble-after.png`, `scribble-zigzag-kept.png` and `scribble-settings.png`.
   - The screenshots go to `check-logs/`. Git ignores the folder.
     - Unit 3.1: `editor-<browser>-text-highlight-multiply.png`, `text-box.png`, `text-box-export.png`, `text-select-menu.png`, `comment-card.png` and `page-retry-note.png`.
     - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
@@ -679,6 +716,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Unit 1.6 step 18: A pins a color and B shows the pin. B removes it and A loses it. A copies a page with its ink, B shows the copy with the ink after the page, and an Undo on A takes the copy away on B.
   - Unit 2.2 step 19: A moves a selected stroke with the lasso. During the drag B shows no change. After pen up B shows the moved stroke and the old one is gone, and an Undo on A puts it back on B. A holds the pen on a rough box: B shows the clean box on the live layer during the hold and the saved box after pen up, and an Undo on A takes it away on B.
   - The check cuts only the WebSocket of B for the offline step.
+  - Unit 4.6 steps SC-S1 to SC-S3 (`scripts/check-sync-scribble.mjs`): A writes a word and an underline. A scribbles over the word and keeps the pen down, and B shows the live zigzag.
+    - After pen up, B shows the word gone, the underline and no leftover live zigzag. An Undo on A brings the word back on B.
   - Unit 3.1 step 20 checks live typing, offline edits in one text box, per-device undo, comments and text highlights.
     - Step 20h (unit 4.2): B searches "My notes" and sees "1 of 2". A deletes the comment, and B shows "1 of 1".
     - A reload keeps all three item kinds on B.
@@ -744,6 +783,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `themes.ts`: the table of colors of the six themes, `resolveTheme` and the contrast rule. Pure code. `theme-apply.ts`: puts the theme on the root element and follows the device mode.
 - `packages/editor/src/ink/`: the stroke format, point encoding, center line, eraser and undo per device. Pure code.
   - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
+  - `scribble-detect.ts`: tells a scribble from the points of a stroke and gives the area that it covers (unit 4.6). The thresholds are named constants with a WHY comment. Pure code. It uses `convexHull` of `shape-detect.ts`.
+  - `scribble-erase.ts`: the strokes and highlights that a scribble deletes, and `eraseByScribble`, which deletes them in one undo step. Pure code except for the ink document.
   - `stroke-line.ts`: shared center-line commands, light causal curves, exact shape corners and the 2 screen pixel lift rule.
   - `lasso-select.ts`: the strokes and boxes that have any part inside a loop or crossed by it (unit 4.2). `lasso-transform.ts`: bounds, the padded box (`padBox`), move, resize with proportions, the copy offset and the new stroke after a transform.
   - `hold-grow.ts`: the hold to grow rule (starts after 0.6 s, full size 1 s later).
@@ -827,6 +868,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-polish3.mjs`: the browser steps P3-1 to P3-7 of unit 4.2. It ends with the sweep.
 - `scripts/check-editor-polish4.mjs`: the browser steps P4-1 to P4-8 of unit 4.4. They run after polish 3.
 - `scripts/check-editor-pen.mjs`: pen frames, dot size, end widths, tap logs, sharp zoom and stroked Export checks.
+- `scripts/check-editor-scribble.mjs`: the browser steps SC-1 to SC-7 of unit 4.6. It also exports the seeded word and scribble paths and the pen path helper. `check-editor.mjs` runs it and passes its helpers.
+- `packages/editor/tests/hand-paths.ts`: seeded hand-like paths for the unit tests of scribble to erase (scribbles, letters, a cursive word, loops, spirals and shapes).
 - `scripts/dev/cleanenv.sh`: isolated data paths and no-focus mode for foreground checks.
 - `scripts/check-editor-sweep.mjs`: the visual sweep and the overlap steps P3-8a to P3-8c of unit 4.2. It writes the screenshots to `check-logs/sweep/`.
 - `scripts/check-editor-text.mjs`: the unit 3.1 highlight, text box, word selection, comment and recovery checks.
@@ -835,6 +878,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `check-desktop-picture.mjs`: the Mac file picker, Keep ink copies, Export and original fingerprint checks.
 - `scripts/check-sync.mjs`: the browser check of sync between two devices.
   - `check-sync-items.mjs`: live text, offline merge, comments, word highlights and IME merging.
+  - `check-sync-scribble.mjs`: the live zigzag on B, the deleted word after pen up and the Undo (unit 4.6).
 - `packages/editor/src/folder/`: the PDF folder link (P17).
   - `folder-plan.ts`: compares the library, the manifest and the folder scan, and gives the changes. Pure code.
   - `folder-manifest.ts`, `folder-types.ts`: what the link last saw, and the types. Pure code.
