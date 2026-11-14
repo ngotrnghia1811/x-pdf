@@ -13,7 +13,7 @@
 // themes. Two accents are lighter or darker than in x-editor, so that accent
 // text reads at 4.5 to 1 on the toolbar (themes.test.ts).
 
-export type ThemeName = "light" | "dark" | "sepia" | "solarized-light" | "solarized-dark" | "nord"
+export type ThemeName = "light" | "dark" | "sepia" | "solarized-light" | "solarized-dark" | "nord" | "high-contrast"
 export type ThemeChoice = "system" | ThemeName
 
 export interface ThemeColors {
@@ -186,6 +186,29 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     warning: "#ebcb8b",
     icon: "#88c0d0",
   },
+  "high-contrast": {
+    scheme: "dark",
+    text: "#ffffff",
+    muted: "#ffffff",
+    accent: "#ffff00",
+    onAccent: "#000000",
+    danger: "#ff9999",
+    bar: "#000000",
+    surface: "#000000",
+    pageBg: "#000000",
+    line: "#ffffff",
+    lineStrong: "#ffffff",
+    rowLine: "#ffffff",
+    hover: "#000000",
+    selected: "#000000",
+    drop: "#000000",
+    warnBg: "#000000",
+    warnLine: "#ffff00",
+    warnText: "#ffff00",
+    success: "#99ff99",
+    warning: "#ffff00",
+    icon: "#ffffff",
+  },
 }
 
 export const THEME_CHOICES: readonly { value: ThemeChoice; label: string }[] = [
@@ -196,6 +219,7 @@ export const THEME_CHOICES: readonly { value: ThemeChoice; label: string }[] = [
   { value: "solarized-light", label: "Solarized light" },
   { value: "solarized-dark", label: "Solarized dark" },
   { value: "nord", label: "Nord" },
+  { value: "high-contrast", label: "High contrast" },
 ]
 
 // The saved choice. Anything unknown gives System, the default.

@@ -7,9 +7,9 @@ import { CONTRAST_PAIRS, THEMES, THEME_CHOICES, contrast, cssVariable, parseThem
 const NAMES = Object.keys(THEMES) as ThemeName[]
 
 describe("theme table", () => {
-  it("has the six themes and the choice System first", () => {
-    expect(NAMES).toEqual(["light", "dark", "sepia", "solarized-light", "solarized-dark", "nord"])
-    expect(THEME_CHOICES.map((c) => c.label)).toEqual(["System", "Light", "Dark", "Sepia", "Solarized light", "Solarized dark", "Nord"])
+  it("has the seven themes and the choice System first", () => {
+    expect(NAMES).toEqual(["light", "dark", "sepia", "solarized-light", "solarized-dark", "nord", "high-contrast"])
+    expect(THEME_CHOICES.map((c) => c.label)).toEqual(["System", "Light", "Dark", "Sepia", "Solarized light", "Solarized dark", "Nord", "High contrast"])
     expect(THEME_CHOICES.map((c) => c.value)).toEqual(["system", ...NAMES])
   })
 
@@ -25,7 +25,7 @@ describe("theme table", () => {
   })
 
   it("marks the dark themes", () => {
-    expect(NAMES.filter((n) => THEMES[n].scheme === "dark")).toEqual(["dark", "solarized-dark", "nord"])
+    expect(NAMES.filter((n) => THEMES[n].scheme === "dark")).toEqual(["dark", "solarized-dark", "nord", "high-contrast"])
   })
 
   it("names each CSS variable from its key", () => {
@@ -89,5 +89,12 @@ describe("contrast", () => {
 
   it("keeps the area around the pages apart from the page paper", () => {
     for (const name of NAMES) expect(THEMES[name].pageBg).not.toBe("#ffffff")
+  })
+  it("reads High contrast text and icons at 7 to 1 or more (Q-A 25.6)", () => {
+    const colors = THEMES["high-contrast"]
+    const foregrounds = ["text", "muted", "accent", "danger", "success", "warning", "warnText", "icon"] as const
+    const grounds = ["surface", "bar", "pageBg", "hover", "selected", "drop", "warnBg"] as const
+    for (const front of foregrounds) for (const back of grounds) expect(contrast(colors[front], colors[back]), `${front} on ${back}`).toBeGreaterThanOrEqual(7)
+    expect(contrast(colors.onAccent, colors.accent)).toBeGreaterThanOrEqual(7)
   })
 })

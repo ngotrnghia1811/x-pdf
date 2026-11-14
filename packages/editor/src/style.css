@@ -627,6 +627,13 @@ button,
 .fit { position: relative; }
 .fit-back-mark { position: absolute; right: 2px; bottom: 0; font-size: 0.8rem; line-height: 1; }
 
+/* WHY frame only: PDF paper and ink keep their colors (Q-A 25.6). */
+[data-theme="high-contrast"] button { border-width: 2px; border-color: var(--line); }
+[data-theme="high-contrast"] .view-bar .bar-button { border-color: var(--line); }
+[data-theme="high-contrast"] button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+[data-theme="high-contrast"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[data-theme="high-contrast"] button:disabled { opacity: 1; border-style: dotted; }
+
 /* WHY touch-action none: a drag on the slider never scrolls the page. */
 .size-slider {
   width: max(15rem, 240px);
