@@ -238,7 +238,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - It starts with Pen, Highlighter, Eraser, Lasso, Color, Size, Undo and Redo. Choose its buttons under Floating.
     - Drag its grip with a finger or mouse. The stylus taps buttons but never moves the bar.
       - Nothing draws or scrolls when a contact starts on the bar. The bar stays inside a resized window.
-    - Rotate switches between a row and a column. Fold leaves one round button with the current tool and color.
+    - Rotate (a circle arrow) switches between a row and a column. Fold leaves one round button with the current tool and color.
       - Tap the round button to unfold. Each device keeps its place, direction and fold state.
       - The place uses window fractions, so it follows a window resize or an iPad rotation.
     - The top toolbar stays. Both bars show the same tools, colors, Fit return mark and undo state.

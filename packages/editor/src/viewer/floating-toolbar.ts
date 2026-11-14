@@ -22,7 +22,7 @@ export class FloatingToolbar {
     this.element.dataset["noDraw"] = "1"
     this.element.setAttribute("aria-label", "Floating toolbar")
     this.toolbar = new Toolbar({ ...config, folded: false, hidden: new Set(), floating: this.buttons() }, actions)
-    const make = (name: string, action: string, image: "move" | "fit" | "fold"): HTMLButtonElement => {
+    const make = (name: string, action: string, image: "move" | "rotate" | "fold"): HTMLButtonElement => {
       const button = document.createElement("button")
       button.type = "button"
       button.className = "bar-button"
@@ -33,7 +33,7 @@ export class FloatingToolbar {
       return button
     }
     const grip = make("Move the floating toolbar", "floating-grip", "move")
-    const rotate = make("Rotate the floating toolbar", "floating-rotate", "fit")
+    const rotate = make("Rotate the floating toolbar", "floating-rotate", "rotate")
     const fold = make("Fold the floating toolbar", "floating-fold", "fold")
     const controls = document.createElement("div")
     controls.className = "floating-controls"
