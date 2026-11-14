@@ -16,6 +16,8 @@ export class SizeSlider {
   private readonly track: HTMLElement
   private readonly knob: HTMLElement
   private readonly label: HTMLElement
+  private readonly minus: HTMLButtonElement
+  private readonly plus: HTMLButtonElement
   private range: SizeRange = { min: 0, max: 1, step: 1, default: 0 }
   private value = 0
   private dragPointer: number | null = null
@@ -23,6 +25,18 @@ export class SizeSlider {
   constructor(private readonly onChange: (value: number) => void) {
     const root = document.createElement("div")
     root.className = "size-control"
+    const stepButton = (text: string, delta: number): HTMLButtonElement => {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = "bar-button size-step"
+      button.textContent = text
+      button.dataset["action"] = delta < 0 ? "size-minus" : "size-plus"
+      button.setAttribute("aria-label", delta < 0 ? "Decrease size" : "Increase size")
+      button.addEventListener("click", () => this.set(this.value + delta * this.range.step))
+      return button
+    }
+    this.minus = stepButton("−", -1)
+    this.plus = stepButton("+", 1)
     const slider = document.createElement("div")
     slider.className = "size-slider"
     slider.tabIndex = 0
@@ -40,7 +54,7 @@ export class SizeSlider {
     this.label = document.createElement("span")
     this.label.className = "size-value"
     preview.append(this.label)
-    root.append(slider, preview)
+    root.append(this.minus, slider, preview, this.plus)
     this.element = root
 
     slider.addEventListener("pointerdown", (e) => {
@@ -106,6 +120,8 @@ export class SizeSlider {
     const slider = this.track.parentElement as HTMLElement
     slider.setAttribute("aria-valuenow", String(this.value))
     slider.dataset["value"] = String(this.value)
-    this.label.textContent = sizeText(this.value)
+    this.label.textContent = sizeText(this.value, this.range.step < 1)
+    this.minus.disabled = this.value <= min
+    this.plus.disabled = this.value >= max
   }
 }

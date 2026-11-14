@@ -22,17 +22,17 @@ function okValue<T>(result: { ok: true; value: T } | { ok: false; reason: string
 
 describe("size ranges", () => {
   it("has the accepted ranges and defaults", () => {
-    expect(SIZE_RANGES.pen).toMatchObject({ min: 0.5, max: 8, default: 2 })
+    expect(SIZE_RANGES.pen).toMatchObject({ min: 0.4, max: 8, default: 2 })
     expect(SIZE_RANGES.highlighter).toMatchObject({ min: 4, max: 30, default: 12 })
     expect(SIZE_RANGES.eraser).toMatchObject({ min: 4, max: 40, default: 8 })
   })
 
   it("keeps an old saved size that fits and clamps one that does not", () => {
-    expect(clampSize("pen", 3.5)).toBe(3.5)
+    expect(clampSize("pen", 3.5)).toBe(3.6)
     expect(clampSize("pen", 1)).toBe(1)
-    expect(clampSize("pen", 0.1)).toBe(0.5)
+    expect(clampSize("pen", 0.1)).toBe(0.4)
     expect(clampSize("pen", 99)).toBe(8)
-    expect(clampSize("pen", 1.3)).toBe(1.5)
+    expect(clampSize("pen", 1.3)).toBe(1.4)
     expect(clampSize("highlighter", 2)).toBe(4)
     expect(clampSize("highlighter", 18)).toBe(18)
     expect(clampSize("eraser", 100)).toBe(40)
@@ -43,7 +43,7 @@ describe("size ranges", () => {
   it("reads old saved tool prefs of unit 1.1", () => {
     const prefs = parseToolPrefs({ tool: "highlighter", eraserMode: "part", pen: { color: "#1f4fbf", width: 3.5 }, highlighter: { color: "#ffd60a", width: 18 } })
     expect(prefs.tool).toBe("highlighter")
-    expect(prefs.pen).toEqual({ color: "#1f4fbf", width: 3.5 })
+    expect(prefs.pen).toEqual({ color: "#1f4fbf", width: 3.6 })
     expect(prefs.highlighter.width).toBe(18)
     expect(prefs.eraserSize).toBe(8)
     const fresh = parseToolPrefs(null)

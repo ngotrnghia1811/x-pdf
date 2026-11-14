@@ -21,8 +21,8 @@ export interface SizeRange {
 }
 
 export const SIZE_RANGES: Record<SizedTool, SizeRange> = {
-  pen: { min: 0.5, max: 8, step: 0.5, default: 2 },
-  highlighter: { min: 4, max: 30, step: 1, default: 12 },
+  pen: { min: 0.4, max: 8, step: 0.2, default: 2 },
+  highlighter: { min: 4, max: 30, step: 0.2, default: 12 },
   eraser: { min: 4, max: 40, step: 1, default: 8 },
   text: { min: TEXT_SIZE.min, max: TEXT_SIZE.max, step: TEXT_SIZE.step, default: TEXT_SIZE.default },
 }
@@ -38,13 +38,13 @@ export function clampSize(tool: SizedTool, value: unknown): number {
 
 // The nearest step of the range.
 export function snapSize(range: SizeRange, value: number): number {
-  const stepped = range.min + Math.round((value - range.min) / range.step) * range.step
+  const stepped = range.min + Math.round((value - range.min) / range.step + 1e-9) * range.step
   const clamped = Math.min(range.max, Math.max(range.min, stepped))
-  // WHY the rounding: 0.5 steps add small float errors.
+  // WHY the rounding: 0.2 steps add small float errors (Q-A 25.6).
   return Math.round(clamped * 1000) / 1000
 }
 
 // The text of a size next to the slider: "2", "0.5", "12".
-export function sizeText(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1)
+export function sizeText(value: number, decimal = false): string {
+  return decimal || !Number.isInteger(value) ? value.toFixed(1) : String(value)
 }
