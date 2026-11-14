@@ -1,5 +1,6 @@
 import { MAX_PINS, cleanColor, type PinResult } from "../app/pins"
 import { COLOR_GRID } from "../app/presets"
+import { placeToolbarPopup } from "./toolbar-popup"
 
 // The color picker (Q-A 13.4 line 4): a popover with a grid of colors, the
 // system color input for any other color, and a Pin button.
@@ -119,11 +120,7 @@ export class ColorPicker {
 
     document.body.append(box)
     this.box = box
-    const rect = anchor.getBoundingClientRect()
-    const width = box.offsetWidth
-    const height = box.offsetHeight
-    box.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`
-    box.style.top = `${rect.bottom + height + 8 > window.innerHeight ? Math.max(8, rect.top - height - 4) : rect.bottom + 4}px`
+    placeToolbarPopup(box, anchor)
 
     const outside = (event: Event): void => {
       const target = event.target as Node
@@ -138,10 +135,13 @@ export class ColorPicker {
     // WHY a delay: the tap that opened the picker must not close it.
     const timer = window.setTimeout(() => document.addEventListener("pointerdown", outside, true), 0)
     document.addEventListener("keydown", key, true)
+    window.addEventListener("resize", this.closeOnResize)
     this.stopOutside = () => {
       window.clearTimeout(timer)
       document.removeEventListener("pointerdown", outside, true)
       document.removeEventListener("keydown", key, true)
+      window.removeEventListener("resize", this.closeOnResize)
     }
   }
+  private readonly closeOnResize = (): void => this.close()
 }

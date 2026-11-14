@@ -633,6 +633,39 @@ button,
 [data-theme="high-contrast"] button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 [data-theme="high-contrast"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [data-theme="high-contrast"] button:disabled { opacity: 1; border-style: dotted; }
+[data-theme="high-contrast"] input { accent-color: var(--accent); }
+[data-theme="high-contrast"] .icon [opacity] { opacity: 1; }
+
+.floating-toolbar {
+  position: fixed;
+  z-index: 35;
+  display: flex;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 4px;
+  gap: 4px;
+  border: 2px solid var(--line-strong);
+  border-radius: 0.75rem;
+  background: var(--bar);
+  color: var(--text);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 25%);
+  touch-action: none;
+  overscroll-behavior: contain;
+}
+.floating-toolbar .bar-button { min-width: 44px; min-height: 44px; padding: 0; }
+.floating-toolbar .icon { display: block; width: 1.25rem; height: 1.25rem; }
+.floating-controls, .floating-buttons, .floating-tools { display: flex; gap: 2px; min-width: 0; min-height: 0; }
+.floating-tools { overflow: auto; }
+.floating-buttons { flex-wrap: wrap; }
+.floating-toolbar[data-vertical="true"],
+.floating-toolbar[data-vertical="true"] .floating-controls,
+.floating-toolbar[data-vertical="true"] .floating-buttons { flex-direction: column; }
+.floating-toolbar[data-vertical="true"] .floating-buttons { flex-wrap: nowrap; }
+.floating-toolbar[data-folded="true"] { border-radius: 50%; }
+.floating-toolbar[data-folded="true"] > :not(.floating-unfold) { display: none; }
+.floating-unfold { position: relative; border-radius: 50%; }
+.floating-unfold::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 9px; height: 9px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--tool-color); }
+.floating-size-popup { position: fixed; z-index: 80; padding: 8px; max-width: calc(100vw - 16px); border: 2px solid var(--line-strong); border-radius: 0.75rem; background: var(--bar); color: var(--text); box-shadow: 0 3px 12px rgb(0 0 0 / 25%); }
 
 /* WHY touch-action none: a drag on the slider never scrolls the page. */
 .size-slider {

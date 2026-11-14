@@ -37,6 +37,8 @@ import { ViewInput, type ViewInputHost } from "./view-input"
 import { PictureInsert } from "./picture-insert"
 import { PanelResize } from "./panel-resize"
 import type { ToolbarOrder } from "../app/toolbar-order"
+import type { FloatingPrefs } from "../app/floating-prefs"
+import { FloatingToolbar } from "./floating-toolbar"
 
 // Below this width the panels lie over the page (Q-A 10.3 line 1).
 const NARROW_QUERY = "(max-width: 899px)"
@@ -110,6 +112,7 @@ export class PdfView implements ViewInputHost {
   // PDF, like the highlight canvas of a page (ink-layers.ts).
   private readonly liveHighlight: HTMLCanvasElement
   private readonly toolbar: Toolbar
+  private readonly floating: FloatingToolbar
   private readonly live = new LiveStroke()
   // Hold to shape: the pen held still at the end of a stroke (unit 2.2).
   private readonly hold = new HoldDetector(() => this.shapeLiveStroke())
@@ -178,6 +181,8 @@ export class PdfView implements ViewInputHost {
         },
         change: (prefs) => {
           saveToolPrefs(prefs)
+          this.toolbar.setCurrent(prefs)
+          this.floating.setCurrent(prefs)
           // WHY: another tool leaves the selection behind (Q-A 14.4 line 1).
           if (prefs.tool !== "lasso") this.lasso.clear()
           this.tools.prefsChanged(prefs)
@@ -195,6 +200,17 @@ export class PdfView implements ViewInputHost {
         goToNumber: (number) => this.goToNumber(number),
       },
     )
+    const floatingSettings = options.settingsButton.cloneNode(true) as HTMLButtonElement
+    floatingSettings.addEventListener("click", () => options.settingsButton.click())
+    const floatingStatus = options.statusElement.cloneNode(true) as HTMLElement
+    const copyStatus = (): void => {
+      floatingStatus.replaceChildren(...Array.from(options.statusElement.childNodes, (node) => node.cloneNode(true)))
+      for (const attr of options.statusElement.attributes) if (attr.name !== "hidden") floatingStatus.setAttribute(attr.name, attr.value)
+    }
+    const statusObserver = new MutationObserver(copyStatus)
+    statusObserver.observe(options.statusElement, { attributes: true, childList: true, subtree: true, characterData: true })
+    this.cleanups.push(() => statusObserver.disconnect())
+    this.floating = new FloatingToolbar({ prefs: options.tools, locked: this.viewState.locked, folded: false, hidden: new Set(), order: options.toolbarOrder, pins: options.pins, status: floatingStatus, settings: floatingSettings }, this.toolbar.actions)
     this.column = new PageColumn({
       fileId: options.fileId,
       ink: options.ink,
@@ -204,6 +220,7 @@ export class PdfView implements ViewInputHost {
         zoomed: (zoom, _scale, canReturn) => {
           this.element.dataset["zoom"] = zoom.toFixed(3)
           this.toolbar.setZoom(zoom, canReturn)
+          this.floating.toolbar.setZoom(zoom, canReturn)
           this.lasso.reposition()
           this.tools.reposition()
         },
@@ -314,7 +331,7 @@ export class PdfView implements ViewInputHost {
       begin: () => { this.drawCancel(); this.column.zoomEnd(); this.column.holdResize(true) },
       end: () => { this.column.holdResize(false); this.lasso.reposition(); this.tools.reposition() },
     }))
-    view.append(this.toolbar.element, body, this.pictures.input)
+    view.append(this.toolbar.element, body, this.pictures.input, this.floating.element)
     this.element = view
     // WHY: the style sheet reads the tool (the icons of comments ignore taps
     // while the lasso is on).
@@ -341,7 +358,7 @@ export class PdfView implements ViewInputHost {
     this.cleanups.push(() => window.removeEventListener("keydown", onKey))
 
     const um = options.ink.undoManager
-    const history = (): void => this.toolbar.setHistory(um.canUndo(), um.canRedo())
+    const history = (): void => { this.toolbar.setHistory(um.canUndo(), um.canRedo()); this.floating.toolbar.setHistory(um.canUndo(), um.canRedo()) }
     um.on("stack-item-added", history)
     um.on("stack-item-popped", history)
     um.on("stack-cleared", history)
@@ -368,9 +385,11 @@ export class PdfView implements ViewInputHost {
   }
 
   setToolbarOrder(order: ToolbarOrder): void { this.toolbar.setOrder(order) }
+  setFloating(prefs: FloatingPrefs): void { this.floating.set(prefs) }
 
   destroy(): void {
     this.toolbar.destroy()
+    this.floating.destroy()
     for (const edge of this.panelEdges) edge.destroy()
     this.column.destroy()
     this.sidePanel.destroy()
@@ -409,6 +428,8 @@ export class PdfView implements ViewInputHost {
     if (!entry) return
     this.toolbar.setPosition(index + 1, entries.length)
     this.toolbar.setBookmarked(entry.bookmarked)
+    this.floating.toolbar.setPosition(index + 1, entries.length)
+    this.floating.toolbar.setBookmarked(entry.bookmarked)
     this.sidePanel.setCurrent(entry.id)
     this.element.dataset["page"] = String(index + 1)
   }
@@ -477,6 +498,8 @@ export class PdfView implements ViewInputHost {
     this.toolbar.element.hidden = state.toolbarHidden
     if (state.toolbarHidden) this.toolbar.closePicker()
     this.toolbar.setFolded(state.toolbarFolded)
+    this.toolbar.setLocked(state.locked)
+    this.floating.setLocked(state.locked)
     this.showBarButton.hidden = !state.toolbarHidden
     this.sidePanel.setOpen(state.sidePanel)
     this.sidePanel.setLocked()
@@ -485,6 +508,7 @@ export class PdfView implements ViewInputHost {
     this.panelEdges[1]?.setOpen(state.toolPanel)
     this.search.setOpen(state.toolPanel)
     this.toolbar.setPanels(state.sidePanel, state.toolPanel)
+    this.floating.toolbar.setPanels(state.sidePanel, state.toolPanel)
     // WHY: a panel over the page moves the part of the stage where the menu shows.
     this.lasso.reposition()
   }

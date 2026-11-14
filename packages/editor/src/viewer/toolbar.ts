@@ -9,6 +9,7 @@ import { TOOLBAR_PARTS, type ToolbarOrder } from "../app/toolbar-order"
 import { ColorPicker } from "./color-picker"
 import { PinBar } from "./pin-bar"
 import { SizeSlider } from "./size-slider"
+import { placeToolbarPopup } from "./toolbar-popup"
 
 // The top bar of the PDF view (Q-A 13.4 lines 1 to 4). Every button shows an
 // icon. Its name is in the title (the Macs show it when the pointer rests) and
@@ -53,6 +54,7 @@ export interface ToolbarConfig {
   // The sync status element (a compact dot) and the cog button.
   status: HTMLElement
   settings: HTMLButtonElement
+  floating?: readonly ToolbarButtonId[]
 }
 
 function button(name: string, className: string, iconName: IconName | null): HTMLButtonElement {
@@ -94,10 +96,13 @@ export class Toolbar {
   private readonly stopPins: () => void
   private pageCount = 0
   private pageNumber = 0
+  private floating: readonly ToolbarButtonId[] | undefined
+  private sizePopup: HTMLElement | null = null
+  private stopSizePopup: (() => void) | null = null
 
   constructor(
     config: ToolbarConfig,
-    private readonly actions: ToolbarActions,
+    readonly actions: ToolbarActions,
   ) {
     this.prefs = config.prefs
     this.locked = config.locked
@@ -105,8 +110,9 @@ export class Toolbar {
     this.hidden = config.hidden
     this.order = config.order
     this.pins = config.pins
+    this.floating = config.floating
     const bar = document.createElement("header")
-    bar.className = "view-bar"
+    bar.className = this.floating ? "floating-tools" : "view-bar"
     const put = (part: BarPart, el: HTMLElement): HTMLElement => {
       this.parts.set(part, [...(this.parts.get(part) ?? []), el])
       bar.append(el)
@@ -228,7 +234,12 @@ export class Toolbar {
     })
 
     this.slider = new SizeSlider((value) => this.setSize(value))
-    put("size", this.slider.element)
+    if (this.floating) {
+      const size = button("Size", "bar-button", "size")
+      size.dataset["action"] = "floating-size"
+      size.addEventListener("click", () => this.openSize(size))
+      put("size", size)
+    } else put("size", this.slider.element)
 
     this.lockButton = button("Lock", "bar-button lock", null)
     this.lockButton.dataset["action"] = "lock"
@@ -271,6 +282,38 @@ export class Toolbar {
   destroy(): void {
     this.stopPins()
     this.picker.close()
+    this.closeSize()
+  }
+
+  setCurrent(prefs: ToolPrefs): void { this.prefs = prefs; this.render() }
+  setLocked(locked: boolean): void { this.locked = locked; this.render() }
+  setFloating(buttons: readonly ToolbarButtonId[]): void { this.floating = buttons; this.render() }
+
+  private closeSize(): void {
+    this.stopSizePopup?.()
+    this.stopSizePopup = null
+    this.sizePopup?.remove()
+    this.sizePopup = null
+  }
+
+  private openSize(anchor: HTMLElement): void {
+    if (this.sizePopup) return this.closeSize()
+    this.picker.close()
+    const box = document.createElement("div")
+    box.className = "floating-size-popup"
+    box.setAttribute("role", "dialog")
+    box.setAttribute("aria-label", "Size")
+    box.append(this.slider.element)
+    document.body.append(box)
+    this.sizePopup = box
+    placeToolbarPopup(box, anchor)
+    const outside = (event: Event): void => { if (!box.contains(event.target as Node) && !anchor.contains(event.target as Node)) this.closeSize() }
+    const key = (event: KeyboardEvent): void => { if (event.key === "Escape") { event.stopPropagation(); this.closeSize() } }
+    const resize = (): void => this.closeSize()
+    const timer = window.setTimeout(() => document.addEventListener("pointerdown", outside, true), 0)
+    window.addEventListener("resize", resize)
+    document.addEventListener("keydown", key, true)
+    this.stopSizePopup = () => { clearTimeout(timer); document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", key, true); window.removeEventListener("resize", resize) }
   }
 
   // The buttons that Settings, Toolbar hides.
@@ -289,6 +332,7 @@ export class Toolbar {
 
   closePicker(): void {
     this.picker.close()
+    this.closeSize()
   }
 
   setHistory(canUndo: boolean, canRedo: boolean): void {
@@ -412,6 +456,7 @@ export class Toolbar {
     const tool = this.sizeTool
     const next: ToolPrefs = tool === "eraser" ? { ...this.prefs, eraserSize: value } : { ...this.prefs, [tool]: { ...this.prefs[tool], width: value } }
     this.prefs = next
+    this.render()
     this.actions.change(next)
   }
 
@@ -461,10 +506,11 @@ export class Toolbar {
       this.picker.close()
       this.colorButton.setAttribute("aria-expanded", "false")
     }
+    if (!shown.has("size")) this.closeSize()
   }
 
   private arrange(): void {
-    const key = this.folded ? `folded-${this.prefs.tool}` : JSON.stringify(this.order)
+    const key = this.floating ? JSON.stringify(this.floating) : this.folded ? `folded-${this.prefs.tool}` : JSON.stringify(this.order)
     // WHY: moving a pressed slider into a new group loses its pointer capture.
     if (key === this.arrangement) return
     this.arrangement = key
@@ -474,7 +520,12 @@ export class Toolbar {
       if (id === "color" && !this.folded) for (const element of this.parts.get("pins") ?? []) group.append(element)
       if (id === "eraser") for (const element of this.parts.get("eraser-mode") ?? []) group.append(element)
     }
-    if (this.folded) {
+    if (this.floating) {
+      const group = document.createElement("span")
+      group.className = "floating-buttons"
+      for (const id of this.floating) for (const element of this.parts.get(id) ?? []) group.append(element)
+      groups.push(group)
+    } else if (this.folded) {
       const group = document.createElement("span")
       group.className = "bar-part bar-folded"
       for (const id of [this.prefs.tool, "color", "undo", "fold"] as BarPart[]) append(group, id)

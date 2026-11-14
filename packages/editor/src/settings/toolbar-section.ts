@@ -3,12 +3,15 @@ import { TOOLBAR_BUTTONS, withButton, type ToolbarButtonId } from "../app/toolba
 import { defaultToolbarOrder, TOOLBAR_PARTS, type ToolbarOrder } from "../app/toolbar-order"
 import { attachToolbarDrag } from "./toolbar-drag"
 import { settingsElement as el, type SettingsSection } from "./settings-dialog"
+import { floatingSection, type FloatingChoice } from "./floating-section"
+import { defaultFloatingPrefs } from "../app/floating-prefs"
 
 export interface ToolbarChoice {
   get(): ReadonlySet<ToolbarButtonId>
   set(hidden: ReadonlySet<ToolbarButtonId>): void
   order(): ToolbarOrder
   setOrder(order: ToolbarOrder): void
+  floating: FloatingChoice
 }
 
 export function toolbarSection(choice: ToolbarChoice): SettingsSection {
@@ -62,12 +65,14 @@ export function toolbarSection(choice: ToolbarChoice): SettingsSection {
       reset.type = "button"
       reset.dataset["action"] = "toolbar-reset"
       reset.title = "Restore the default order and show every button"
-      reset.addEventListener("click", () => { choice.set(new Set()); choice.setOrder(defaultToolbarOrder()); fill() })
+      reset.addEventListener("click", () => { choice.set(new Set()); choice.setOrder(defaultToolbarOrder()); choice.floating.set(defaultFloatingPrefs()); fill(); floating.fill() })
       const actions = el("div", "settings-actions")
       actions.append(reset)
-      body.append(el("p", "settings-note", "Drag the arrow grip to arrange the buttons. Hold first on an iPad. Uncheck a button to hide it. Files and Settings stay shown."), groups, actions)
+      body.append(el("p", "settings-note", "Drag the arrow grip to arrange the buttons. Hold first on an iPad. Uncheck a button to hide it. Files and Settings stay shown."), groups)
+      const floating = floatingSection(body, choice.floating)
+      body.append(actions)
       fill()
-      return stop
+      return () => { stop(); floating.stop() }
     },
   }
 }

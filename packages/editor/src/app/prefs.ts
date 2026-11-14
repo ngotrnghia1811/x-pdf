@@ -1,4 +1,5 @@
 import { parseRecent } from "../list/recent"
+import { parseFloatingPrefs, type FloatingPrefs } from "./floating-prefs"
 import type { PanelSide } from "./panel-width"
 import { parseToolbarOrder, type ToolbarOrder } from "./toolbar-order"
 import { cleanColor, START_PINS } from "./pins"
@@ -242,6 +243,8 @@ export function savePanelWidth(side: PanelSide, width: number | null): void {
 
 export function loadToolbarOrder(): ToolbarOrder { return parseToolbarOrder(readJson("x-pdf.toolbar-order")) }
 export function saveToolbarOrder(order: ToolbarOrder): void { writeJson("x-pdf.toolbar-order", order) }
+export function loadFloatingPrefs(): FloatingPrefs { return parseFloatingPrefs(readJson("x-pdf.floating-toolbar")) }
+export function saveFloatingPrefs(prefs: FloatingPrefs): void { writeJson("x-pdf.floating-toolbar", prefs) }
 
 export function loadOpenGroups(): Set<string> {
   const v = readJson(OPEN_GROUPS_KEY)

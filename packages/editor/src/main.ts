@@ -1,5 +1,5 @@
 import "./style.css"
-import { loadToolbarOrder, saveToolbarOrder } from "./app/prefs"
+import { loadToolbarOrder, saveToolbarOrder, loadFloatingPrefs, saveFloatingPrefs } from "./app/prefs"
 import { clientLog, startClientLog } from "./app/client-log-setup"
 import {
   deviceId,
@@ -317,6 +317,7 @@ async function boot(): Promise<void> {
         },
       },
       toolbar: {
+        floating: { get: loadFloatingPrefs, set: (prefs) => { saveFloatingPrefs(prefs); current?.view.setFloating(prefs) } },
         order: () => toolbarOrder,
         setOrder: (order) => { toolbarOrder = order; saveToolbarOrder(order); current?.view.setToolbarOrder(order) },
         get: () => hiddenButtons,
