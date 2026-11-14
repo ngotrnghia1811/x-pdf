@@ -32,6 +32,7 @@ export class SizeSlider {
       button.textContent = text
       button.dataset["action"] = delta < 0 ? "size-minus" : "size-plus"
       button.setAttribute("aria-label", delta < 0 ? "Decrease size" : "Increase size")
+      button.title = delta < 0 ? "Decrease size" : "Increase size"
       button.addEventListener("click", () => this.set(this.value + delta * this.range.step))
       return button
     }
