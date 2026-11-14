@@ -35,6 +35,7 @@ import { checkPolish4 } from "./check-editor-polish4.mjs"
 import { checkSweep } from "./check-editor-sweep.mjs"
 import { checkPen, fingerTaps } from "./check-editor-pen.mjs"
 import { checkScribble } from "./check-editor-scribble.mjs"
+import { checkPolish5 } from "./check-editor-polish5.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -1396,6 +1397,11 @@ async function checkBrowser(name, launcher, launchOptions) {
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
+    if (process.env.X_PDF_CHECK_ONLY === "polish5") {
+      await checkPolish5(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
     if (process.env.X_PDF_CHECK_ONLY === "scribble") {
       await checkScribble(name, page, shot, kit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
@@ -1917,6 +1923,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // ---- Unit 4.6 ---------------------------------------------------------------
 
     await checkScribble(name, page, shot, kit)
+    await checkPolish5(name, page, shot, kit)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {

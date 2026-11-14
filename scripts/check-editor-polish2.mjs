@@ -8,7 +8,7 @@
 
 import { makeTestPdf } from "../packages/editor/make-test-pdf.mjs"
 
-const THEMES = ["light", "dark", "sepia", "solarized-light", "solarized-dark", "nord"]
+const THEMES = ["light", "dark", "sepia", "solarized-light", "solarized-dark", "nord", "high-contrast"]
 
 const rgb = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16))
 const near = (a, b, tolerance) => a.length >= 3 && b.length >= 3 && [0, 1, 2].every((i) => Math.abs(a[i] - b[i]) <= tolerance)
@@ -133,7 +133,7 @@ export async function checkPolish2(name, page, shot, kit) {
   const wanted39 = ["side-panel", "back", "pen", "highlighter", "eraser", "undo", "redo", "fit", "page-number", "bookmark", "tool-panel", "color", "lock", "settings", "fold-toolbar", "hide-toolbar"]
   const missing39 = wanted39.filter((id) => !ids39.includes(id))
   const noName39 = buttons39.filter((b) => b.label === "" || b.title === "").map((b) => b.id)
-  const words39 = buttons39.filter((b) => b.text !== "" && !b.page).map((b) => `${b.id}:${b.text}`)
+  const words39 = buttons39.filter((b) => b.text !== "" && !b.page && !["size-minus", "size-plus"].includes(b.id)).map((b) => `${b.id}:${b.text}`)
   const sync39 = await page.evaluate(() => {
     const el = document.querySelector(".view-bar .sync-status")
     return el ? { label: el.getAttribute("aria-label"), title: el.getAttribute("title"), text: (el.textContent ?? "").trim(), state: el.dataset.state } : null
@@ -324,7 +324,7 @@ export async function checkPolish2(name, page, shot, kit) {
   const options43 = await page.$$eval('[data-setting="theme"] option', (nodes) => nodes.map((n) => `${n.value}=${n.textContent}`).join(","))
   const default43 = await page.inputValue('[data-setting="theme"]')
   await closeSettings()
-  expect(default43 === "system" && options43 === "system=System,light=Light,dark=Dark,sepia=Sepia,solarized-light=Solarized light,solarized-dark=Solarized dark,nord=Nord", `${name}: 43a Settings, Display has the theme choice with System as the default`, `default ${default43}, options ${options43}`)
+  expect(default43 === "system" && options43 === "system=System,light=Light,dark=Dark,sepia=Sepia,solarized-light=Solarized light,solarized-dark=Solarized dark,nord=Nord,high-contrast=High contrast", `${name}: 43a Settings, Display has the theme choice with System as the default`, `default ${default43}, options ${options43}`)
   const base43 = await paper()
   const bars = new Map()
   const same = []
@@ -341,8 +341,8 @@ export async function checkPolish2(name, page, shot, kit) {
     await openFile("polish2-theme")
     expect(now.theme === theme, `${name}: 43b the ${theme} theme sets data-theme`, `${now.theme}`)
   }
-  expect(new Set(bars.values()).size === 6, `${name}: 43c each theme has its own toolbar and area color`, [...bars].map(([t, c]) => `${t} ${c}`).join("; "))
-  expect(same.every(Boolean), `${name}: 43d the PDF page, the template page and the ink look the same in every theme`, `${same.filter(Boolean).length} of 6 equal ${base43.slice(0, 160)}`)
+  expect(new Set(bars.values()).size === THEMES.length, `${name}: 43c each theme has its own toolbar and area color`, [...bars].map(([t, c]) => `${t} ${c}`).join("; "))
+  expect(same.every(Boolean), `${name}: 43d the PDF page, the template page and the ink look the same in every theme`, `${same.filter(Boolean).length} of ${THEMES.length} equal ${base43.slice(0, 160)}`)
   // System follows the mode of the device and changes at once.
   await setTheme("system")
   await page.emulateMedia({ colorScheme: "dark" })

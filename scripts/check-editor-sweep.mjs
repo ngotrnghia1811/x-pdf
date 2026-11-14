@@ -31,7 +31,7 @@ const SIZES = [
   { width: 1180, height: 820 },
   { width: 1440, height: 900 },
 ]
-const THEMES = ["light", "dark"]
+const THEMES = ["light", "dark", "high-contrast"]
 // The sizes of the iPads. A button there is a touch target.
 const TOUCH_WIDTH = 1180
 const TOUCH_MIN = 44
@@ -221,10 +221,18 @@ export async function checkSweep(name, page, shot, kit) {
   await backToList()
 
   // ---- One screen: scan, then take the screenshot ---------------------------------------------
+  await openSettings("toolbar")
+  await page.evaluate(() => {
+    const key = "x-pdf.floating-toolbar"
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), x: 1, y: 1 }))
+  })
+  await page.check('[data-setting="floating-toolbar"]')
+  await closeSettings()
   let prefix = ""
   let touch = false
   const spent = { scan: 0, shot: 0 }
   const snap = async (screen, roots = []) => {
+    if (roots.includes(".view-bar")) roots = [...roots, ".floating-toolbar"]
     await page.waitForTimeout(150)
     const scanStart = Date.now()
     for (const root of roots) {
@@ -503,6 +511,9 @@ export async function checkSweep(name, page, shot, kit) {
   }
   await page.setViewportSize({ width: 820, height: 1180 })
   await setTheme("system")
+  await openSettings("toolbar")
+  await page.uncheck('[data-setting="floating-toolbar"]')
+  await closeSettings()
   page.setDefaultTimeout(30_000)
 
   // ---- The verdict --------------------------------------------------------------------------

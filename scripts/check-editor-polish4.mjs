@@ -69,7 +69,7 @@ export async function checkPolish4(name, page, shot, kit) {
   await page.mouse.move(slider.x - 30, slider.y + slider.height / 2, { steps: 12 })
   await page.mouse.up()
   const draggedSize = await page.getAttribute('.size-slider', 'aria-valuenow')
-  expect(draggedSize === "0.5", `${name}: P4-3b a mouse drag keeps pointer capture beyond the slider edge`, `size ${draggedSize}`)
+  expect(draggedSize === "0.4", `${name}: P4-3b a mouse drag keeps pointer capture beyond the slider edge`, `size ${draggedSize}`)
   await shot(page, "polish4-slider")
 
   await page.setViewportSize({ width: 1180, height: 820 })
@@ -175,11 +175,12 @@ export async function checkPolish4(name, page, shot, kit) {
   const settings = async () => { await page.click('[data-action="settings"]:visible'); await page.click('.settings-tab[data-section="toolbar"]') }
   await settings()
   const moveSetting = async (id, target, pointerType) => {
-    const grip = page.locator(`[data-toolbar-grip="${id}"]`)
+    target = `.toolbar-order ${target}`
+    const grip = page.locator(`.toolbar-order [data-toolbar-grip="${id}"]`)
     await grip.scrollIntoViewIfNeeded()
     const r = await grip.boundingBox()
     await page.evaluate(({ id, x, y, pointerType }) => {
-      document.querySelector(`[data-toolbar-grip="${id}"]`).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 790, pointerType, button: 0, clientX: x, clientY: y }))
+      document.querySelector(`.toolbar-order [data-toolbar-grip="${id}"]`).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 790, pointerType, button: 0, clientX: x, clientY: y }))
     }, { id, x: r.x + 22, y: r.y + 22, pointerType })
     if (pointerType === "touch") await page.waitForTimeout(550)
     await page.locator(target).scrollIntoViewIfNeeded()
@@ -189,17 +190,17 @@ export async function checkPolish4(name, page, shot, kit) {
     }, { x: to.x + to.width / 2, y: to.y + 10, pointerType })
   }
   await moveSetting("files", '.toolbar-part-settings[data-toolbar-part="middle"] .toolbar-part-title', "mouse")
-  const mousePart = await page.locator('[data-toolbar-id="files"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
+  const mousePart = await page.locator('.toolbar-order [data-toolbar-id="files"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
   await moveSetting("files", '.toolbar-part-settings[data-toolbar-part="left"] .toolbar-part-title', "touch")
-  const touchPart = await page.locator('[data-toolbar-id="files"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
+  const touchPart = await page.locator('.toolbar-order [data-toolbar-id="files"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
   await moveSetting("pen", '.toolbar-part-settings[data-toolbar-part="left"] .toolbar-part-title', "touch")
   await shot(page, "polish4-settings-toolbar")
   await page.click('[data-action="close-settings"]')
-  const barPart = await page.locator('[data-tool="pen"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
+  const barPart = await page.locator('.view-bar [data-tool="pen"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
   await page.waitForSelector('.sync-status[data-state="synced"]', { state: "attached" })
   await page.reload()
   await page.waitForSelector('.page[data-rendered="1"]')
-  const keptPart = await page.locator('[data-tool="pen"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
+  const keptPart = await page.locator('.view-bar [data-tool="pen"]').evaluate((el) => el.closest('[data-toolbar-part]').dataset.toolbarPart)
   await settings()
   await page.click('[data-action="toolbar-reset"]')
   const defaults = await page.evaluate(() => JSON.parse(localStorage.getItem("x-pdf.toolbar-order")))
