@@ -13,6 +13,7 @@ import type { PdfPool } from "./pdf-pool"
 import { canvasPixels } from "./render-page"
 import { detailRect } from "./detail-rect"
 import { nearestPages } from "./pinch-policy"
+import { FitReturn } from "./fit-return"
 
 // The column of pages in the PDF view: the scroll box, one surface for each
 // page of the page list, the layout, the zoom and the rendering.
@@ -30,7 +31,7 @@ const ZOOM_END_MS = 3000
 
 export interface ColumnEvents {
   // The zoom or the scale changed.
-  zoomed(zoom: number, scale: number): void
+  zoomed(zoom: number, scale: number, canReturn: boolean): void
   // The scroll box scrolled or the layout changed: the live canvas moves.
   moved(): void
   // The layout or the size of the view changed.
@@ -93,6 +94,7 @@ export class PageColumn {
   private renderErrorShown = false
   private lastIndex = -1
   private renderPriority: number | null = null
+  private readonly fitReturn = new FitReturn()
   private priorityBusy = false
   private sharpRun: { text: string; lift: number; timer: number } | null = null
   private readonly cleanups: (() => void)[] = []
@@ -142,7 +144,7 @@ export class PageColumn {
     this.zoomValue = clampZoom(saved?.zoom ?? 1)
     this.reconcile(false)
     this.restorePosition(saved?.page ?? 0, saved?.offset ?? 0)
-    this.options.events.zoomed(this.zoomValue, this.layoutValue.scale)
+    this.options.events.zoomed(this.zoomValue, this.layoutValue.scale, this.fitReturn.available)
     this.scheduleUpdate()
     this.checkPosition()
   }
@@ -262,7 +264,7 @@ export class PageColumn {
       style.width = `${rect.width}px`
       style.height = `${rect.height}px`
     })
-    this.options.events.zoomed(this.zoomValue, scale)
+    this.options.events.zoomed(this.zoomValue, scale, this.fitReturn.available)
     this.options.events.resized()
     this.scheduleDetail()
   }
@@ -278,6 +280,10 @@ export class PageColumn {
     let run = this.run
     if (!run) run = this.beginPinch(clientX, clientY)
     run.zoom = clampZoom(zoom)
+    if (Math.abs(run.zoom - run.start.zoom) >= 1e-4 && this.fitReturn.available) {
+      this.fitReturn.clear()
+      this.options.events.zoomed(this.zoomValue, this.layoutValue.scale, false)
+    }
     run.holdX = clientX - run.left
     run.holdY = clientY - run.top
     // WHY a timer: while `zooming` is true, no page renders. If an input path
@@ -369,11 +375,15 @@ export class PageColumn {
   }
 
   fitWidth(): void {
-    this.commitPinch()
+    this.zoomEnd()
+    const back = this.fitReturn.tap({ zoom: this.zoomValue, top: this.scroller.scrollTop, left: this.scroller.scrollLeft })
     const place = this.position()
-    this.zoomValue = 1
+    this.zoomValue = back?.zoom ?? 1
     this.applyLayout()
-    this.restoreAnchor(place)
+    if (back) {
+      this.scroller.scrollTop = back.top
+      this.scroller.scrollLeft = back.left
+    } else this.restoreAnchor(place)
     this.scheduleUpdate()
     this.scheduleDetail()
     this.scheduleSave()

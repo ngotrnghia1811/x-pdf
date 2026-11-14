@@ -297,8 +297,17 @@ export class Toolbar {
   }
 
   // WHY the zoom in the title: the bar has no room for a label of the zoom.
-  setZoom(zoom: number): void {
-    const text = `Fit width (zoom ${Math.round(zoom * 100)}%)`
+  setZoom(zoom: number, canReturn = false): void {
+    const text = `${canReturn ? "Return to the previous zoom" : "Fit width"} (zoom ${Math.round(zoom * 100)}%)`
+    this.fitButton.dataset["return"] = String(canReturn)
+    this.fitButton.replaceChildren(icon("fit"))
+    if (canReturn) {
+      const mark = document.createElement("span")
+      mark.className = "fit-back-mark"
+      mark.textContent = "↶"
+      mark.setAttribute("aria-hidden", "true")
+      this.fitButton.append(mark)
+    }
     this.fitButton.title = text
     this.fitButton.setAttribute("aria-label", text)
   }

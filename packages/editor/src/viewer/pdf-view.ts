@@ -201,9 +201,9 @@ export class PdfView implements ViewInputHost {
       pageList: options.pageList,
       pool: options.pool,
       events: {
-        zoomed: (zoom) => {
+        zoomed: (zoom, _scale, canReturn) => {
           this.element.dataset["zoom"] = zoom.toFixed(3)
-          this.toolbar.setZoom(zoom)
+          this.toolbar.setZoom(zoom, canReturn)
           this.lasso.reposition()
           this.tools.reposition()
         },
