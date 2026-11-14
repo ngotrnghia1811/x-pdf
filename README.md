@@ -67,11 +67,15 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - New PDFs go to the selected group. On a Mac you can also drag a PDF onto the window.
 - PDF view:
   - The stylus draws on the iPads. One or two fingers scroll. Two fingers zoom when their distance changes by 8 percent or more. Touches do nothing while the pen is down (Q-A 17.6).
-    - When one finger of two lifts, the zoom ends and the other finger scrolls. A zoom also ends 0.4 s after its last change.
+    - When one finger lifts, the zoom ends and the other finger scrolls. A pinch never starts a fling (Q-A 25.5).
+      - Resting fingers keep the zoom open. A 3 s safety timer ends a zoom when a lift event is lost.
+      - Normal one-finger and two-finger scrolling keep their fling.
     - WHY: before this fix a pinch that lifted one finger first never ended the zoom. No page rendered again, so the other pages stayed white on the iPads (Q-A 15.4, Q-A 17.6).
     - During a pinch the app scales the shown pages as one picture (a CSS transform on the page column). It does no layout and no page render per finger move (Q-A 19.2 line 7).
       - When the zoom ends, the app removes the transform, lays out the pages once and renders them sharp. The point between your fingers stays put.
-      - The pages look a little soft during the pinch and for about 0.4 s after it. The note icons, the lasso box and the text editor hide during the pinch and come back after it.
+      - The pages look soft during the pinch. The page under the fingers renders first after the lift, then nearest neighbors.
+      - The note icons, lasso box and text editor hide during the pinch. They return after the lift.
+      - Each pinch logs zoom, both scroll positions, fling state and lift-to-sharp time to the private hub client log.
       - Pen down during a pinch ends the zoom first. Ctrl+wheel, a trackpad pinch and the Safari gesture events use the same path.
   - The page takes a contact as the stylus when Safari reports a pen, when the Touch has touchType `stylus`, or when the contact is 1 px or smaller. WHY: Safari can report the stylus as a finger, for example after a color tap.
   - Pen and highlighter strokes use an even-width center line with round ends and joins (Q-A 23.3).
@@ -84,7 +88,11 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - On a Mac, a mouse or trackpad drag draws with the pen tool. Pinch or Ctrl+wheel zooms.
   - The size slider sets the size of the current tool. Each tool keeps its own size on this device.
     - The slider is at least 240 px long on the screen (Q-A 21.2).
-    - Pen 0.5 to 8, highlighter 4 to 30, eraser 4 to 40 screen px. A number under the slider shows the size. There is no color dot (Q-A 19.2 line 3).
+    - Pen runs from 0.4 to 8 and highlighter from 4 to 30, each in steps of 0.2 (Q-A 25.6).
+      - Eraser stays at 4 to 40 screen px, in steps of 1. Text size stays unchanged.
+      - Minus and plus change one step. Each button has a 44 px touch area.
+      - Pen and highlighter show one decimal. Eraser shows a whole number. Saved sizes move to the nearest step.
+      - There is no color dot (Q-A 19.2 line 3).
     - Old strokes keep their width.
   - The eraser has two modes: whole stroke and part of a stroke.
   - Highlights multiply with the PDF page. Letters stay dark, also under overlapping marks.
@@ -208,6 +216,9 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
     - The pen still draws with the last tool while the toolbar is hidden.
   - The toolbar shows icons, no words. The name of a button shows when the pointer rests on it. A screen reader reads the same name. The page number stays as text, "12 / 240".
+    - Tap Fit width to fit the page. Tap again to return to the previous zoom and scroll position (Q-A 25.6).
+      - A small back mark shows when a return is possible. Scrolling keeps the return, but a zoom change clears it.
+      - Each open PDF keeps its own return. Closing the PDF drops it. It is not saved.
     - At UI scale 100%, the toolbar wraps to at most two rows at 768, 1180 and 1200 px.
       - Each button has 44 px. A color pin is 44 px high and 28 px wide.
     - The toolbar has Left, Middle and Right parts. The Right part stays at the right edge.
@@ -216,12 +227,22 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - Right starts with Undo, Redo, Search and Export. Bookmark, Lock, Sync, Settings, Fold and Hide follow.
     - The sync status is a small dot. Its name is Synced, Syncing or Offline. The zoom in percent is in the name of the Fit button.
     - The fold button shrinks the toolbar to a small bar. It has the current tool, its color, Undo and the unfold button. Each device keeps its own fold, also after a restart.
-    - Settings, Toolbar shows the three parts. Drag an arrow grip within a part or into another part.
+    - Settings, Toolbar shows Left, Middle, Right and Floating. Drag an arrow grip to change the order.
+      - Move buttons between the three top parts. Floating has its own order and check boxes.
       - On an iPad, hold the grip first. A normal swipe scrolls the list.
       - An unchecked box hides its button. Files and Settings always stay shown, but you can move them.
       - Reset restores the default parts, order and visibility. Each device keeps its own choices.
       - A new button enters its default place when an older saved order lacks it.
     - A shortcut works when its button is hidden. For example, Cmd+Z undoes when the Undo button is hidden.
+  - Floating toolbar (Q-A 25.7): turn on "Show the floating toolbar" in Settings, Toolbar. It starts off.
+    - It starts with Pen, Highlighter, Eraser, Lasso, Color, Size, Undo and Redo. Choose its buttons under Floating.
+    - Drag its grip with a finger or mouse. The stylus taps buttons but never moves the bar.
+      - Nothing draws or scrolls when a contact starts on the bar. The bar stays inside a resized window.
+    - Rotate switches between a row and a column. Fold leaves one round button with the current tool and color.
+      - Tap the round button to unfold. Each device keeps its place, direction and fold state.
+      - The place uses window fractions, so it follows a window resize or an iPad rotation.
+    - The top toolbar stays. Both bars show the same tools, colors, Fit return mark and undo state.
+      - Color and Size open beside the floating bar. Lock hides its drawing controls. Reset restores its defaults.
   - Color and pins:
     - One color button shows the color of the current tool. A tap opens the picker: a grid of 24 colors, a color input that opens the color wheel of the system, and the Pin button.
     - A pin is a color button on the toolbar. It is 28 px wide and 44 px high, so that 6 pins fit in a row and no two pins overlap. One tap picks the color. The picker stays open after a pick. Esc, a second tap on the color button or a tap outside closes it.
@@ -459,7 +480,10 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 - Display: the theme, the UI scale and the switch "Scribble to erase".
   - Scribble to erase is on by default. The help line says "Scribble over your ink with the pen to delete it." The page keeps it in `x-pdf.scribble-erase` in local storage, so each device has its own value (Q-A 24.3 line 7).
   - WHY in Display: a new Settings section would change the tab list that `check-editor.mjs` and `check-desktop.mjs` assert.
-  - Theme: System (the default), Light, Dark, Sepia, Solarized light, Solarized dark or Nord. System follows the light or dark mode of the device and changes at once when the device changes.
+  - Theme: System, Light, Dark, Sepia, Solarized light, Solarized dark, Nord or High contrast. System is the default.
+    - System follows the light or dark mode of the device.
+    - High contrast has a black frame, white text, yellow tool and focus marks, and 2 px button borders.
+      - Its text and icon colors have contrast of at least 7:1. It never colors the PDF pages (Q-A 25.6).
   - A theme colors the toolbar, the panels, the file list, Settings, the dialogs, the menus and the area around the pages. It never changes a PDF page, a blank, lined or grid page, the ink, the page pictures or Export.
   - The colors of Sepia, Solarized light, Solarized dark and Nord come from the x-editor themes of the same name. x-editor has no plain dark theme, so Dark is its high-contrast dark theme with softer colors and a blue accent. Solarized light and Solarized dark have another accent, so that text reads at 4.5 to 1.
   - The Mac app tells the main process the area color of the theme. The next start opens the window with that color, so no white flash shows.
@@ -627,7 +651,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - 39: the icon toolbar. Rows at 1180, 1200 and 768 px, an icon and a name for each button, and the sync dot with its word.
     - 40: Fold (the 4 parts, a smaller bar, a reload, Unfold). 41: Settings, Toolbar (search, Files and the cog fixed, hide Redo and Bookmark, Cmd+Z and Cmd+Shift+Z, a reload, Reset).
     - 42: the color picker. A grid color and a color input color draw with that color. Pin, tap, right-click, a long press with the mouse and with the stylus, the limit of 12, and the highlighter with its own pins and a see-through stroke.
-    - 43: the six themes and System (`page.emulateMedia`). The frame colors change. The PDF page, a lined page and the ink keep their pixels.
+    - 43: the seven themes and System (`page.emulateMedia`). The frame colors change. PDF pages and ink keep their pixels.
     - 44: the select mode (mark, Copy, Undo, Delete with the question, Undo, all pages marked, Done, a closed panel). 45: the nested page menu (After, Before, Copy of this page, Rotate). 46: Lock.
     - The steps changed three older steps: the page menu helper opens the fold first, step 7b taps a pin (`.pin[data-color="#1f4fbf"]`) and step 16 looks for `.color-button` and `.pin`. Step 18a lists the Settings section Toolbar.
   - Unit 2.2 steps L1 to L9 (`scripts/check-editor-lasso.mjs`). All input is synthetic Pointer Events of type `pen` or `mouse`, on seeded rough paths.
@@ -666,7 +690,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - P3-6: the box of a thin line is at least 44 px high. The handle has a 44 px target at the top right corner and does not cover the menu. A mouse drag and a stylus drag on the handle move the line. A resize keeps the flat line flat.
     - P3-7: a 20 step pinch. The check counts layouts with a mutation observer on the page boxes: 0 during the moves and 1 at the end. It prints the time per move (style and layout, no paint). The pages are one scaled picture during the pinch, and the point between the fingers stays put.
     - P3-8: the visual sweep takes 31 screens at 768 x 1024, 820 x 1180, 1180 x 820 and 1440 x 900.
-      - Each size runs in Light and Dark. Overlaps above 1 px fail and name the two controls.
+      - Each size runs in Light, Dark and High contrast, with the floating toolbar on.
+      - Overlaps above 1 px fail and name the two controls. The bar parks below the panel controls.
       - Buttons under 44 px print as information. Color pins stay 28 px wide by design.
     - Run only the P3 steps with `X_PDF_CHECK_ONLY=polish3 pnpm check:editor`. Run only the sweep with `X_PDF_CHECK_ONLY=sweep`. Add `X_PDF_CHECK_BROWSER=webkit` or `chromium` to run one browser. `X_PDF_SWEEP_QUICK=1` takes one size in one theme.
     - Screenshots: `editor-<browser>-polish3-size-slider.png`, `polish3-search-notes.png`, `polish3-search-comment.png` and `polish3-lasso-handle.png`. The sweep writes `check-logs/sweep/<size>-<theme>-<screen>.png` for WebKit and `check-logs/sweep/chromium/` for Chromium.
@@ -701,6 +726,15 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Run alone with `X_PDF_CHECK_ONLY=scribble scripts/dev/cleanenv.sh pnpm check:editor`.
     - Screenshots use `editor-<browser>-scribble-before.png`, `scribble-after.png`, `scribble-zigzag-kept.png` and `scribble-settings.png`.
   - The screenshots go to `check-logs/`. Git ignores the folder.
+    - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
+      - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
+      - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
+      - P5-12 requires one hub log line for the first pinch. The isolated contexts mock log delivery and save traces.
+      - Run alone with `X_PDF_CHECK_ONLY=polish5 scripts/dev/cleanenv.sh pnpm check:editor`.
+      - Pictures use `editor-<browser>-polish5-`, then `float-row`, `float-column`, `float-folded`, `size-buttons`, `fit-back`, `high-contrast` or `high-contrast-settings`.
+      - The base pictures use 768 x 1024. Add `-1180` for 1180 x 820, then `.png`.
+    - Unit 4.7 unit tests cover the fling rule, nearest-page order, size rounding, Fit memory and floating placement.
+      - The theme tests require all High contrast text and icon pairs to meet 7:1.
     - Unit 3.1: `editor-<browser>-text-highlight-multiply.png`, `text-box.png`, `text-box-export.png`, `text-select-menu.png`, `comment-card.png` and `page-retry-note.png`.
     - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
     - Unit 1.6: `editor-<browser>-p2-*.png`: `p2-toolbar-768`, `p2-toolbar-1180`, `p2-toolbar-folded`, `p2-settings-toolbar`, `p2-color-picker`, `p2-color-picker-highlighter`, `p2-theme-<theme>-view` and `-list` for each theme, `p2-select-mode`, `p2-page-menu`, `p2-add-page-fold` and `p2-rotate-fold`.
@@ -780,7 +814,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `toolbar-buttons.ts`: the 24 toolbar buttons, their saved visibility, and the Lock, tool and fold rules. Pure code.
   - `toolbar-order.ts`: the three default parts, order migration and button moves. `panel-width.ts`: panel width limits. Pure code.
   - `pins.ts`: the start pins, add, remove and the limit of 12. Pure code. `presets.ts`: the start colors and the grid of 24 colors.
-  - `themes.ts`: the table of colors of the six themes, `resolveTheme` and the contrast rule. Pure code. `theme-apply.ts`: puts the theme on the root element and follows the device mode.
+  - `themes.ts`: the seven themes, `resolveTheme` and the contrast rule. `theme-apply.ts` applies colors and follows device mode.
+  - `floating-prefs.ts`: per-device floating controls and pure placement. `viewer/floating-toolbar.ts` reuses the toolbar controls.
 - `packages/editor/src/ink/`: the stroke format, point encoding, center line, eraser and undo per device. Pure code.
   - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
   - `scribble-detect.ts`: tells a scribble from the points of a stroke and gives the area that it covers (unit 4.6). The thresholds are named constants with a WHY comment. Pure code. It uses `convexHull` of `shape-detect.ts`.
@@ -869,6 +904,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-polish4.mjs`: the browser steps P4-1 to P4-8 of unit 4.4. They run after polish 3.
 - `scripts/check-editor-pen.mjs`: pen frames, dot size, end widths, tap logs, sharp zoom and stroked Export checks.
 - `scripts/check-editor-scribble.mjs`: the browser steps SC-1 to SC-7 of unit 4.6. It also exports the seeded word and scribble paths and the pen path helper. `check-editor.mjs` runs it and passes its helpers.
+- `scripts/check-editor-polish5.mjs`: the browser steps P5-1 to P5-15, isolated log mock, trace and two-size screenshots.
 - `packages/editor/tests/hand-paths.ts`: seeded hand-like paths for the unit tests of scribble to erase (scribbles, letters, a cursive word, loops, spirals and shapes).
 - `scripts/dev/cleanenv.sh`: isolated data paths and no-focus mode for foreground checks.
 - `scripts/check-editor-sweep.mjs`: the visual sweep and the overlap steps P3-8a to P3-8c of unit 4.2. It writes the screenshots to `check-logs/sweep/`.
