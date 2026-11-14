@@ -638,6 +638,8 @@ button,
 
 .floating-toolbar {
   position: fixed;
+  width: max-content;
+  height: max-content;
   z-index: 35;
   display: flex;
   max-width: calc(100vw - 16px);

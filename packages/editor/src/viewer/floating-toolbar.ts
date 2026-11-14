@@ -14,6 +14,7 @@ export class FloatingToolbar {
   private drag: { id: number; x: number; y: number; left: number; top: number } | null = null
   private tools: ToolPrefs
   private locked = false
+  private placeFrame = 0
 
   constructor(config: ToolbarConfig, actions: ToolbarActions) {
     this.tools = config.prefs
@@ -69,7 +70,10 @@ export class FloatingToolbar {
     // WHY: this overlay never sends page input, including a stylus on its grip (Q-A 25.7).
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "wheel"]) this.element.addEventListener(type, (event) => event.stopPropagation())
     this.element.addEventListener("touchmove", (event) => event.preventDefault(), { passive: false })
-    this.observer = new ResizeObserver(() => this.place())
+    this.observer = new ResizeObserver(() => {
+      cancelAnimationFrame(this.placeFrame)
+      this.placeFrame = requestAnimationFrame(this.place)
+    })
     this.observer.observe(this.element)
     window.addEventListener("resize", this.place)
     this.paint()
@@ -78,7 +82,7 @@ export class FloatingToolbar {
   set(prefs: FloatingPrefs): void { this.prefs = prefs; this.toolbar.setFloating(this.buttons()); this.paint() }
   setCurrent(prefs: ToolPrefs): void { this.tools = prefs; this.toolbar.setCurrent(prefs); this.paintTool() }
   setLocked(locked: boolean): void { this.locked = locked; this.toolbar.setLocked(locked); this.paintTool() }
-  destroy(): void { this.observer.disconnect(); window.removeEventListener("resize", this.place); this.toolbar.destroy(); this.element.remove() }
+  destroy(): void { this.observer.disconnect(); cancelAnimationFrame(this.placeFrame); window.removeEventListener("resize", this.place); this.toolbar.destroy(); this.element.remove() }
 
   private buttons(): FloatingPrefs["buttons"] { return this.prefs.order.filter((id) => this.prefs.buttons.includes(id)) }
   private change(prefs: FloatingPrefs): void { this.prefs = prefs; saveFloatingPrefs(prefs); this.toolbar.closePicker(); this.paint() }
