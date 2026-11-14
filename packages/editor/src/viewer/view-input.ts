@@ -1,6 +1,7 @@
 import { TouchLog, sameContact, type ContactKind, type PointerContact } from "../input/contact-kind"
 import { FingerTaps, MULTI_TAP_GAP_MS, TAP_MAX_MOVE_PX } from "../input/finger-taps"
 import { clientLog } from "../app/client-log-setup"
+import { canFling } from "./pinch-policy"
 
 // Two fingers zoom only after their distance changes by this part. Below it
 // they scroll. 8 percent is about 16 px for fingers 200 px apart.
@@ -75,6 +76,7 @@ export class ViewInput {
   private pinch: { distance: number; zoom: number; cx: number; cy: number; zooming: boolean } | null = null
   private velocity = { x: 0, y: 0, time: 0 }
   private inertiaFrame = 0
+  private touchZoomed = false
   // The pointerdown of a finger that may become a tap. A second finger or a
   // move clears it.
   private tapCandidate: PointerEvent | null = null
@@ -233,6 +235,11 @@ export class ViewInput {
   private touchCancel(id: number): void {
     this.taps.pointerCancel(id)
     this.touches.delete(id)
+    if (this.mode === "pinch") {
+      this.host.zoomEnd()
+      this.pinch = null
+      this.mode = "scroll"
+    }
     this.resetTouchMode()
   }
 
@@ -240,6 +247,7 @@ export class ViewInput {
     // The palm rule: no touch counts while the stylus draws.
     if (this.drawPointer !== null) return
     this.stopInertia()
+    if (this.touches.size === 0) this.touchZoomed = false
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
     this.tapCandidate = this.touches.size === 1 ? e : null
     this.taps.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp)
@@ -316,6 +324,7 @@ export class ViewInput {
         this.pinch.zoom = this.host.zoom()
         return
       }
+      this.touchZoomed = true
       this.host.zoomTo((this.pinch.zoom * distance) / this.pinch.distance, cx, cy)
     }
   }
@@ -341,7 +350,7 @@ export class ViewInput {
     const tap = this.tapCandidate
     this.tapCandidate = null
     if (tap && tap.pointerId === e.pointerId && this.mode === "pending" && e.timeStamp - tap.timeStamp < 600) this.host.fingerTap(e)
-    if (this.mode === "scroll" && e.timeStamp - this.velocity.time < 80) this.startInertia(this.velocity.x, this.velocity.y)
+    if (canFling(this.touchZoomed, this.mode === "scroll", e.timeStamp - this.velocity.time)) this.startInertia(this.velocity.x, this.velocity.y)
     this.resetTouchMode()
   }
 

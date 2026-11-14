@@ -12,6 +12,7 @@ import { needsRender } from "./render-plan"
 import type { PdfPool } from "./pdf-pool"
 import { canvasPixels } from "./render-page"
 import { detailRect } from "./detail-rect"
+import { nearestPages } from "./pinch-policy"
 
 // The column of pages in the PDF view: the scroll box, one surface for each
 // page of the page list, the layout, the zoom and the rendering.
@@ -25,7 +26,7 @@ import { detailRect } from "./detail-rect"
 // A stroke starts only on a page or this close to it, in CSS pixels.
 const PAGE_EDGE_PX = 24
 // The longest time that a zoom can stay open with no zoom step.
-const ZOOM_END_MS = 400
+const ZOOM_END_MS = 3000
 
 export interface ColumnEvents {
   // The zoom or the scale changed.
@@ -91,6 +92,9 @@ export class PageColumn {
   private detailTimer = 0
   private renderErrorShown = false
   private lastIndex = -1
+  private renderPriority: number | null = null
+  private priorityBusy = false
+  private sharpRun: { text: string; lift: number; timer: number } | null = null
   private readonly cleanups: (() => void)[] = []
 
   constructor(private readonly options: ColumnOptions) {
@@ -144,6 +148,7 @@ export class PageColumn {
   }
 
   destroy(): void {
+    this.finishSharp(null)
     this.savePosition()
     for (const cleanup of this.cleanups) cleanup()
     cancelAnimationFrame(this.updateFrame)
@@ -277,7 +282,7 @@ export class PageColumn {
     run.holdY = clientY - run.top
     // WHY a timer: while `zooming` is true, no page renders. If an input path
     // misses its zoomEnd, the pages stay white (Q-A 15.4, 17.6). The timer
-    // ends the zoom 400 ms after the last zoom step in any case.
+    // ends the zoom after 3 s without a change (Q-A 25.5).
     clearTimeout(this.zoomEndTimer)
     this.zoomEndTimer = window.setTimeout(() => {
       if (this.zooming) this.zoomEnd()
@@ -307,6 +312,7 @@ export class PageColumn {
       holdY: clientY - box.top,
     }
     this.run = run
+    this.finishSharp(null)
     this.zooming = true
     clearTimeout(this.detailTimer)
     this.surfaces.forEach((surface) => surface.detail.cancel())
@@ -341,6 +347,10 @@ export class PageColumn {
     }
     this.scroller.scrollLeft = frame.scrollLeft
     this.scroller.scrollTop = frame.scrollTop
+    this.renderPriority = pageAt(this.layoutValue, frame.scrollLeft + run.holdX, frame.scrollTop + run.holdY)
+    const number = (value: number): string => value.toFixed(2)
+    const text = `zoom ${number(run.start.zoom)} -> ${number(run.zoom)}, scrollTop ${number(run.view.scrollTop)} -> ${number(this.scroller.scrollTop)}, scrollLeft ${number(run.view.scrollLeft)} -> ${number(this.scroller.scrollLeft)}, fling no`
+    this.sharpRun = { text, lift: performance.now(), timer: window.setTimeout(() => this.finishSharp(null), 8000) }
     // WHY: a scroll that does not change fires no scroll event. The overlays
     // must still find their place before they show again.
     this.options.events.moved()
@@ -490,6 +500,14 @@ export class PageColumn {
 
   // ---- Rendering -----------------------------------------------------------------------------
 
+  private finishSharp(ms: number | null): void {
+    const run = this.sharpRun
+    if (!run) return
+    clearTimeout(run.timer)
+    this.sharpRun = null
+    clientLog.add("pinch", `${run.text}, lift to sharp ${ms === null ? "unavailable" : `${Math.round(ms)} ms`}`)
+  }
+
   scheduleUpdate(): void {
     if (this.updateFrame) return
     this.updateFrame = requestAnimationFrame(() => {
@@ -585,11 +603,21 @@ export class PageColumn {
           const found = this.options.pool.find(surface.entry.source)
           found?.pdf.releasePage(found.index)
         }
-        return
       }
+    })
+    if (this.zooming || this.priorityBusy) return
+    const ordered = this.renderPriority === null ? [...wanted] : nearestPages([...wanted], this.renderPriority)
+    for (const index of ordered) {
+      const surface = this.surfaces[index]
+      if (!surface) continue
       const pixelsPerUnit = this.scaleOf(surface)
-      if (!needsRender({ zooming: this.zooming, waiting: surface.waiting, failed: surface.failed, wanted: pixelsPerUnit, shown: surface.pixelsPerUnit, rendering: surface.renderingPpu })) return
-      surface.render(this.options.pool, pixelsPerUnit).catch((error: unknown) => {
+      if (!needsRender({ zooming: this.zooming, waiting: surface.waiting, failed: surface.failed, wanted: pixelsPerUnit, shown: surface.pixelsPerUnit, rendering: surface.renderingPpu })) continue
+      const sharp = this.sharpRun
+      const serial = this.renderPriority !== null
+      if (serial) this.priorityBusy = true
+      void surface.render(this.options.pool, pixelsPerUnit).then((result) => {
+        if (result === "done" && sharp && this.sharpRun === sharp) this.finishSharp(performance.now() - sharp.lift)
+      }).catch((error: unknown) => {
         const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
         // WHY a log line for each failure: the hub log tells what happened on an iPad.
         clientLog.add("render-failed", `page ${index + 1}, ${text}`)
@@ -598,7 +626,14 @@ export class PageColumn {
         if (this.renderErrorShown) return
         this.renderErrorShown = true
         this.options.events.error(`Page ${index + 1} did not render: ${text}`)
+      }).finally(() => {
+        if (serial) {
+          this.priorityBusy = false
+          this.scheduleUpdate()
+        }
       })
-    })
+      if (serial) return
+    }
+    this.renderPriority = null
   }
 }
