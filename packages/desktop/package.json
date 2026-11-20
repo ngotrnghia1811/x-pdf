@@ -13,10 +13,14 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@types/ws": "^8.18.2",
     "electron": "^44.4.3",
     "electron-builder": "^26.15.3",
     "vite": "^8.3.6",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "ws": "^8.22.1",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33"
   },
   "build": {
     "appId": "com.x-pdf.app",

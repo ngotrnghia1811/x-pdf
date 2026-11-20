@@ -13,4 +13,8 @@ done < <(compgen -e)
 export X_PDF_BACKGROUND=1
 export X_PDF_DATA_DIR="$space/hub"
 export X_PDF_TEST_TRASH_DIR="$space/trash"
+# WHY an empty folder: the diagram bridge of the Mac app must never find the
+# real OpenChamber workspaces of the user in a check (unit 4.8).
+mkdir -p "$space/diagram-roots"
+export X_PDF_DIAGRAM_ROOTS="$space/diagram-roots"
 "$@"

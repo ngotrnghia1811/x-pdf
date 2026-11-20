@@ -1,4 +1,5 @@
 import { mkdir, readFile, rename } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent } from "electron"
 import type { DesktopSettings, HostCommand, HostState } from "../../../editor/src/host/host-api"
@@ -8,6 +9,8 @@ import { appPaths, homeDir, localHostName, setUpUserData } from "./app-paths"
 import { registerAppScheme, serveAppFiles } from "./app-protocol"
 import { enterBackgroundMode } from "./background-mode"
 import { createWindow, isAppPage } from "./create-window"
+import { DiagramBridge } from "./diagrams/bridge"
+import { scanRoots } from "./diagrams/scan"
 import { defaultSettings, isHubAddress, loadSettings, saveSettings } from "./desktop-settings"
 import { FolderAgent } from "./folder-agent"
 import { hostConfig, hubHost } from "./hub-address"
@@ -40,6 +43,22 @@ const copied: { width: number; height: number }[] = []
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+// The diagram bridge (unit 4.8): links the oc2 workspaces of this Mac to the hub.
+// WHY a restart on a change of the hub: it must follow the address of the hub.
+let bridge: DiagramBridge | null = null
+
+async function restartBridge(): Promise<void> {
+  const old = bridge
+  bridge = null
+  await old?.stop()
+  const roots = scanRoots(process.env, homeDir(), paths.test)
+  // WHY none: a test run, or a Mac with no workspace folder, has nothing to link.
+  if (roots.length === 0) return
+  const config = hostConfig(settings, hub.ports.http)
+  bridge = new DiagramBridge({ mac: localHostName() ?? os.hostname(), roots, hubHttp: config.hubHttp, hubWs: config.hubWs, log: (line) => console.log(line) })
+  bridge.start()
 }
 
 function state(): HostState {
@@ -97,6 +116,7 @@ async function setSettings(change: Partial<DesktopSettings>): Promise<HostState>
   settings = next
   if (settings.runHub) await hub.start()
   else await hub.stop()
+  if (reload) await restartBridge()
   // WHY no move of the old files: a change of the folder writes the library
   // into the new folder and leaves the old folder as it is.
   if (newFolder) await agent.setRoot(settings.folderPath)
@@ -224,6 +244,7 @@ app.on("will-quit", (event) => {
   stopping = true
   event.preventDefault()
   agent.stop()
+  void bridge?.stop().catch(() => undefined)
   // WHY exit and not quit: a second quit after preventDefault did not end
   // the app in Electron 44. The windows are closed at this point.
   void hub.stop().finally(() => app.exit(0))
@@ -234,6 +255,7 @@ void app.whenReady().then(async () => {
   registerIpc()
   setAppMenu({ openFiles: () => void openFiles(), command })
   if (settings.runHub) await hub.start()
+  await restartBridge()
   await agent.setRoot(settings.folderPath)
   openWindow()
 })
