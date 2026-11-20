@@ -209,7 +209,7 @@ function writeDiagram(folder, slug, { title, version, drawn = true, scene = null
 }
 
 // A COPY of the real scene. The real file is only read.
-function architectureScene() {
+export function architectureScene() {
   if (existsSync(REAL_SCENE)) return JSON.parse(readFileSync(REAL_SCENE, "utf8"))
   return sceneOf(Array.from({ length: 90 }, (_, i) => rect(`arch-${i}`, (i % 10) * 180, Math.floor(i / 10) * 100, `box ${i}`)))
 }
@@ -273,7 +273,7 @@ const folderRow = (kind, name) => `.row.diagram-folder.diagram-${kind}[data-name
 const diagramRow = (title) => `.row.diagram[data-name="${title}"]`
 
 // Opens a Mac folder and a project folder when they are closed.
-async function openFolders(page, mac, project) {
+export async function openFolders(page, mac, project) {
   await page.waitForSelector(folderRow("mac", mac), { timeout: 20_000 })
   const macOpen = await page.getAttribute(`${folderRow("mac", mac)} .row-main`, "aria-expanded")
   if (macOpen !== "true") await page.click(`${folderRow("mac", mac)} .row-main`)
@@ -345,7 +345,7 @@ export async function selectFreedraw(page) {
 // WHY not the request log of the context: the service worker loads every file of the app shell once.
 const pageLoaded = (page, part) => page.evaluate((part) => performance.getEntriesByType("resource").some((entry) => entry.name.includes(part)), part)
 
-const canvasBox = (page) => page.evaluate(() => {
+export const canvasBox = (page) => page.evaluate(() => {
   const r = document.querySelector(".diagram-view canvas.interactive").getBoundingClientRect()
   return { x: r.left, y: r.top, w: r.width, h: r.height }
 })

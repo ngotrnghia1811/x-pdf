@@ -22,6 +22,7 @@ import { _electron, chromium } from "playwright"
 import { checkDesktopItems } from "./check-desktop-items.mjs"
 import { checkDesktopPictures } from "./check-desktop-picture.mjs"
 import { checkDesktopMarkdown } from "./check-desktop-markdown.mjs"
+import { checkDesktopDiagrams, prepareDesktopDiagrams } from "./check-desktop-diagrams.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -223,6 +224,9 @@ async function startMac(mac, executable, args = [DESKTOP_DIR]) {
     X_PDF_BACKGROUND: "1",
     X_PDF_HTTPS_PORT: String(HTTPS_PORT),
     X_PDF_HTTP_PORT: String(HTTP_PORT),
+    // WHY an empty value: the diagram bridge of the app finds no project, so it never reads
+    // a real workspace of the user. Only the diagrams step sets roots (a throwaway folder).
+    X_PDF_DIAGRAM_ROOTS: mac.diagramRoots ?? "",
   }
   mac.app = await _electron.launch({ executablePath: executable, args, env, cwd: ROOT, timeout: 60_000 })
   const pid = mac.app.process().pid
@@ -440,6 +444,7 @@ const base = mkdtempSync(path.join(os.tmpdir(), "x-pdf-check-desktop-"))
 let A = null
 let B = null
 let browser = null
+let diagrams = null
 const samples = {}
 
 async function main() {
@@ -468,8 +473,21 @@ async function main() {
 
   // 1. A starts with the hub on.
   console.log("\n--- app A ---")
+  // WHY before the start: the roots of the diagram bridge go into the environment of the app.
+  if (process.env.X_PDF_CHECK_ONLY === "diagrams") {
+    diagrams = await prepareDesktopDiagrams(base)
+    A.diagramRoots = diagrams.root
+  }
   await startMac(A, electron)
   const a = A.page
+  if (process.env.X_PDF_CHECK_ONLY === "diagrams") {
+    await startMac(B, electron)
+    await checkDesktopDiagrams(A, B, { expect, until, shot, hub: HUB }, diagrams)
+    expect([...A.problems, ...B.problems].length === 0, "DG7 no page or console error", [...A.problems, ...B.problems].join(" | "))
+    stopFocusWatch()
+    expect(focus.samples > 0 && focus.hits.length === 0, "20 the apps of this check never became the front app", `${focus.samples} samples, taken focus ${focus.hits.length}, ${[...focus.names.keys()].join(", ")}`)
+    return
+  }
   if (process.env.X_PDF_CHECK_ONLY === "markdown") {
     await startMac(B, electron)
     await checkDesktopMarkdown(A, B, { base, logDir: LOG_DIR, library, selectGroup, answerAsk, openPdf, until, expect, shot })
@@ -938,6 +956,15 @@ async function main() {
   await checkDesktopItems(A, a3, shot, { makePdf, library, openPdf, until, expect, sha256, openSettings, closeSettings, pdfLib })
   await checkDesktopPictures(A, a3, shot, { makePdf, library, openPdf, until, expect, sha256, openSettings, closeSettings, pdfLib, logDir: LOG_DIR })
   await checkDesktopMarkdown(A, B, { base, logDir: LOG_DIR, library, selectGroup, answerAsk, openPdf, until, expect, shot })
+  // Unit 4.8: A restarts with the roots of a throwaway project folder, so its bridge has diagrams to link.
+  console.log("\n--- diagrams ---")
+  diagrams = await prepareDesktopDiagrams(base)
+  A.diagramRoots = diagrams.root
+  await stopMac(A)
+  await startMac(A, electron)
+  await library(A.page)
+  await library(B.page)
+  await checkDesktopDiagrams(A, B, { expect, until, shot, hub: HUB }, diagrams)
   const listing = tree(A.folder, true)
   writeFileSync(path.join(LOG_DIR, "desktop-A-folder-tree.txt"), `${listing.join("\n")}\n`)
   report("PASS", "16 screenshots and the folder tree", `${path.join(LOG_DIR, "desktop-A-file-list.png")}, desktop-A-settings.png, desktop-A-settings-about.png, desktop-B-file-list.png, desktop-A-folder-tree.txt`)
@@ -992,6 +1019,7 @@ try {
   if (browser) await browser.close().catch(() => undefined)
   await stopMac(B).catch(() => undefined)
   await stopMac(A).catch(() => undefined)
+  await diagrams?.stop().catch(() => undefined)
   rmSync(base, { recursive: true, force: true })
 }
 
