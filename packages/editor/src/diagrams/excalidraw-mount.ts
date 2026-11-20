@@ -20,6 +20,8 @@ export interface DiagramEditor {
   load(text: string): void
   // The PNG of the scene, like the tab makes it, or null for an empty diagram.
   picture(): Promise<Uint8Array | null>
+  // The view of the canvas. The check reads it to see that a finger scrolls.
+  state(): { scrollX: number; scrollY: number; zoom: number; penMode: boolean }
   undo(): void
   redo(): void
   setTheme(theme: "light" | "dark"): void
@@ -72,6 +74,65 @@ function readScene(text: string): Scene {
   }
 }
 
+// One finger scrolls and two fingers zoom (Q-A 5.3 line 1). WHY our own code:
+// with the pen tool and pen mode on, Excalidraw does not scroll for one finger
+// and does not zoom for a pinch. The listeners sit on the host, below the root
+// of the page, so FingerTaps still sees every touch first.
+function touchGestures(host: HTMLElement, api: () => ExcalidrawImperativeAPI): () => void {
+  const touches = new Map<number, { x: number; y: number }>()
+  const down = (event: Event): void => {
+    const e = event as PointerEvent
+    if (e.pointerType !== "touch" || !(e.target instanceof HTMLCanvasElement) || !api().getAppState().penMode) return
+    // WHY: Excalidraw must not see this touch. It would start a selection or a stroke.
+    e.stopPropagation()
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  }
+  const move = (event: Event): void => {
+    const e = event as PointerEvent
+    const before = touches.get(e.pointerId)
+    if (e.pointerType !== "touch" || !before) return
+    e.stopPropagation()
+    const state = api().getAppState()
+    const other = [...touches.entries()].find(([id]) => id !== e.pointerId)?.[1]
+    const now = { x: e.clientX, y: e.clientY }
+    let zoom = state.zoom.value as number
+    let scrollX = state.scrollX
+    let scrollY = state.scrollY
+    if (!other) {
+      scrollX += (now.x - before.x) / zoom
+      scrollY += (now.y - before.y) / zoom
+    } else {
+      const oldDistance = Math.hypot(before.x - other.x, before.y - other.y) || 1
+      const newDistance = Math.hypot(now.x - other.x, now.y - other.y) || 1
+      const oldMid = { x: (before.x + other.x) / 2, y: (before.y + other.y) / 2 }
+      const newMid = { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 }
+      const next = Math.min(30, Math.max(0.1, zoom * (newDistance / oldDistance)))
+      // The scene point under the old middle stays under the new middle.
+      const sceneX = (oldMid.x - state.offsetLeft) / zoom - scrollX
+      const sceneY = (oldMid.y - state.offsetTop) / zoom - scrollY
+      scrollX = (newMid.x - state.offsetLeft) / next - sceneX
+      scrollY = (newMid.y - state.offsetTop) / next - sceneY
+      zoom = next
+    }
+    touches.set(e.pointerId, now)
+    api().updateScene({ appState: { scrollX, scrollY, zoom: { value: zoom as never } } as never })
+  }
+  const up = (event: Event): void => {
+    const e = event as PointerEvent
+    if (touches.delete(e.pointerId)) e.stopPropagation()
+  }
+  host.addEventListener("pointerdown", down, true)
+  host.addEventListener("pointermove", move, true)
+  host.addEventListener("pointerup", up, true)
+  host.addEventListener("pointercancel", up, true)
+  return () => {
+    host.removeEventListener("pointerdown", down, true)
+    host.removeEventListener("pointermove", move, true)
+    host.removeEventListener("pointerup", up, true)
+    host.removeEventListener("pointercancel", up, true)
+  }
+}
+
 function blobBytes(blob: Blob): Promise<Uint8Array> {
   return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer))
 }
@@ -83,7 +144,8 @@ export async function mountDiagram(host: HTMLElement, options: MountOptions): Pr
   let rerender: () => void = () => undefined
   const ready = new Promise<ExcalidrawImperativeAPI>((resolve) => {
     const root = createRoot(host)
-    const touch = navigator.maxTouchPoints > 0
+    // WHY three tests: Safari on an iPad reports touch points, and the engines of the checks report only the touch event.
+    const touch = navigator.maxTouchPoints > 0 || "ontouchstart" in window || window.matchMedia("(any-pointer: coarse)").matches
     const render = (): void =>
       root.render(
         createElement(
@@ -120,15 +182,16 @@ export async function mountDiagram(host: HTMLElement, options: MountOptions): Pr
     // WHY a property on the event: Excalidraw reads event.pressure at the pointer down and at each move.
     Object.defineProperty(pointer, "pressure", { value: EVEN_PRESSURE, configurable: true })
   }
-  window.addEventListener("pointerdown", even, true)
-  window.addEventListener("pointermove", even, true)
+  // WHY the pointer up too: Excalidraw adds the last point of a stroke with the pressure of that event, and it is 0.
+  const events = ["pointerdown", "pointermove", "pointerup"] as const
+  for (const type of events) window.addEventListener(type, even, true)
   cleanups.push(() => {
-    window.removeEventListener("pointerdown", even, true)
-    window.removeEventListener("pointermove", even, true)
+    for (const type of events) window.removeEventListener(type, even, true)
   })
 
   const api = await ready
   const current = (): ExcalidrawImperativeAPI => api
+  cleanups.push(touchGestures(host, current))
   const fit = (): void => void requestAnimationFrame(() => current().scrollToContent(undefined, { fitToContent: true, animate: false }))
   fit()
 
@@ -176,6 +239,10 @@ export async function mountDiagram(host: HTMLElement, options: MountOptions): Pr
         // WHY: a failed picture never fails a save (the Diagrams tab does the same).
         return null
       }
+    },
+    state() {
+      const state = current().getAppState()
+      return { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom.value, penMode: state.penMode }
     },
     undo: () => key(false),
     redo: () => key(true),

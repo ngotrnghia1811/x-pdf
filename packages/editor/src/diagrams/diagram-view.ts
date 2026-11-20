@@ -1,4 +1,5 @@
 import { clientLog } from "../app/client-log-setup"
+import { testHooks } from "../app/test-hooks"
 import { FingerTaps, MULTI_TAP_GAP_MS } from "../input/finger-taps"
 import { el } from "../list/row-parts"
 import type { DiagramEntry } from "./diagram-model"
@@ -156,6 +157,7 @@ export class DiagramView {
       this.editor.destroy()
       return
     }
+    if (testHooks().diagramProbe) (globalThis as { __xPdfDiagram?: DiagramEditor }).__xPdfDiagram = this.editor
     this.baseline = this.editor.signature()
     this.loadedSha = draft ? "" : entry.sha
     this.loadedVersion = draft ? draft.base : entry.version

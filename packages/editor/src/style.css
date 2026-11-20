@@ -2313,3 +2313,10 @@ button,
   color: var(--muted);
   text-align: center;
 }
+
+/* WHY: the shape library of Excalidraw links to a web site. x-pdf loads nothing
+   from a network host in a diagram (Q-A 2:1.5 line 10). */
+.diagram-editor .sidebar-trigger,
+.diagram-editor .default-sidebar-trigger {
+  display: none;
+}

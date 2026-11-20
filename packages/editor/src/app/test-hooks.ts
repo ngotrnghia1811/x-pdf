@@ -9,6 +9,9 @@ export interface PageTestHooks {
   fault?: "hang" | "fail" | null
   // The time limit of a render, in ms. It shortens the wait of the check.
   renderTimeoutMs?: number
+  // True: the open diagram puts its editor on `window.__xPdfDiagram`, so the
+  // check can read the scene and the view of the canvas (unit 4.8).
+  diagramProbe?: boolean
 }
 
 export function testHooks(): PageTestHooks {

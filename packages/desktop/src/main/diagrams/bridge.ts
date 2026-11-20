@@ -106,6 +106,8 @@ export class DiagramBridge {
   private async round(): Promise<void> {
     // WHY wait for the first sync: an empty room that did not load yet would make
     // the bridge write every entry again, or delete the ones that it did not see.
+    // WHY a push: y-websocket waits up to 30 s between two tries. A tick of a few seconds is faster.
+    if (!this.stopped && this.link && !this.link.connected) this.link.reconnectNow()
     if (this.stopped || !this.link?.synced) return
     const [projects, workspaces] = [await scanProjects(this.options.roots), await scanWorkspaces(this.options.roots)]
     const source = new DiagramSource(workspaces, this.options.request)
