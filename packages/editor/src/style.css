@@ -2315,8 +2315,10 @@ button,
 }
 
 /* WHY: the shape library of Excalidraw links to a web site. x-pdf loads nothing
-   from a network host in a diagram (Q-A 2:1.5 line 10). */
-.diagram-editor .sidebar-trigger,
-.diagram-editor .default-sidebar-trigger {
+   from a network host in a diagram (Q-A 2:1.5 line 10).
+   WHY the extra class: Excalidraw sets `.excalidraw .sidebar-trigger { display: flex }`
+   and its style sheet loads after this one, so an equal rule would lose. */
+.diagram-editor .excalidraw .sidebar-trigger,
+.diagram-editor .excalidraw .default-sidebar-trigger {
   display: none;
 }
