@@ -19,6 +19,7 @@
 - Keep PDF files outside the Yjs document, under a SHA-256 fingerprint.
 - Draw pen and highlighter strokes as a round-pen line: a center line with even width, round ends and round corners. The stylus sends no pressure (Q-A 5.2, Q-A 23.3).
 - Put every user setting in the Settings window behind the cog button (Q-A 6.3).
+- Excalidraw 0.18.1 for diagrams only.
 
 ## Checks
 

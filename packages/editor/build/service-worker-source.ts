@@ -10,11 +10,20 @@
 // - activate removes the caches of older builds.
 //
 // The PDFs and the ink are not in this cache. They are in IndexedDB.
+//
+// The Excalidraw font Xiaolai (Chinese handwriting, 12 MB, 209 files) stays
+// out of the app shell. WHY: each new build would load 12 MB again. The page
+// loads one of its files only when a diagram has such text. The worker keeps
+// that file in the cache "x-pdf-fonts", which no build deletes (unit 4.8).
+
+export const RUNTIME_FONTS = "/excalidraw-assets/fonts/Xiaolai/"
 
 export function serviceWorkerSource(buildId: string, files: string[]): string {
   return `// x-pdf service worker. Build ${buildId}.
 const PREFIX = "x-pdf-shell-"
 const CACHE = PREFIX + ${JSON.stringify(buildId)}
+const FONT_CACHE = "x-pdf-fonts"
+const RUNTIME_FONTS = ${JSON.stringify(RUNTIME_FONTS)}
 const FILES = ${JSON.stringify(files)}
 const FILE_SET = new Set(FILES)
 
@@ -41,6 +50,17 @@ self.addEventListener("fetch", (event) => {
   const path = url.pathname
   if (request.mode === "navigate" && (path === "/" || path === "/index.html")) {
     event.respondWith(caches.open(CACHE).then((cache) => cache.match("/index.html")).then((hit) => hit || fetch(request)))
+    return
+  }
+  if (path.startsWith(RUNTIME_FONTS)) {
+    event.respondWith(
+      caches.open(FONT_CACHE).then((cache) =>
+        cache.match(path).then((hit) => hit || fetch(request).then((response) => {
+          if (response.ok) cache.put(path, response.clone())
+          return response
+        })),
+      ),
+    )
     return
   }
   if (FILE_SET.has(path)) {

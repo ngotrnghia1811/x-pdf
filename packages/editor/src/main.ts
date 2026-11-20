@@ -41,6 +41,9 @@ import { deletePdfBytes, getPdfBytes, hasPdfBytes, putPdfBytes, sha256Hex } from
 import { askPersist, storageFacts } from "./storage/storage-facts"
 import { deleteThumb } from "./storage/thumb-store"
 import { deleteInkDoc, inkDbName, LIBRARY_DB, openStoredDoc, type StoredDoc } from "./storage/yjs-stores"
+import { deviceLabel } from "./diagrams/device-label"
+import { DiagramSync } from "./diagrams/diagram-sync"
+import { DiagramView } from "./diagrams/diagram-view"
 import { HubSync } from "./sync/hub-sync"
 import { LiveShare } from "./sync/live-share"
 import { syncServerUrl } from "./sync/room-link"
@@ -89,7 +92,12 @@ interface OpenView {
 // no screen must show in the colors of another theme.
 applyUiScale(loadUiScale())
 // The Mac app also gets the area color, for the background of its window.
-const theme = new ThemeController((name) => void host()?.setWindowColor(THEMES[name].pageBg).catch(() => undefined))
+// WHY a set: the open diagram follows the theme (Q-A 2:1.5), and it lives inside boot().
+const themeListeners = new Set<(scheme: "light" | "dark") => void>()
+const theme = new ThemeController((name) => {
+  void host()?.setWindowColor(THEMES[name].pageBg).catch(() => undefined)
+  for (const listener of themeListeners) listener(THEMES[name].scheme)
+})
 
 function keeperFile(file: FileInfo): KeeperFile {
   return { id: file.id, name: file.name, sha256: file.sha256, trashed: file.trashedAt !== null }
@@ -130,6 +138,8 @@ async function boot(): Promise<void> {
   let routeToken = 0
   // A PDF that the user tapped while its bytes were not here yet.
   let pendingOpen: string | null = null
+  // The open diagram (unit 4.8). Only one of `current` and this is set.
+  let currentDiagram: DiagramView | null = null
 
   const hub = await HubSync.start(
     library,
@@ -158,11 +168,28 @@ async function boot(): Promise<void> {
     },
     config ? { serverUrl: config.hubWs, filesBase: config.hubHttp } : { serverUrl: syncServerUrl(location) },
   )
+  // The oc2 diagrams of the Macs (unit 4.8). A failure here must not stop the PDFs.
+  let diagrams: DiagramSync | null = null
+  try {
+    diagrams = await DiagramSync.start({
+      link: config ? { serverUrl: config.hubWs, filesBase: config.hubHttp } : { serverUrl: syncServerUrl(location) },
+      device: deviceLabel(device, host() !== null),
+    })
+  } catch (error) {
+    message(`Diagrams are off: ${errorText(error)}`)
+  }
+  themeListeners.add((scheme) => currentDiagram?.setTheme(scheme))
   // WHY: after a sleep of the iPad or a change of the Wi-Fi, wait for no backoff.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") hub.reconnectNow()
+    if (document.visibilityState === "visible") {
+      hub.reconnectNow()
+      diagrams?.reconnectNow()
+    }
   })
-  window.addEventListener("online", () => hub.reconnectNow())
+  window.addEventListener("online", () => {
+    hub.reconnectNow()
+    diagrams?.reconnectNow()
+  })
 
   // The date of the last change of each PDF (Q-A 7.5).
   const stamps = new ChangeStamp((fileId, time) => library.markChanged(fileId, time), {
@@ -368,6 +395,7 @@ async function boot(): Promise<void> {
     readBytes: getPdfBytes,
     openSettings: () => settings.open(),
     ...(markdown ? { importMarkdown: () => void markdown.choose(list.selectedGroup()) } : {}),
+    ...(diagrams ? { diagrams: { sync: diagrams, open: (key: string) => (location.hash = `#/diagram/${encodeURIComponent(key)}`) } } : {}),
     ...(mac && folder
       ? {
           showInFinder: {
@@ -379,7 +407,37 @@ async function boot(): Promise<void> {
   })
   list.showStatus(hub.status.element().element)
 
+  async function closeDiagram(): Promise<void> {
+    const open = currentDiagram
+    currentDiagram = null
+    if (!open) return
+    // WHY first: the save on leave needs the editor and the draft (Q-A 2:1.5 line 2).
+    await open.destroy()
+    open.element.remove()
+  }
+
+  async function showDiagram(key: string, token: number): Promise<void> {
+    if (!diagrams || !diagrams.entry(key)) {
+      message("This diagram is not in the list.")
+      if (token === routeToken) location.hash = "#/"
+      return
+    }
+    const view = new DiagramView({
+      key,
+      sync: diagrams,
+      theme: () => THEMES[theme.resolved].scheme,
+      onBack: () => (location.hash = "#/"),
+      message,
+    })
+    currentDiagram = view
+    list.element.hidden = true
+    app.append(view.element)
+    document.title = `${diagrams.entry(key)?.title ?? "Diagram"} - x-pdf`
+    await view.start().catch((error: unknown) => message(`The diagram did not open: ${errorText(error)}`))
+  }
+
   async function closeView(): Promise<void> {
+    await closeDiagram()
     const open = current
     current = null
     if (!open) return
@@ -516,9 +574,20 @@ async function boot(): Promise<void> {
   async function route(): Promise<void> {
     const token = ++routeToken
     const match = /^#\/file\/([0-9a-f]+)$/.exec(location.hash)
+    const diagramMatch = /^#\/diagram\/(.+)$/.exec(location.hash)
     if (current && current.fileId === match?.[1]) return
     await closeView()
     if (token !== routeToken) return
+    if (diagramMatch?.[1]) {
+      let key = ""
+      try {
+        key = decodeURIComponent(diagramMatch[1])
+      } catch {
+        key = ""
+      }
+      await showDiagram(key, token)
+      return
+    }
     if (match?.[1]) {
       await showFile(match[1], token)
       return
@@ -548,8 +617,9 @@ async function boot(): Promise<void> {
   document.addEventListener("gesturestart", (event) => event.preventDefault())
 
   mac?.onCommand((command) => {
-    if (command.kind === "undo") current?.view.undo()
-    else if (command.kind === "redo") current?.view.redo()
+    // WHY: the Edit menu of the Mac app owns Cmd+Z. An open diagram takes it first.
+    if (command.kind === "undo") (currentDiagram ?? current?.view)?.undo()
+    else if (command.kind === "redo") (currentDiagram ?? current?.view)?.redo()
     else if (command.kind === "settings") settings.open()
     else if (command.kind === "import-markdown") void markdown?.choose(list.selectedGroup())
     else if (command.kind === "open-files") {

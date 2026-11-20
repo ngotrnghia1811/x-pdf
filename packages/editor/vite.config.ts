@@ -6,10 +6,21 @@ import { fileURLToPath } from "node:url"
 import type { Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 import { iconPng } from "./build/icon-png.ts"
-import { serviceWorkerSource } from "./build/service-worker-source.ts"
+import { RUNTIME_FONTS, serviceWorkerSource } from "./build/service-worker-source.ts"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PDFJS_DIR = path.join(HERE, "node_modules", "pdfjs-dist")
+// WHY a copy: Excalidraw loads its fonts from EXCALIDRAW_ASSET_PATH. The page
+// sets that to /excalidraw-assets/, so no font comes from a network host, and
+// diagrams work offline (Q-A 2:1.5 line 10).
+const EXCALIDRAW_FONTS = path.join(HERE, "node_modules", "@excalidraw", "excalidraw", "dist", "prod", "fonts")
+
+function* filesUnder(dir: string, prefix = ""): Generator<string> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) yield* filesUnder(path.join(dir, entry.name), `${prefix}${entry.name}/`)
+    else yield `${prefix}${entry.name}`
+  }
+}
 
 // WHY these pdf.js folders: some PDFs need them (fonts that the PDF does not
 // hold, Asian text, JPEG 2000 and JBIG2 images, color profiles). They go into
@@ -54,6 +65,7 @@ function appShell(): Plugin {
           emit(`pdfjs/${folder}/${name}`, readFileSync(path.join(PDFJS_DIR, folder, name)))
         }
       }
+      for (const name of filesUnder(EXCALIDRAW_FONTS)) emit(`excalidraw-assets/fonts/${name}`, readFileSync(path.join(EXCALIDRAW_FONTS, name)))
       const names = [...new Set([...Object.keys(bundle), ...emitted])].sort()
       const hash = createHash("sha256")
       for (const name of names) {
@@ -63,7 +75,7 @@ function appShell(): Plugin {
         hash.update(item.type === "chunk" ? item.code : typeof item.source === "string" ? item.source : Buffer.from(item.source))
       }
       const buildId = hash.digest("hex").slice(0, 16)
-      const files = names.filter((name) => !name.endsWith(".map")).map((name) => `/${name}`)
+      const files = names.filter((name) => !name.endsWith(".map") && !`/${name}`.startsWith(RUNTIME_FONTS)).map((name) => `/${name}`)
       this.emitFile({ type: "asset", fileName: "service-worker.js", source: serviceWorkerSource(buildId, files) })
     },
   }

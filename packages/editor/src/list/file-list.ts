@@ -11,6 +11,7 @@ import { openedRecent, removedRecent, shownRecent } from "./recent"
 import { el, indent, menuButton, tagDots } from "./row-parts"
 import { ThumbQueue } from "./thumbs"
 import { markdownMenuItems } from "./markdown-menu"
+import { DiagramsPart, type DiagramsPartOptions } from "../diagrams/diagrams-part"
 
 // The file list: the group tree, the PDFs of each group, and the Trash.
 //
@@ -20,6 +21,9 @@ import { markdownMenuItems } from "./markdown-menu"
 // Unit 1.4 (Q-A 7.5, Q-A 8.4): icons and first-page pictures, the date of
 // the last change, color tags, the name search and the color filter (both
 // show a flat list with the group path), and drag to move (list-drag.ts).
+//
+// Unit 4.8 (Q-A 2:1.5 line 1): the Diagrams part below Recent (diagrams-part.ts).
+// It hides while a search or a color filter shows a flat list.
 //
 // Unit 4.1 (Q-A 18.4): the Recent part above the groups, with the last 8 PDFs
 // that this device opened (recent.ts). It hides while a search or a color
@@ -42,6 +46,8 @@ export interface FileListActions {
   // Only in the Mac app, which has a PDF folder.
   showInFinder?: { file(fileId: string): void; group(groupId: string): void }
   importMarkdown?: () => void
+  // The oc2 diagrams of the Macs. Unit 4.8.
+  diagrams?: Omit<DiagramsPartOptions, "changed">
 }
 
 // The cog button that opens Settings (Q-A 6.3).
@@ -74,6 +80,7 @@ export class FileList {
   private readonly openGroups = loadOpenGroups()
   private recent = loadRecent()
   private recentFolded = loadRecentFolded()
+  private readonly diagramsPart: DiagramsPart | null
   private selected: string | null = null
   private trashOpen = false
   private query = ""
@@ -176,6 +183,11 @@ export class FileList {
       dragging: (on) => (this.topTarget.hidden = !on),
     })
     library.doc.on("update", () => this.render())
+    this.diagramsPart = actions.diagrams ? new DiagramsPart({ ...actions.diagrams, changed: () => this.render() }) : null
+    // WHY not while hidden: an open diagram changes its draft often. The route draws the list again on Back.
+    actions.diagrams?.sync.onChange(() => {
+      if (!this.element.hidden) this.render()
+    })
     this.render()
   }
 
@@ -220,6 +232,8 @@ export class FileList {
     const nodes: HTMLElement[] = []
     const recent = this.recentSection()
     if (recent) nodes.push(recent)
+    const diagrams = this.diagramsPart?.element()
+    if (diagrams) nodes.push(diagrams)
     this.appendLevel(nodes, tree.groups, tree.files, 0)
     if (tree.groups.length === 0 && tree.files.length === 0) nodes.push(el("p", "empty", "No PDFs yet. Tap Add PDF."))
     nodes.push(this.trashSection())

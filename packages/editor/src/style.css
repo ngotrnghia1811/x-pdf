@@ -247,12 +247,14 @@ button,
 
 /* The Recent part above the groups (Q-A 18.4). The fold button is a 44 px
    target. */
-.recent {
+.recent,
+.diagrams {
   border-bottom: 1px solid var(--line);
   margin-bottom: 0.5rem;
 }
 
-.recent-head {
+.recent-head,
+.diagrams-head {
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -2231,3 +2233,83 @@ button,
 .text-selection { position: absolute; inset: 0; pointer-events: none; }
 .text-selection span { position: absolute; background: #548cff55; }
 [hidden].comment-card, [hidden].text-select-menu { display: none; }
+
+/* ---- Diagrams (unit 4.8) ---- */
+
+.row.diagram-folder .row-name {
+  font-weight: 600;
+}
+
+.row.diagram .row-icon {
+  color: var(--muted);
+}
+
+.diagram-row-note {
+  color: var(--warn-text);
+  font-size: 0.8125rem;
+}
+
+.diagram-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.diagram-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  padding-top: calc(0.375rem + env(safe-area-inset-top));
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+
+.diagram-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.0625rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagram-status {
+  max-width: 45%;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagram-clash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--warn-text);
+}
+
+.diagram-clash-text {
+  flex: 1 1 14rem;
+}
+
+.diagram-editor {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.diagram-note {
+  margin: 0;
+  padding: 2rem 1rem;
+  color: var(--muted);
+  text-align: center;
+}
