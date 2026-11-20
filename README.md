@@ -325,6 +325,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 - IndexedDB keeps the PDFs, the file list and the ink. You can open and edit every PDF with no server.
 - The page asks Safari to keep the data for good. Settings, Storage shows the result and the used and free storage.
   - The Noto Sans font is part of the offline app cache.
+- Diagrams work offline too. See "Diagrams" for the copies and the queued saves.
 
 ### How sync works
 
@@ -382,6 +383,64 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A PDF view caches up to 16 million decoded picture pixels. Closing the PDF frees the cache.
 - Empty Trash on one device deletes the PDF and its ink on every device and on the hub. A PDF in Trash keeps its bytes and its ink. Bytes that another PDF names in `sources` stay.
 - The status in the file list and in the PDF view shows `Synced`, `Syncing` or `Offline`.
+
+### Diagrams
+
+The file list shows the oc2 project diagrams of the Macs. You view and edit them with Excalidraw (unit 4.8). OpenChamber keeps the diagram files. x-pdf never writes them.
+
+1. Find the part "Diagrams" in the file list, below "Recent".
+2. Open the folder of a Mac. Then open the folder of a project.
+3. Tap a diagram row. The diagram opens on the full screen.
+4. Edit the diagram. Tap Save.
+5. Tap Back to return to the list.
+
+- The rows:
+  - A Mac folder shows each project of that Mac. A project folder shows its diagrams.
+  - A row shows the title, `Version N` and the time of the last change. It says "Downloading" until the scene reaches this device.
+  - A draft that the Diagrams tab has not drawn yet says "Not drawn yet. Open it once in the Diagrams tab." It opens as a read only note.
+  - A name search or a color filter hides the part.
+- Hands and keys:
+  - On an iPad, the stylus draws. One finger scrolls. Two fingers zoom.
+  - A two-finger double tap undoes. A three-finger double tap redoes. Cmd+Z and Cmd+Shift+Z work on the Macs.
+  - A mouse and a trackpad work as in the Diagrams tab.
+  - A hand line has an even width, like the round pen of a PDF (Q-A 5.2, Q-A 23.3).
+    - WHY: a pen or mouse stroke gets one pressure value (0.55) and Excalidraw does not simulate pressure. A touch stroke is not changed.
+  - The theme of Excalidraw follows the theme of x-pdf. The saved scene never changes because of the theme.
+  - The Library button is hidden. It links to a web site. The main menu has only the two items "Reset the canvas" and "Canvas background".
+- Save:
+  - The Save button saves one version. Back, a switch to another file, a closed page and a hidden page also save an edit.
+  - Each save is one version in the history of the Diagrams tab. The author is "you". The reason is `Saved in x-pdf on <device>`, for example `iPad 3fa9`.
+  - x-pdf also stores a PNG picture of the version, so the agent can see your hand strokes.
+  - x-pdf sends no note to a chat. The agent sees your change at its next `diagram_read`, in "Changes since version N".
+  - A scene over 8 MB is refused with a plain message. A picture over 4 MB is not stored. The save still goes through.
+- Other screens:
+  - A new version (a save on another device, a Save in the Diagrams tab, an agent write) loads in a few seconds. The open diagram has no unsaved edit in this case.
+  - If the open diagram has an unsaved edit, a clash bar shows two buttons.
+    - "Keep mine": your scene becomes the newest version. The other version stays in the history.
+    - "Load the new version": your unsaved edit goes away.
+  - Save does nothing while the clash bar shows. It says "Choose Keep mine or Load the new version first."
+- Offline and "Not saved yet":
+  - Each device keeps a copy of every scene. You can view all diagrams with no Wi-Fi.
+  - An edit with no Wi-Fi stays on the device. It saves when the device reaches the hub again. The clash rule applies then.
+  - A save needs the Mac app of the owning Mac and an OpenChamber server of its workspace. Until both run, the row shows "Not saved yet" and the reason.
+  - A device keeps the unsaved edit of an open diagram in IndexedDB 0.4 s after each change. A crash or a closed page loses nothing.
+- How it works:
+  - The room `diagrams` of the hub holds three maps, all with plain values.
+    - `entries`: one entry for each diagram. The key is `<mac>|<project path>|<slug>`. The fields are the Mac name, project, title, version, time, `drawn`, `sha` (the scene) and `pic` (the PNG).
+    - `requests`: one save request from a device. The fields are the entry key, the base version, `sha`, `pic`, the device, the time and `keep` (true for "Keep mine").
+    - `results`: the answer of the bridge for one request: `saved`, `conflict` (with the current version), `waiting` or `failed`, with a reason.
+  - The scene (JSON) and the PNG go to the hub at `/files/<sha256>`, outside Yjs, like a PDF.
+    - The hub cleanup keeps each hash that an `entries` or `requests` field names (`packages/hub/src/diagram-retention.ts`).
+  - A device keeps scenes, pictures and unsaved edits in its own IndexedDB `x-pdf-diagrams`. It uses the room copy `x-pdf-diagrams-room` for the maps.
+    - WHY not `x-pdf-files`: the PDF byte cleanup deletes each key that the library does not name.
+  - A save uploads the scene and the PNG. Then it writes a request. The bridge of the owning Mac takes it, calls OpenChamber, and writes the result (see "The diagram bridge" in "The Mac app").
+  - A request always names its base version. OpenChamber answers 409 when the diagram moved on, and nothing is written. "Keep mine" sends the current version from that answer.
+- Excalidraw:
+  - Excalidraw 0.18.1 and React 19 load only when a diagram opens (`import()` of `excalidraw-mount`). The main chunk has no Excalidraw or React.
+  - The fonts are in the app at `/excalidraw-assets/fonts/`. The window sets `EXCALIDRAW_ASSET_PATH` to that folder before Excalidraw loads.
+    - The service worker keeps the Excalidraw chunk and all fonts except Xiaolai (12 MB, Chinese) in the app cache. It keeps a Xiaolai file in the cache `x-pdf-fonts` when a diagram first needs it.
+    - Excalidraw adds a fallback address on esm.sh to each font. x-pdf removes it (`font-source.ts`), so no font comes from a network host.
+  - On a touch device, the diagram view runs in pen mode. Excalidraw does not scroll or zoom in pen mode, so x-pdf pans with one finger and zooms with two.
 
 ## The Mac app
 
@@ -472,6 +531,39 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 - A failed import shows "Markdown import failed" and the first eight error lines, with long lines cut.
   - The whole import has a 120 second limit. Its temp folder is removed at the end.
   - The app uses its own converter. It reads no script from the interview-prep repository.
+
+### The diagram bridge
+
+Each Mac app links the oc2 workspaces of its own Mac to the hub (unit 4.8). Every device then sees the diagrams of all Macs, grouped by Mac name, project and diagram.
+
+- The Mac name comes from `scutil --get LocalHostName`, for example `my-mac` or `my-mini`.
+- The bridge starts after the hub starts. It restarts when the hub address or the hub switch changes. Cmd+Q stops it.
+- The scan:
+  - The roots are `~/git_repo` and `~/projects`, one level deep. A project is a folder with `.opencode-v2/diagrams/` inside.
+  - The variable `X_PDF_DIAGRAM_ROOTS` (a list split by `:`) replaces the roots. An empty value means no roots.
+    - WHY: every check and test must use a throwaway folder and never a real workspace. A test run (`X_PDF_TEST`) with no variable has no roots. `scripts/dev/cleanenv.sh` sets an empty one.
+  - A workspace is `<project>/.opencode-v2/local/<name>/ports.env`. The line `OC2_UI_PORT=<port>` names the port of its OpenChamber server on 127.0.0.1.
+- The server choice for a diagram:
+  - The bridge asks each running server `GET /api/oc2/diagrams?directory=<project>`. A server that answers 200 can serve the project.
+  - A server of a workspace in another folder can serve a project, for example the xedit server serves x-pdf.
+  - The bridge picks the server with the highest `versionCount` for the diagram. A tie goes to the workspace inside the project folder, then to the lowest port.
+  - With no server, the bridge reads the two files `<slug>.json` and `<slug>.excalidraw` (read only).
+- The loop:
+  - Every 3 s the bridge reads the list and the scenes, and writes the changes in the room `diagrams`. It uploads each new scene to the hub first.
+  - It removes an entry only when the diagram is gone from the Mac.
+  - It takes each save request for its own Mac and answers in `results`.
+- A save request:
+  - The bridge downloads the scene from the hub and checks its SHA-256. A scene over 8 MB fails with a plain reason.
+  - It calls `PUT /api/oc2/diagrams/<slug>?directory=<project>` with `author "you"`, the base version as `expected`, and a reason. It sends no `sessionId`, so no note goes to a chat.
+    - The reason is `Saved in x-pdf on <device>`. For "Keep mine" it is `Kept mine in x-pdf on <device>. It replaced version N.`
+  - After a save it calls `PUT /api/oc2/diagrams/<slug>/picture?version=<new version>` with the PNG. A failed picture never fails the save.
+  - The answers:
+    - 200: `saved` with the new version.
+    - 409: `conflict` with the current version. Nothing is written.
+    - No server runs, or the network fails: `waiting`. The bridge tries again at each loop. The row shows "Not saved yet".
+    - 401, 403, 404, 400 or any other answer: `failed` with a plain reason. The bridge never crashes.
+- The bridge never writes a diagram file or the `collab.db`. It uses only the routes of OpenChamber.
+- A 401 answer means that OpenChamber of that workspace wants a login. The bridge cannot log in.
 
 ### Settings
 
@@ -627,6 +719,11 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `corner-hit.test.ts`: square corner targets, overlapping targets and a rotated selection.
   - Unit 4.5 tests cover the shared line, lift jitter and round stroked Export operators.
     - `detail-rect.test.ts` checks visible bounds, margins, page clamps and the canvas cap, including 500 seeded rectangles.
+  - The unit 4.8 tests cover the diagrams:
+    - `packages/desktop/tests/diagram-bridge.test.ts`: the scan with `ports.env`, the roots and `X_PDF_DIAGRAM_ROOTS`, the server choice, the answers to a save request (saved, conflict, Keep mine, waiting, failed, a scene over 8 MB), and reading a project from a server or from files.
+    - `packages/editor/tests/diagram-save-state.test.ts`: the save state of an edit (editing, queued, sent, clash, failed), Keep mine, the row note, and the room model (validators, grouping, the scene hash).
+    - `packages/hub/tests/diagram-retention.test.ts`: the cleanup keeps each scene and picture that an entry or a request names.
+    - `packages/editor/tests/font-source.test.ts`: the removal of the esm.sh font fallback.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -725,6 +822,22 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - SC-7 checks the mouse in the desktop view, Cmd+Z and Cmd+Shift+Z.
     - Run alone with `X_PDF_CHECK_ONLY=scribble scripts/dev/cleanenv.sh pnpm check:editor`.
     - Screenshots use `editor-<browser>-scribble-before.png`, `scribble-after.png`, `scribble-zigzag-kept.png` and `scribble-settings.png`.
+  - Unit 4.8 steps 0 to 18 run in both browsers (`scripts/check-editor-diagrams.mjs`). They start two fake Macs.
+    - Each fake Mac has a throwaway project root, a FAKE OpenChamber server with the route rules of `diagrams.js` (list, read, PUT with `expected` and 409, picture PUT, 403 for an unknown folder) and a real bridge in a child process (`bridge-cli.ts`).
+    - The scene to copy is the real architecture diagram (90 elements). The check reads the real file and writes only a copy. A real OpenChamber server (ports 4700 to 4799) is never called.
+    - Steps 2 to 4: the list (a folder for each Mac, titles, times, no Excalidraw loaded), the main chunk (no Excalidraw or React) and a draft that stays read only.
+    - Steps 5 and 6: the diagram opens with 90 elements, and dark mode changes the look and not the scene.
+    - Step 7: a pen stroke has one pressure value. The measured line width is even along the stroke. A touch stroke is the control, and its width changes.
+    - Step 9: one finger scrolls, two fingers zoom, the stylus draws, a two-finger double tap undoes and a three-finger double tap redoes.
+    - Step 10: Save sends one PUT with author `you`, the right `expected` version, no `sessionId` and one PNG picture.
+    - Step 11: a second browser context (device B) shows the new version with no reload.
+    - Steps 12 and 13: the clash bar with "Keep mine" (the scene of A becomes the newest) and with "Load the new version" (no save).
+    - Step 14: Back with no Save still saves. Step 15: a save goes to the Mac that owns the diagram.
+    - Step 16: with the fake server stopped, the diagram opens from its files, the row shows "Not saved yet", and the save goes through when the server starts again.
+    - Step 17: offline (the hub stops and the page goes offline), an edit saves when the device reaches the hub again.
+    - Step 18: no request to a host other than the hub, and no console problem.
+    - Run only these steps with `X_PDF_CHECK_ONLY=diagrams scripts/dev/cleanenv.sh pnpm check:editor`.
+    - Screenshots use `editor-<browser>-diagrams-` followed by `list-ipad-light`, `draft-note`, `diagram-ipad-light`, `diagram-ipad-dark`, `even-width-pen`, `diagram-mac-dark`, `diagram-mac-light`, `clash-bar`, `not-saved-yet` or `list-after`, then `.png`.
   - The screenshots go to `check-logs/`. Git ignores the folder.
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
@@ -788,6 +901,14 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=markdown pnpm check:desktop`.
     - Screenshots: `desktop-A-markdown-page-1.png` and `desktop-A-markdown-mermaid.png` in `check-logs/`.
     - The sample PDF is `check-logs/desktop-A-markdown-sample.pdf`. Its source is `check-logs/markdown-sample/sample.md`.
+  - Unit 4.8 steps DG1 to DG7 (`scripts/check-desktop-diagrams.mjs`) run the bridge inside the Electron main process of app A.
+    - The check sets `X_PDF_DIAGRAM_ROOTS` for app A to a throwaway project root with a FAKE OpenChamber server. Every other app start gets an empty value.
+    - DG1: A and B show the same Mac folder, the projects and the diagram rows. DG2: B opens a diagram with 90 elements under the content security policy of the app.
+    - DG3: B draws a pen stroke with an even width and presses Save. The fake server gets one PUT with author `you` and the right `expected` version, and one PNG picture.
+    - DG4: A shows version 3 and opens the saved stroke. DG5: a write of the agent shows in B within seconds.
+    - DG6: B asks no host other than the hub. DG7: no page or console error.
+    - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=diagrams pnpm check:desktop`. The full check runs them after the Markdown steps, with a restart of app A.
+    - Screenshots: `desktop-B-diagrams-list.png`, `desktop-B-diagrams-diagram.png` and `desktop-A-diagrams-diagram.png` in `check-logs/`.
   - Step 20: a watcher reads the front app every 150 ms with `lsappinfo`. It needs no permission prompt.
     - It runs from before the first app starts to the end.
     - The step fails if an app of the check, Electron, Chrome or Chromium is the front app.
@@ -888,11 +1009,20 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `live-message.ts`: the format of the live stroke and the remote live strokes. Pure code.
   - `live-share.ts`: sends and receives the live stroke through Yjs awareness.
   - `sync-status.ts`: the Synced, Syncing and Offline status.
-- `packages/editor/build/service-worker-source.ts`: the offline service worker.
+- `packages/editor/src/diagrams/`: the oc2 diagrams in the editor (unit 4.8). Pure code except where it says.
+  - `diagram-model.ts`: the types, the validators, the key `<mac>|<path>|<slug>`, the scene hash, the size limits and the grouping Mac, project, diagram.
+  - `save-state.ts`: the state of an edit (editing, queued, sent, clash, failed), Keep mine and the row note.
+  - `diagram-store.ts`: IndexedDB `x-pdf-diagrams` for scenes, pictures and unsaved edits. `hub-files.ts`: upload and download of bytes by SHA-256.
+  - `diagram-sync.ts`: the link to the room `diagrams`, the scene downloads, the save queue and the answers. It reads and writes Yjs and IndexedDB.
+  - `diagrams-part.ts`: the part "Diagrams" in the file list. `device-label.ts`: the device name in the version reason.
+  - `diagram-view.ts`: the full screen view with Back, Save, the clash bar and the finger taps.
+  - `excalidraw-mount.ts`: the lazy chunk with React and Excalidraw. `excalidraw-assets.ts`: the font folder and the `FontFace` wrapper. `font-source.ts`: the removal of the esm.sh fallback. Pure code.
+- `packages/editor/build/service-worker-source.ts`: the offline service worker. It also keeps the Xiaolai fonts of Excalidraw in the cache `x-pdf-fonts` on first use.
 - `packages/hub/src/server.ts`: the HTTPS server of the editor and the hub, and the HTTP setup server.
 - `packages/hub/src/sync-hub.ts`: the hub. It serves the Yjs rooms over WebSocket and the PDF bytes over HTTPS. It has no Electron code.
   - `picture-retention.ts`: retains known picture hashes when a returning device replaces the plain list.
   - `cleanup.ts` remembers byte references before its delayed cleanup, so a quick Empty Trash still frees them.
+  - `diagram-retention.ts`: reads the fields `sha` and `pic` of the maps `entries` and `requests` in the room `diagrams`. The cleanup keeps these bytes (unit 4.8).
 - `packages/hub/src/room-store.ts`, `file-store.ts`: the rooms and the PDF bytes on disk.
 - `packages/hub/src/room-name.ts`, `origin-policy.ts`, `data-dir.ts`, `cleanup.ts`: the room names, the allowed origins, the data folder and the cleanup rules. Pure code.
 - `packages/hub/src/make-cert.ts`, `tls.ts`, `setup-page.ts`: the certificate and the setup page. The pen test uses them too.
@@ -905,6 +1035,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-pen.mjs`: pen frames, dot size, end widths, tap logs, sharp zoom and stroked Export checks.
 - `scripts/check-editor-scribble.mjs`: the browser steps SC-1 to SC-7 of unit 4.6. It also exports the seeded word and scribble paths and the pen path helper. `check-editor.mjs` runs it and passes its helpers.
 - `scripts/check-editor-polish5.mjs`: the browser steps P5-1 to P5-15, isolated log mock, trace and two-size screenshots.
+- `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
 - `packages/editor/tests/hand-paths.ts`: seeded hand-like paths for the unit tests of scribble to erase (scribbles, letters, a cursive word, loops, spirals and shapes).
 - `scripts/dev/cleanenv.sh`: isolated data paths and no-focus mode for foreground checks.
 - `scripts/check-editor-sweep.mjs`: the visual sweep and the overlap steps P3-8a to P3-8c of unit 4.2. It writes the screenshots to `check-logs/sweep/`.
@@ -935,9 +1066,15 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `markdown-import.ts`: the converter, its temp files and tool lookup. `markdown-options.ts`: pure arguments, picture rules and error cuts.
   - `markdown-media.ts`: pandoc AST pictures and Mermaid blocks. `markdown-process.ts`: child processes and the whole-import time limit.
   - `markdown-style.ts`, `markdown-style.lua`: the owned weekly review header and general Markdown styles.
+  - `diagrams/`: the diagram bridge (unit 4.8). It has no Electron code except the start in `index.ts`.
+    - `scan.ts`: the roots, the projects and the workspaces with `ports.env`. `server-choice.ts`: which OpenChamber server serves a diagram. Pure code.
+    - `openchamber.ts`: the HTTP client for the OpenChamber routes, with a timeout. `diagram-source.ts`: the list and the scenes from a server or from files, and the server that saves.
+    - `save-request.ts`: one save request to an answer (saved, conflict, waiting, failed). `bridge.ts`: the loop, the room `diagrams` and the answers.
+    - `bridge-cli.ts`: the bridge as a Node program for the browser check.
 - `packages/desktop/src/preload/preload.ts`: the narrow API `window.xPdfHost`.
 - `scripts/check-desktop.mjs`: the check of the Mac app.
 - `scripts/check-desktop-markdown.mjs`: the real IPC import, PDF content, sync and screenshot checks.
+- `scripts/check-desktop-diagrams.mjs`: the steps DG1 to DG7 of unit 4.8 with a fake OpenChamber server. `check-desktop.mjs` runs them.
 - `scripts/install-macs.mjs`: builds and installs the Mac app on this Mac and the my-mini.
 
 ## License
