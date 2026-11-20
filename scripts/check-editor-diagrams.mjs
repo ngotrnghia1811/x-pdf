@@ -640,6 +640,8 @@ export async function checkDiagrams(name, browser, ctx) {
     await waitStage(a, "editing")
     await a.click('[data-action="diagram-save"]')
     await until(async () => (await versionOf(b)) === flowBefore + 2, "device B loads the next version", 15_000)
+    // WHY a second wait: the version label changes first. The scene loads a moment later.
+    await until(async () => (await sceneIn(b)).elements.length === baseCount + 2, "device B shows the next scene", 15_000)
     const bScene2 = await sceneIn(b)
     expect(bScene2.elements.length === baseCount + 2 && (await b.evaluate(() => window.__marker)) === "no reload", `${name}: 11 device B shows the next version within seconds with no reload`, `elements ${bScene2.elements.length}`)
     await waitStage(a, "none")
@@ -749,9 +751,20 @@ export async function checkDiagrams(name, browser, ctx) {
     expect(fakeA2.log.puts.at(-1).expected === offlineVersion && fakeA2.version(projectFlow, "flow") === offlineVersion + 1, `${name}: 17 the offline edit saves when the device reaches the hub again`, `expected ${fakeA2.log.puts.at(-1).expected}`)
     await until(async () => (await a.locator(`${diagramRow("Flow")} .diagram-row-note`).count()) === 0, "the offline note goes away", 20_000)
 
+    // 17b. A diagram change redraws only the Diagrams part. WHY: a full redraw of the list closes
+    // an open row menu. The full editor check found this, after a reconnect of the hub.
+    await a.evaluate(() => {
+      const node = document.querySelector(".trash")
+      if (node) node.dataset["mark"] = "same"
+    })
+    const external17 = fakeA2.external(projectFlow, "flow", sceneOf([...fakeA2.scene(projectFlow, "flow").elements, rect("ext17", 700, 900, "agent")]))
+    await until(async () => new RegExp(`Version ${external17}(?!\\d)`).test((await a.textContent(diagramRow("Flow"))) ?? ""), "the row shows the new version", 20_000)
+    const kept17 = await a.evaluate(() => document.querySelector(".trash")?.dataset["mark"] ?? "none")
+    expect(kept17 === "same", `${name}: 17b a diagram change leaves the rest of the list alone (no full redraw)`, `mark ${kept17}, version ${external17}`)
+
     // 18. No request left the machine for another host. The hub and the fake servers are local.
     expect(foreign.length === 0, `${name}: 18 no request went to a host other than the hub`, foreign.slice(0, 4).join(" | "))
-    expect(requests.some((url) => url.includes("/excalidraw-assets/") || true), `${name}: 18 the page asked for ${requests.filter((url) => url.includes("/excalidraw-assets/")).length} Excalidraw font file(s) from the hub`)
+    console.log(`      info: the page asked for ${requests.filter((url) => url.includes("/excalidraw-assets/")).length} Excalidraw font file(s) from the hub`)
     await shot(a, "list-after")
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.slice(0, 4).join(" | "))
   } finally {

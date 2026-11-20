@@ -835,6 +835,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 14: Back with no Save still saves. Step 15: a save goes to the Mac that owns the diagram.
     - Step 16: with the fake server stopped, the diagram opens from its files, the row shows "Not saved yet", and the save goes through when the server starts again.
     - Step 17: offline (the hub stops and the page goes offline), an edit saves when the device reaches the hub again.
+    - Step 17b: a diagram change redraws only the Diagrams part of the list. WHY: a full redraw closes an open row menu.
     - Step 18: no request to a host other than the hub, and no console problem.
     - Run only these steps with `X_PDF_CHECK_ONLY=diagrams scripts/dev/cleanenv.sh pnpm check:editor`.
     - Screenshots use `editor-<browser>-diagrams-` followed by `list-ipad-light`, `draft-note`, `diagram-ipad-light`, `diagram-ipad-dark`, `even-width-pen`, `diagram-mac-dark`, `diagram-mac-light`, `clash-bar`, `not-saved-yet` or `list-after`, then `.png`.

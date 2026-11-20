@@ -81,6 +81,8 @@ export class FileList {
   private recent = loadRecent()
   private recentFolded = loadRecentFolded()
   private readonly diagramsPart: DiagramsPart | null
+  // The node of the Diagrams part in the list now, or null when the list has none.
+  private diagramsNode: HTMLElement | null = null
   private selected: string | null = null
   private trashOpen = false
   private query = ""
@@ -185,10 +187,28 @@ export class FileList {
     library.doc.on("update", () => this.render())
     this.diagramsPart = actions.diagrams ? new DiagramsPart({ ...actions.diagrams, changed: () => this.render() }) : null
     // WHY not while hidden: an open diagram changes its draft often. The route draws the list again on Back.
+    // WHY only the part and not render(): render() closes the open row menu. A link status change
+    // or a bridge write must not take a menu away from the user (the full editor check found this).
     actions.diagrams?.sync.onChange(() => {
-      if (!this.element.hidden) this.render()
+      if (!this.element.hidden) this.refreshDiagrams()
     })
     this.render()
+  }
+
+  // Draws the Diagrams part again and leaves the rest of the list alone.
+  private refreshDiagrams(): void {
+    // The part is not in the list while a search or a color filter shows found rows.
+    if (!this.diagramsPart || isFinding(this.query, this.color)) return
+    const next = this.diagramsPart.element()
+    const old = this.diagramsNode
+    // WHY a full render when the part appears: its place depends on the Recent part.
+    if (!old) {
+      if (next) this.render()
+      return
+    }
+    if (next) old.replaceWith(next)
+    else old.remove()
+    this.diagramsNode = next
   }
 
   // Shows the sync status at the end of the top bar.
@@ -232,7 +252,8 @@ export class FileList {
     const nodes: HTMLElement[] = []
     const recent = this.recentSection()
     if (recent) nodes.push(recent)
-    const diagrams = this.diagramsPart?.element()
+    const diagrams = this.diagramsPart?.element() ?? null
+    this.diagramsNode = diagrams
     if (diagrams) nodes.push(diagrams)
     this.appendLevel(nodes, tree.groups, tree.files, 0)
     if (tree.groups.length === 0 && tree.files.length === 0) nodes.push(el("p", "empty", "No PDFs yet. Tap Add PDF."))
