@@ -457,6 +457,7 @@ The Mac app (`packages/desktop`) is the editor in an Electron window. It runs on
   - `--dest <folder>`: install into `<folder>` and not into `/Applications`. Use it for a test install.
   - `--restart`: quit the running app first, and start it again after the install. The start uses `open -g <app> --args --no-focus`, so the app opens in the background and never takes the focus.
     - `open -g` alone still made the app the front app for a moment. The flag `--no-focus` makes the first window show with `showInactive()`.
+    - The script removes every `X_PDF_` variable before it runs a command on this Mac. WHY: `open` passes the environment to the app. A run under `scripts/dev/cleanenv.sh` once started the real app with a throwaway data folder.
 - The script keeps one backup of the replaced app, `x-pdf.app.previous`, next to the new app.
 - The app has no code signing and no auto-update. The first start can need a right-click on the app and Open.
 - On the MacBook, the script copies the TLS files of `.tls/` into `~/Library/Application Support/x-pdf/tls`. The hub inside the app needs them for the iPads.

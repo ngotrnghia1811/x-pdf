@@ -72,12 +72,20 @@ const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`
 // line is in the x-editor install script (scripts/lib/fleet-core.mjs).
 const PATH_LINE = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
 
+// WHY: `open` passes the environment of the caller to the app. A run under
+// scripts/dev/cleanenv.sh once started the real app with the throwaway
+// X_PDF_DATA_DIR and X_PDF_DIAGRAM_ROOTS of the check (2026-11-20). The real
+// app must never see an X_PDF_ variable from a check.
+function realAppEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("X_PDF_")))
+}
+
 // Runs a script in a login shell on the Mac, with PATH_LINE first.
 function shell(host, script, timeoutMs = 120_000) {
   const command = host === "this" ? "zsh" : "ssh"
   const args = host === "this" ? ["-l", "-s"] : [...SSH_OPTIONS, host, "zsh -l -s"]
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] })
+    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], env: realAppEnv() })
     let stdout = ""
     let stderr = ""
     child.stdout.on("data", (d) => (stdout += d))
