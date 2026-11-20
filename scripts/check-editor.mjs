@@ -36,6 +36,7 @@ import { checkSweep } from "./check-editor-sweep.mjs"
 import { checkPen, fingerTaps } from "./check-editor-pen.mjs"
 import { checkScribble } from "./check-editor-scribble.mjs"
 import { checkPolish5 } from "./check-editor-polish5.mjs"
+import { checkDiagrams } from "./check-editor-diagrams.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -1326,6 +1327,29 @@ async function checkBrowser(name, launcher, launchOptions) {
     console.log(`      screenshot ${file}`)
   }
   try {
+    // WHY before the first context: the diagrams steps make their own contexts
+    // (two devices) and start fake OpenChamber servers and two bridges (unit 4.8).
+    // `X_PDF_CHECK_ONLY=diagrams pnpm check:editor` runs them alone.
+    if (process.env.X_PDF_CHECK_ONLY === "diagrams") {
+      await checkDiagrams(name, browser, {
+        expect,
+        base: BASE,
+        hubHttp: `http://127.0.0.1:${HTTP_PORT}`,
+        hubWs: `ws://127.0.0.1:${HTTP_PORT}/sync`,
+        shotFile: (label) => path.join(LOG_DIR, `editor-${name}-${label}.png`),
+        distDir: DIST_DIR,
+        // The hub stops while the work runs, like a Wi-Fi that is gone. It starts again on the same data.
+        withHubOff: async (work) => {
+          await stopServer()
+          try {
+            await work()
+          } finally {
+            server = await startServer()
+          }
+        },
+      })
+      return
+    }
     const context = await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 820, height: 1180 } })
     await context.addInitScript(READ_PIXELS)
     const page = await context.newPage()
