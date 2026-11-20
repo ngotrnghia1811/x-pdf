@@ -27,6 +27,9 @@ export interface CleanupInput {
   files: readonly { sha256: string; mtimeMs: number }[]
   now: number
   graceMs: number
+  // The SHA-256 that the diagrams room names (diagram-retention.ts). The
+  // hub never deletes these bytes.
+  keep?: ReadonlySet<string>
 }
 
 export interface CleanupPlan {
@@ -46,7 +49,7 @@ export function planCleanup(input: CleanupInput): CleanupPlan {
     })
     .map((room) => room.name)
   const files = input.files
-    .filter((file) => !named.has(file.sha256) && (goneSha.has(file.sha256) || old(file.mtimeMs)))
+    .filter((file) => !named.has(file.sha256) && !input.keep?.has(file.sha256) && (goneSha.has(file.sha256) || old(file.mtimeMs)))
     .map((file) => file.sha256)
   return { rooms, files }
 }

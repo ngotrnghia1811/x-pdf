@@ -21,6 +21,8 @@ const CONTENT_TYPES: Record<string, string> = {
   ".bcmap": "application/octet-stream",
   ".pfb": "application/octet-stream",
   ".ttf": "font/ttf",
+  // The Excalidraw fonts of the diagrams (unit 4.8).
+  ".woff2": "font/woff2",
 }
 
 // WHY: Vite puts a content hash in each file name under /assets/, so the

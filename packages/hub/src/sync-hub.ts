@@ -9,9 +9,10 @@ import * as awarenessProtocol from "y-protocols/awareness"
 import * as syncProtocol from "y-protocols/sync"
 import * as Y from "yjs"
 import { goneEntries, planCleanup, rememberEntryBytes } from "./cleanup"
+import { diagramBytes } from "./diagram-retention"
 import { retainLibraryPictures } from "./picture-retention"
 import { FileStore, MAX_FILE_BYTES } from "./file-store"
-import { LIBRARY_ROOM, fileIdOfRoom, inkRoomName, isRoomName } from "./room-name"
+import { DIAGRAMS_ROOM, LIBRARY_ROOM, fileIdOfRoom, inkRoomName, isRoomName } from "./room-name"
 import { RoomStore } from "./room-store"
 
 // The sync hub: the Yjs rooms over a WebSocket, and the PDF bytes over HTTPS.
@@ -201,7 +202,9 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   }
 
   function scheduleUnload(room: Room): void {
-    if (room.name === LIBRARY_ROOM || closing || room.closed || room.connections.size > 0) return
+    // WHY the diagrams room stays: the cleanup reads it to know which scene
+    // bytes to keep. It must never be missing while the cleanup runs.
+    if (room.name === LIBRARY_ROOM || room.name === DIAGRAMS_ROOM || closing || room.closed || room.connections.size > 0) return
     if (room.unloadTimer) clearTimeout(room.unloadTimer)
     room.unloadTimer = setTimeout(() => {
       room.unloadTimer = null
@@ -235,7 +238,9 @@ export async function createHub(options: HubOptions): Promise<Hub> {
       if (fileId !== null) {
         signal.ink[fileId] = (signal.ink[fileId] ?? 0) + 1
         publishSignal()
-      } else {
+      } else if (name === LIBRARY_ROOM) {
+        // WHY only the library: the diagrams room has no "files" map. The picture
+        // rule would drop every retained picture of the library.
         retainLibraryPictures(doc, retainedPictures)
         rememberEntryBytes(known, libraryEntries(doc))
         scheduleCleanup()
@@ -378,6 +383,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
         discard(room)
       }
     }
+    const diagrams = rooms.get(DIAGRAMS_ROOM)
     const plan = planCleanup({
       entries,
       gone,
@@ -385,6 +391,8 @@ export async function createHub(options: HubOptions): Promise<Hub> {
       files: await fileStore.list(),
       now: Date.now(),
       graceMs: deviceSentLibrary ? sweepGraceMs : Number.POSITIVE_INFINITY,
+      // WHY read after the lists: a scene named while the lists load stays safe.
+      keep: diagrams ? diagramBytes(diagrams.doc) : new Set<string>(),
     })
     for (const name of plan.rooms) {
       // WHY: a room that a device uses now is not unknown. Its entry comes.
@@ -400,6 +408,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   const library = await openRoom(LIBRARY_ROOM)
   if (!library) throw new Error("The hub could not open the library.")
+  if (!(await openRoom(DIAGRAMS_ROOM))) throw new Error("The hub could not open the diagrams room.")
   retainLibraryPictures(library.doc, retainedPictures)
   known = libraryEntries(library.doc)
   library.awareness.setLocalState({ hub: { ...signal, ink: {} } })
