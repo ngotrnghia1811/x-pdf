@@ -407,6 +407,33 @@ The file list shows the oc2 project diagrams of the Macs. You view and edit them
     - WHY: a pen or mouse stroke gets one pressure value (0.55) and Excalidraw does not simulate pressure. A touch stroke is not changed.
   - The theme of Excalidraw follows the theme of x-pdf. The saved scene never changes because of the theme.
   - The Library button is hidden. It links to a web site. The main menu has only the two items "Reset the canvas" and "Canvas background".
+- The x-pdf tools in a diagram (unit 4.9, Q-A 2:3.3 and Q-A 2:4.3):
+  - A hand line is an Excalidraw element of type `freedraw`. Every such element counts as a hand line, also one from the Diagrams tab or an earlier version.
+  - The toolbar:
+    - The diagram view shows the x-pdf toolbar below the top bar: Pen, Highlighter, Eraser, Lasso, the color pins and the size. The Excalidraw bar (boxes, arrows, text) sits below it.
+    - The pins, the colors and the sizes are the settings of the PDF tools. A change in a diagram changes the PDF tools, and the other way round.
+    - The rule `shownParts` (`app/toolbar-buttons.ts`) has the context `diagram`. It hides the parts that need a PDF page: Side panel, Files, Select text, Text, Comment, Picture, Fit, page number, Bookmark, Search, Export, Lock and Hide. Back and Save stay in the top bar of the diagram view.
+    - The toolbar setting of a PDF holds: the top bar, or the floating toolbar. With the floating toolbar, the top x-pdf bar hides and the Excalidraw bar moves down if the floating toolbar covers it (`avoid-bar.ts`).
+    - The Excalidraw buttons for the pencil, the eraser and the lasso are hidden in CSS.
+  - No x-pdf tool is on when a diagram opens. Tap a tool to turn it on. A pick of an Excalidraw tool (a box, an arrow, the hand, the selection tool) turns the x-pdf tool off.
+    - WHY: no Excalidraw tool draws at the same time. A pick of an x-pdf tool sets the Excalidraw tool to Selection. The pencil or the eraser of Excalidraw never stays on, also with a key.
+    - The keys P and 7 pick the x-pdf Pen. The keys E and 0 pick the x-pdf Eraser. A text field keeps its keys.
+  - Input:
+    - A pen contact (stylus) and a mouse draw. A touch never draws, so a palm is safe and the finger rules above hold. A trackpad wheel and pinch go to Excalidraw.
+    - The live line shows on a canvas over the Excalidraw canvas (`diagram-hand-layer`, no pointer events). In the dark theme the layer gets the same CSS filter as Excalidraw, so the live line and the saved line have the same color.
+    - The scene point of a contact uses the rect of the stage and not `appState.offsetTop`. WHY: Excalidraw updates its offset late when the toolbar changes its height, and a line that started in that gap landed 48 px off.
+  - Pen and highlighter:
+    - The pen shows the round-pen line while you draw. At pen up, one hand line goes into the scene with the same points, color and width (`hand-line.ts`). Roughness is 0 and the pressure is the one value 0.55.
+    - The size is in page units. WHY 96 / 72: a pen of size 2 is as thick on the screen at zoom 1 as on a PDF at 100%. `STROKE_FACTOR` (6.283) turns the width into the `strokeWidth` of Excalidraw. Step 4 of the check measures it.
+    - The highlighter is a wide hand line at opacity 40, with hold to grow as on a PDF. Excalidraw has no multiply mode, so text under it looks a little lighter than on a PDF.
+  - Eraser and scribble:
+    - They remove or cut hand lines only. A box, an arrow, a text, a picture and a frame never go by a slip. A locked hand line stays too.
+    - Whole: a rub deletes each hand line that it touches. Part: a rub cuts a hand line where it touches, and the pieces stay as separate hand lines with the same style.
+    - A scribble over hand lines removes them and itself, with the rule of a PDF (`ink/scribble-erase.ts`, `scribbledIds`). A scribble over nothing stays as a hand line.
+    - WHY NEVER, then one change: the eraser updates the scene while you rub, then it goes back and applies the result at pen up. So one Undo brings back every hand line of the rub.
+  - Hold to shape: a hold at the end of a line makes a normal Excalidraw element (a `line` of two points, a `rectangle` or an `ellipse`, `hand-shape.ts`). You can move and resize it. It is not a hand line, so the eraser leaves it.
+  - Lasso: a loop picks every element that it touches, with the "any part" rule of a PDF (`hand-lasso.ts`). A box is picked by its outline. Then the Excalidraw selection tool is on, and its handles move, resize and delete the picked parts.
+  - Undo and redo cover every tool line, because each result is one Excalidraw history step.
 - Save:
   - The Save button saves one version. Back, a switch to another file, a closed page and a hidden page also save an edit.
   - Each save is one version in the history of the Diagrams tab. The author is "you". The reason is `Saved in x-pdf on <device>`, for example `iPad 3fa9`.
@@ -825,10 +852,10 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Screenshots use `editor-<browser>-scribble-before.png`, `scribble-after.png`, `scribble-zigzag-kept.png` and `scribble-settings.png`.
   - Unit 4.8 steps 0 to 18 run in both browsers (`scripts/check-editor-diagrams.mjs`). They start two fake Macs.
     - Each fake Mac has a throwaway project root, a FAKE OpenChamber server with the route rules of `diagrams.js` (list, read, PUT with `expected` and 409, picture PUT, 403 for an unknown folder) and a real bridge in a child process (`bridge-cli.ts`).
-    - The scene to copy is the real architecture diagram (90 elements). The check reads the real file and writes only a copy. A real OpenChamber server (ports 4700 to 4799) is never called.
+    - The big scene has 90 boxes that the check makes. The check reads no real diagram file (unit 4.9). WHY: the user redraws the real diagram, and its element count broke the check. A real OpenChamber server (ports 4700 to 4799) is never called.
     - Steps 2 to 4: the list (a folder for each Mac, titles, times, no Excalidraw loaded), the main chunk (no Excalidraw or React) and a draft that stays read only.
     - Steps 5 and 6: the diagram opens with 90 elements, and dark mode changes the look and not the scene.
-    - Step 7: a pen stroke has one pressure value. The measured line width is even along the stroke. A touch stroke is the control, and its width changes.
+    - Step 7: a stroke of the x-pdf Pen has one pressure value. The measured line width is even along the stroke. The control stroke with the Excalidraw pencil is gone (unit 4.9), because that pencil never stays on.
     - Step 9: one finger scrolls, two fingers zoom, the stylus draws, a two-finger double tap undoes and a three-finger double tap redoes.
     - Step 10: Save sends one PUT with author `you`, the right `expected` version, no `sessionId` and one PNG picture.
     - Step 11: a second browser context (device B) shows the new version with no reload.
@@ -840,6 +867,24 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 18: no request to a host other than the hub, and no console problem.
     - Run only these steps with `X_PDF_CHECK_ONLY=diagrams scripts/dev/cleanenv.sh pnpm check:editor`.
     - Screenshots use `editor-<browser>-diagrams-` followed by `list-ipad-light`, `draft-note`, `diagram-ipad-light`, `diagram-ipad-dark`, `even-width-pen`, `diagram-mac-dark`, `diagram-mac-light`, `clash-bar`, `not-saved-yet` or `list-after`, then `.png`.
+  - Unit 4.9 steps 1 to 18 run in both browsers (`scripts/check-editor-diagram-tools.mjs`, helpers in `check-editor-diagram-tools-kit.mjs`).
+    - They use a fake Mac, a fake OpenChamber server and the bridge of unit 4.8. The scenes are made by the check (a Board with two boxes, an arrow and a text, and a Blank). No real diagram file is read.
+    - Step 1: the set up. Step 2: the x-pdf bar has Pen, Highlighter, Eraser, Lasso, 6 pins and the size. The PDF-only parts and the Excalidraw pencil and eraser are hidden. No tool is on at the start.
+    - Step 3: the x-pdf bar and the Excalidraw bar never overlap, with the top bar and with the floating toolbar (high and low, iPad size and Mac size). Each size has its own context, because the place is read once at start.
+    - Step 4: the width factor in `hand-line.ts` matches the width that Excalidraw draws (measured in pixels). Step 5: a stylus stroke makes one hand line with the points and the color, one pressure value, even width, and the same width as the live line (within 10%).
+    - Step 6: a mouse stroke with the pen on makes the same hand line at Mac size. Step 7: the highlighter makes opacity 40 and hold to grow makes it wider.
+    - Step 8: the eraser mode Whole erases hand lines and leaves a box, an arrow and a text. One Undo brings back all. Step 9: the mode Part cuts one hand line into two pieces with the same style.
+    - Step 10: a scribble removes the hand line under it. A scribble over only a text stays as a hand line. Step 11: a hold makes a rectangle, an ellipse or a line element.
+    - Step 12: a lasso loop picks the parts that it touches, then the Excalidraw selection tool is on and the x-pdf tool is off. Step 13: a pick of an Excalidraw tool turns the x-pdf tool off. The keys P and E pick the x-pdf Pen and Eraser.
+    - Step 14: the two-finger and three-finger double taps, the Undo and Redo buttons, and Cmd+Z and Cmd+Shift+Z cover the tool lines. Step 15: with the pen on, one finger pans, two fingers zoom and a touch never draws.
+    - Step 16: in the dark theme, the live line and the saved line have the same color on the screen (a pixel test that also requires a line color, not the background).
+    - Step 17: a tool line changes the scene signature, and Save sends a version with the hand lines. Step 18: the pen color and size go to the setting of the PDF tools.
+    - Run only these steps with `X_PDF_CHECK_ONLY=diagram-tools scripts/dev/cleanenv.sh pnpm check:editor`.
+    - Screenshots use `editor-<browser>-diagram-tools-` followed by `01-toolbar-ipad-light`, `02-saved-hand-line-ipad`, `03-highlighter-over-box`, `04-eraser-part-result`, `05-hold-to-shape-result`, `06-lasso-selection`, `07-toolbar-mac-light`, `08-live-line-mac-dark`, `09-saved-line-mac-dark`, `10-toolbar-floating-ipad-top`, `10-toolbar-floating-mac-top` or `11-toolbar-floating-mac-dark`, then `.png`.
+    - Unit tests: `diagram-coords`, `hand-line`, `hand-erase`, `hand-shape`, `hand-lasso` (also the bar shift rule) and the diagram context of `toolbar-buttons`.
+  - Unit 4.9 fixed two random WebKit fails of the full check.
+    - `check-editor-polish5.mjs` and `check-editor-pen.mjs` open the address of the app with no hash. WHY: in a full run the parent page shows a PDF, so its address is a deep link. The PDF is on the hub, so the new context opened it late and hid the list row.
+    - The sweep waits until the page DOM is quiet for 400 ms before it opens a menu. `rowMenu` in `check-editor.mjs` and the menu screens open a menu again when a redraw closed it. WHY: `list/file-list.ts render` calls `closeMenu` on each library update, on purpose.
   - The screenshots go to `check-logs/`. Git ignores the folder.
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
@@ -1018,6 +1063,10 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `diagram-sync.ts`: the link to the room `diagrams`, the scene downloads, the save queue and the answers. It reads and writes Yjs and IndexedDB.
   - `diagrams-part.ts`: the part "Diagrams" in the file list. `device-label.ts`: the device name in the version reason.
   - `diagram-view.ts`: the full screen view with Back, Save, the clash bar and the finger taps.
+  - `diagram-bars.ts`: the x-pdf toolbar and the floating toolbar of the diagram view (unit 4.9). It keeps the tool state and moves the Excalidraw bar.
+  - `hand-tools.ts`: the tool layer over the Excalidraw canvas (pen, highlighter, eraser, scribble, hold to shape, lasso, keys). It lives in the lazy chunk.
+  - `hand-line.ts`: the hand line element, the pressure and the size mapping. `hand-erase.ts`: the eraser Whole, Part and the scribble pick, on hand lines only.
+  - `hand-shape.ts`: a detected shape as a normal element. `hand-lasso.ts`: the elements that a loop picks. `diagram-coords.ts`: screen and scene points. `avoid-bar.ts`: the shift of the Excalidraw bar. All pure code.
   - `excalidraw-mount.ts`: the lazy chunk with React and Excalidraw. `excalidraw-assets.ts`: the font folder and the `FontFace` wrapper. `font-source.ts`: the removal of the esm.sh fallback. Pure code.
 - `packages/editor/build/service-worker-source.ts`: the offline service worker. It also keeps the Xiaolai fonts of Excalidraw in the cache `x-pdf-fonts` on first use.
 - `packages/hub/src/server.ts`: the HTTPS server of the editor and the hub, and the HTTP setup server.
@@ -1038,6 +1087,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-scribble.mjs`: the browser steps SC-1 to SC-7 of unit 4.6. It also exports the seeded word and scribble paths and the pen path helper. `check-editor.mjs` runs it and passes its helpers.
 - `scripts/check-editor-polish5.mjs`: the browser steps P5-1 to P5-15, isolated log mock, trace and two-size screenshots.
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
+- `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 18 of unit 4.9. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, toolbar picks).
+- `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.
+- `packages/editor/tests/hand-items.ts`: element builders for the unit tests of the diagram tools.
 - `packages/editor/tests/hand-paths.ts`: seeded hand-like paths for the unit tests of scribble to erase (scribbles, letters, a cursive word, loops, spirals and shapes).
 - `scripts/dev/cleanenv.sh`: isolated data paths and no-focus mode for foreground checks.
 - `scripts/check-editor-sweep.mjs`: the visual sweep and the overlap steps P3-8a to P3-8c of unit 4.2. It writes the screenshots to `check-logs/sweep/`.
