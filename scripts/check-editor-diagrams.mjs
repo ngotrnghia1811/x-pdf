@@ -16,18 +16,17 @@
 
 import { spawn } from "node:child_process"
 import http from "node:http"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const REAL_SCENE = "/Users/you/git_repo/x-pdf/.opencode-v2/diagrams/x-pdf-architecture-version-1-design.excalidraw"
 const NOT_DRAWN = "Not drawn yet. Open it once in the Diagrams tab."
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function until(work, what, timeout = 20_000, step = 150) {
+export async function until(work, what, timeout = 20_000, step = 150) {
   const end = Date.now() + timeout
   let last = null
   while (Date.now() < end) {
@@ -208,9 +207,11 @@ function writeDiagram(folder, slug, { title, version, drawn = true, scene = null
   if (drawn) writeFileSync(path.join(dir, `${slug}.excalidraw`), JSON.stringify(scene, null, 2))
 }
 
-// A COPY of the real scene. The real file is only read.
+// A big scene of 90 boxes. WHY not a copy of the real architecture diagram
+// (unit 4.9): the user redraws that diagram, so its element count changes and
+// the check broke (it had 115 elements after the redraw at version 13). A check
+// must not read a real file of the user.
 export function architectureScene() {
-  if (existsSync(REAL_SCENE)) return JSON.parse(readFileSync(REAL_SCENE, "utf8"))
   return sceneOf(Array.from({ length: 90 }, (_, i) => rect(`arch-${i}`, (i % 10) * 180, Math.floor(i / 10) * 100, `box ${i}`)))
 }
 
@@ -234,7 +235,7 @@ export function writePorts(folder, port) {
 
 // ---- A bridge in a child process -----------------------------------------------
 
-async function startBridge(mac, root, hubHttp, hubWs) {
+export async function startBridge(mac, root, hubHttp, hubWs) {
   const env = { ...process.env, X_PDF_MAC_NAME: mac, X_PDF_DIAGRAM_ROOTS: root, X_PDF_HUB_HTTP: hubHttp, X_PDF_HUB_WS: hubWs, X_PDF_BRIDGE_POLL_MS: "400" }
   const child = spawn("node", ["--import", "tsx", "packages/desktop/src/main/diagrams/bridge-cli.ts"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] })
   let output = ""
@@ -257,7 +258,7 @@ async function startBridge(mac, root, hubHttp, hubWs) {
 
 const isNoise = (text, url) => /\/files\/[0-9a-f]{64}/.test(url ?? "") || /\/sync\//.test(url ?? "") || /WebSocket|net::ERR|Failed to load resource|internal error|willReadFrequently|could not be established|connection was lost|Cannot connect/i.test(text)
 
-async function openApp(context, base, label, problems) {
+export async function openApp(context, base, label, problems) {
   const page = await context.newPage()
   page.on("pageerror", (error) => problems.push(`${label} pageerror: ${error.message}`))
   page.on("console", (message) => {
@@ -269,8 +270,8 @@ async function openApp(context, base, label, problems) {
   return page
 }
 
-const folderRow = (kind, name) => `.row.diagram-folder.diagram-${kind}[data-name="${name}"]`
-const diagramRow = (title) => `.row.diagram[data-name="${title}"]`
+export const folderRow = (kind, name) => `.row.diagram-folder.diagram-${kind}[data-name="${name}"]`
+export const diagramRow = (title) => `.row.diagram[data-name="${title}"]`
 
 // Opens a Mac folder and a project folder when they are closed.
 export async function openFolders(page, mac, project) {
@@ -292,11 +293,11 @@ export async function openDiagram(page, mac, project, title) {
 
 export const probe = (page, expression) => page.evaluate(`(() => { const d = window.__xPdfDiagram; return ${expression} })()`)
 export const sceneIn = async (page) => JSON.parse(await probe(page, "d.sceneText()"))
-const stageOf = (page) => page.getAttribute(".diagram-view", "data-stage")
-const versionOf = async (page) => Number(await page.getAttribute(".diagram-view", "data-version"))
+export const stageOf = (page) => page.getAttribute(".diagram-view", "data-stage")
+export const versionOf = async (page) => Number(await page.getAttribute(".diagram-view", "data-version"))
 export const waitStage = (page, stage, timeout = 15_000) => page.waitForFunction((stage) => document.querySelector(".diagram-view")?.dataset.stage === stage, stage, { timeout })
 
-async function goBack(page) {
+export async function goBack(page) {
   await page.click('[data-action="diagram-back"]')
   await page.waitForSelector(".file-list:not([hidden])", { timeout: 20_000 })
 }
@@ -321,7 +322,7 @@ export async function stroke(page, points, { pointerType = "pen", pointerId = 7,
 }
 
 // Fast steps, then slow steps, then fast again: the speed that makes a simulated pressure uneven.
-function speedLine(y, from, to) {
+export function speedLine(y, from, to) {
   const points = []
   let x = from
   const span = to - from
@@ -334,11 +335,12 @@ function speedLine(y, from, to) {
   return points
 }
 
-// WHY the label: the radio input of the tool is hidden. The label is the button.
+// Unit 4.9: the x-pdf Pen of the toolbar draws a hand line. The hand line button
+// of Excalidraw is hidden. The name stays, so the steps of unit 4.8 read the same.
 export async function selectFreedraw(page) {
-  const button = page.locator('.diagram-view label.ToolIcon:has([data-testid="toolbar-freedraw"])')
-  if ((await button.count()) > 0) await button.first().click()
-  else await page.keyboard.press("p")
+  const pen = page.locator('.diagram-view [data-tool="pen"]:visible')
+  await pen.first().click()
+  await page.waitForFunction(() => document.querySelector(".diagram-editor")?.dataset.hand === "pen", null, { timeout: 5000 })
 }
 
 // True when this page asked for a file whose name has `part`.
@@ -351,7 +353,7 @@ export const canvasBox = (page) => page.evaluate(() => {
 })
 
 // The thickness of the dark line at some x positions, in CSS px, read from the static canvas.
-async function lineWidths(page, y, xs) {
+export async function lineWidths(page, y, xs) {
   return page.evaluate(
     ({ y, xs }) => {
       const canvas = document.querySelector(".diagram-view canvas.static")
@@ -387,7 +389,7 @@ async function lineWidths(page, y, xs) {
 }
 
 // Two fingers move apart: a pinch to zoom in.
-async function pinch(page, box) {
+export async function pinch(page, box) {
   await page.evaluate(async (box) => {
     const target = document.querySelector(".diagram-view canvas.interactive")
     const fire = (type, id, x, y) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: "touch", isPrimary: id === 41, clientX: x, clientY: y, width: 20, height: 20, button: 0, buttons: type === "pointerup" ? 0 : 1, pressure: type === "pointerup" ? 0 : 0.5 }))
@@ -408,7 +410,7 @@ async function pinch(page, box) {
 }
 
 // A tap of some fingers, twice. `fingers` is 2 or 3.
-async function fingerDoubleTap(page, fingers) {
+export async function fingerDoubleTap(page, fingers) {
   await page.evaluate(async (fingers) => {
     const target = document.querySelector(".diagram-view canvas.interactive")
     const rect = target.getBoundingClientRect()
@@ -563,18 +565,9 @@ export async function checkDiagrams(name, browser, ctx) {
     const penSpread = Math.max(...penWidths) / Math.max(0.1, Math.min(...penWidths))
     expect(Math.min(...penWidths) >= 1.5 && penSpread <= 1.2, `${name}: 7 the pen line has an even width along the stroke`, `widths ${penWidths.map((w) => w.toFixed(1)).join(", ")} px, ratio ${penSpread.toFixed(2)}`)
     await shot(a, "even-width-pen")
-    // The control: the same movement with a mouse and pressure 0.5 draws a changing width in a plain Excalidraw.
-    // The page never changes touch events, so a touch pointer on a Mac context shows what the hook prevents.
-    const control = await newContext({ viewport: { width: 1280, height: 800 } }, "control")
-    const c = await openApp(control, base, "control", problems)
-    await openDiagram(c, "MacAlpha", "beta", "Blank board")
-    await selectFreedraw(c)
-    const cbox = await canvasBox(c)
-    await stroke(c, speedLine(cbox.y + 300, cbox.x + 100, cbox.x + 560), { pointerType: "touch", pointerId: 9, pressure: 0.5 })
-    const cWidths = await lineWidths(c, cbox.y + 300, [150, 230, 310, 380, 440, 500].map((x) => cbox.x + x))
-    const cSpread = Math.max(...cWidths) / Math.max(0.1, Math.min(...cWidths))
-    expect(cSpread > 1.3, `${name}: 7 the control stroke (touch, simulated pressure) has an uneven width, so the test can see it`, `widths ${cWidths.map((w) => w.toFixed(1)).join(", ")} px, ratio ${cSpread.toFixed(2)}`)
-    await control.close()
+    // WHY no control stroke any more (unit 4.9): the freedraw tool of Excalidraw never stays on, so the
+    // test cannot draw an uneven line with it. The x-pdf pen writes the element itself, with one
+    // pressure value, and the check above reads that value and the measured width.
 
     // 8. Undo the test line. A Back then saves a scene that equals the old one, which changes nothing.
     await probe(a, "d.undo()")
