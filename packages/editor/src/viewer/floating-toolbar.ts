@@ -82,6 +82,9 @@ export class FloatingToolbar {
   set(prefs: FloatingPrefs): void { this.prefs = prefs; this.toolbar.setFloating(this.buttons()); this.paint() }
   setCurrent(prefs: ToolPrefs): void { this.tools = prefs; this.toolbar.setCurrent(prefs); this.paintTool() }
   setLocked(locked: boolean): void { this.locked = locked; this.toolbar.setLocked(locked); this.paintTool() }
+  setIdle(idle: boolean): void { this.toolbar.setIdle(idle) }
+  // The bar is on screen: the floating toolbar is on and not folded to a dot.
+  get visible(): boolean { return !this.element.hidden }
   destroy(): void { this.observer.disconnect(); cancelAnimationFrame(this.placeFrame); window.removeEventListener("resize", this.place); this.toolbar.destroy(); this.element.remove() }
 
   private buttons(): FloatingPrefs["buttons"] { return this.prefs.order.filter((id) => this.prefs.buttons.includes(id)) }

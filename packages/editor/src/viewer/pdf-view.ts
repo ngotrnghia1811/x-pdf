@@ -38,6 +38,7 @@ import { PictureInsert } from "./picture-insert"
 import { PanelResize } from "./panel-resize"
 import type { ToolbarOrder } from "../app/toolbar-order"
 import type { FloatingPrefs } from "../app/floating-prefs"
+import { copyBarParts } from "./bar-copy"
 import { FloatingToolbar } from "./floating-toolbar"
 
 // Below this width the panels lie over the page (Q-A 10.3 line 1).
@@ -200,17 +201,9 @@ export class PdfView implements ViewInputHost {
         goToNumber: (number) => this.goToNumber(number),
       },
     )
-    const floatingSettings = options.settingsButton.cloneNode(true) as HTMLButtonElement
-    floatingSettings.addEventListener("click", () => options.settingsButton.click())
-    const floatingStatus = options.statusElement.cloneNode(true) as HTMLElement
-    const copyStatus = (): void => {
-      floatingStatus.replaceChildren(...Array.from(options.statusElement.childNodes, (node) => node.cloneNode(true)))
-      for (const attr of options.statusElement.attributes) if (attr.name !== "hidden") floatingStatus.setAttribute(attr.name, attr.value)
-    }
-    const statusObserver = new MutationObserver(copyStatus)
-    statusObserver.observe(options.statusElement, { attributes: true, childList: true, subtree: true, characterData: true })
-    this.cleanups.push(() => statusObserver.disconnect())
-    this.floating = new FloatingToolbar({ prefs: options.tools, locked: this.viewState.locked, folded: false, hidden: new Set(), order: options.toolbarOrder, pins: options.pins, status: floatingStatus, settings: floatingSettings }, this.toolbar.actions)
+    const barCopy = copyBarParts(options.statusElement, options.settingsButton)
+    this.cleanups.push(barCopy.stop)
+    this.floating = new FloatingToolbar({ prefs: options.tools, locked: this.viewState.locked, folded: false, hidden: new Set(), order: options.toolbarOrder, pins: options.pins, status: barCopy.status, settings: barCopy.settings }, this.toolbar.actions)
     this.column = new PageColumn({
       fileId: options.fileId,
       ink: options.ink,

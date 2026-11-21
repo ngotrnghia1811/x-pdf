@@ -4,7 +4,7 @@ import { colorName } from "../app/presets"
 import type { InkTool } from "../ink/stroke-model"
 import type { Tool, ToolPrefs } from "../app/prefs"
 import { SIZE_RANGES, type SizedTool } from "../app/sizes"
-import { shownParts, type BarPart, type ToolbarButtonId } from "../app/toolbar-buttons"
+import { shownParts, type BarContext, type BarPart, type ToolbarButtonId } from "../app/toolbar-buttons"
 import { TOOLBAR_PARTS, type ToolbarOrder } from "../app/toolbar-order"
 import { ColorPicker } from "./color-picker"
 import { PinBar } from "./pin-bar"
@@ -42,6 +42,9 @@ export interface ToolbarActions {
   bookmark(): void
   // The user typed a page number (from 1) in the page number field.
   goToNumber(number: number): void
+  // The user tapped a tool button, also the one that is on already. The diagram
+  // view needs it to turn its tool on again (unit 4.9). The PDF view leaves it out.
+  pick?(tool: Tool): void
 }
 
 export interface ToolbarConfig {
@@ -55,6 +58,11 @@ export interface ToolbarConfig {
   status: HTMLElement
   settings: HTMLButtonElement
   floating?: readonly ToolbarButtonId[]
+  // The diagram view (unit 4.9) uses "diagram": the PDF-only parts hide.
+  context?: BarContext
+  // True when no tool of the bar is on, so no tool button shows as pressed.
+  // The diagram view starts idle and Excalidraw has its own tool (Q-A 2:3.3).
+  idle?: boolean
 }
 
 function button(name: string, className: string, iconName: IconName | null): HTMLButtonElement {
@@ -97,6 +105,8 @@ export class Toolbar {
   private pageCount = 0
   private pageNumber = 0
   private floating: readonly ToolbarButtonId[] | undefined
+  private readonly context: BarContext | undefined
+  private idle: boolean
   private sizePopup: HTMLElement | null = null
   private stopSizePopup: (() => void) | null = null
 
@@ -111,6 +121,8 @@ export class Toolbar {
     this.order = config.order
     this.pins = config.pins
     this.floating = config.floating
+    this.context = config.context
+    this.idle = config.idle ?? false
     const bar = document.createElement("header")
     bar.className = this.floating ? "floating-tools" : "view-bar"
     const put = (part: BarPart, el: HTMLElement): HTMLElement => {
@@ -139,7 +151,10 @@ export class Toolbar {
     ] as const) {
       const el = button(name, "bar-button tool", iconName)
       el.dataset["tool"] = tool
-      el.addEventListener("click", () => this.update({ ...this.prefs, tool }))
+      el.addEventListener("click", () => {
+        this.update({ ...this.prefs, tool })
+        actions.pick?.(tool)
+      })
       this.toolButtons.set(tool, el)
       put(tool, el)
     }
@@ -287,6 +302,11 @@ export class Toolbar {
 
   setCurrent(prefs: ToolPrefs): void { this.prefs = prefs; this.render() }
   setLocked(locked: boolean): void { this.locked = locked; this.render() }
+  setIdle(idle: boolean): void {
+    if (idle === this.idle) return
+    this.idle = idle
+    this.render()
+  }
   setFloating(buttons: readonly ToolbarButtonId[]): void { this.floating = buttons; this.render() }
 
   private closeSize(): void {
@@ -470,7 +490,7 @@ export class Toolbar {
     this.arrange()
     const { tool } = this.prefs
     const locked = this.locked
-    const shown = shownParts({ hidden: this.hidden, locked, folded: this.folded, tool })
+    const shown = shownParts({ hidden: this.hidden, locked, folded: this.folded, tool, ...(this.context ? { context: this.context } : {}) })
     for (const [part, els] of this.parts) for (const el of els) el.hidden = !shown.has(part)
     this.element.classList.toggle("locked", locked)
     this.element.classList.toggle("folded", this.folded)
@@ -485,7 +505,7 @@ export class Toolbar {
     this.foldButton.setAttribute("aria-label", this.foldButton.title)
     this.foldButton.setAttribute("aria-pressed", String(this.folded))
 
-    for (const [key, el] of this.toolButtons) el.setAttribute("aria-pressed", String(key === tool))
+    for (const [key, el] of this.toolButtons) el.setAttribute("aria-pressed", String(!this.idle && key === tool))
     const whole = this.prefs.eraserMode === "whole"
     this.modeButton.replaceChildren(icon(whole ? "eraserWhole" : "eraserPart"))
     this.modeButton.title = whole ? "Eraser mode: whole stroke. Tap to erase part of a stroke." : "Eraser mode: part of a stroke. Tap to erase the whole stroke."
