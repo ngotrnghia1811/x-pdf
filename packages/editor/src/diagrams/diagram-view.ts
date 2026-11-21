@@ -2,6 +2,12 @@ import { clientLog } from "../app/client-log-setup"
 import { testHooks } from "../app/test-hooks"
 import { FingerTaps, MULTI_TAP_GAP_MS } from "../input/finger-taps"
 import { el } from "../list/row-parts"
+import type { FloatingPrefs } from "../app/floating-prefs"
+import type { PinStore } from "../app/pins"
+import type { ToolPrefs } from "../app/prefs"
+import type { ToolbarButtonId } from "../app/toolbar-buttons"
+import type { ToolbarOrder } from "../app/toolbar-order"
+import { DiagramBars } from "./diagram-bars"
 import type { DiagramEntry } from "./diagram-model"
 import type { DiagramSync } from "./diagram-sync"
 import type { DiagramEditor } from "./excalidraw-mount"
@@ -25,6 +31,14 @@ export interface DiagramViewOptions {
   theme: () => "light" | "dark"
   onBack: () => void
   message: (text: string) => void
+  // The x-pdf toolbar (unit 4.9). The same values as the PDF view gets.
+  tools: ToolPrefs
+  hiddenButtons: ReadonlySet<ToolbarButtonId>
+  toolbarOrder: ToolbarOrder
+  pins: PinStore
+  status: { element: HTMLElement; stop(): void }
+  settingsButton: HTMLButtonElement
+  scribbleErase: () => boolean
 }
 
 function stateText(draft: Draft | null, entry: DiagramEntry | null, online: boolean): string {
@@ -45,6 +59,7 @@ export class DiagramView {
   private readonly clash: HTMLElement
   private readonly stage: HTMLElement
   private readonly taps: FingerTaps
+  private readonly bars: DiagramBars
   private editor: DiagramEditor | null = null
   private editTimer = 0
   private tapTimer = 0
@@ -87,7 +102,23 @@ export class DiagramView {
     this.clash.append(clashText, keep, load)
 
     this.stage = el("div", "diagram-editor")
-    root.append(bar, this.clash, this.stage)
+    this.bars = new DiagramBars({
+      tools: options.tools,
+      hiddenButtons: options.hiddenButtons,
+      toolbarOrder: options.toolbarOrder,
+      pins: options.pins,
+      status: options.status,
+      settingsButton: options.settingsButton,
+      scribbleErase: options.scribbleErase,
+      stage: this.stage,
+      back: () => options.onBack(),
+      undo: () => this.undo(),
+      redo: () => this.redo(),
+      handChanged: () => this.editor?.handChanged(),
+    })
+    // WHY the x-pdf bar under the diagram bar: Back and Save stay in the top bar,
+    // and the Excalidraw bar lies in the stage below both (Q-A 2:4.3 line 3).
+    root.append(bar, this.bars.toolbar.element, this.clash, this.stage, this.bars.floating.element)
     this.element = root
 
     // Two fingers tap twice for undo, three fingers for redo (Q-A 23.2).
@@ -152,7 +183,7 @@ export class DiagramView {
     this.stage.replaceChildren()
     const { mountDiagram } = await import("./excalidraw-mount")
     if (this.destroyed) return
-    this.editor = await mountDiagram(this.stage, { scene: text, theme: this.options.theme(), onChange: () => this.changed() })
+    this.editor = await mountDiagram(this.stage, { scene: text, theme: this.options.theme(), onChange: () => this.changed(), hand: this.bars })
     if (this.destroyed) {
       this.editor.destroy()
       return
@@ -173,6 +204,19 @@ export class DiagramView {
 
   setTheme(theme: "light" | "dark"): void {
     this.editor?.setTheme(theme)
+  }
+
+  // The hooks of Settings, Toolbar (the same ones as the PDF view has).
+  setHiddenButtons(hidden: ReadonlySet<ToolbarButtonId>): void {
+    this.bars.setHiddenButtons(hidden)
+  }
+
+  setToolbarOrder(order: ToolbarOrder): void {
+    this.bars.setToolbarOrder(order)
+  }
+
+  setFloating(prefs: FloatingPrefs): void {
+    this.bars.setFloating(prefs)
   }
 
   undo(): void {
@@ -292,5 +336,6 @@ export class DiagramView {
     for (const stop of this.stops.splice(0)) stop()
     this.editor?.destroy()
     this.editor = null
+    this.bars.destroy()
   }
 }

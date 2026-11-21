@@ -344,14 +344,15 @@ async function boot(): Promise<void> {
         },
       },
       toolbar: {
-        floating: { get: loadFloatingPrefs, set: (prefs) => { saveFloatingPrefs(prefs); current?.view.setFloating(prefs) } },
+        floating: { get: loadFloatingPrefs, set: (prefs) => { saveFloatingPrefs(prefs); current?.view.setFloating(prefs); currentDiagram?.setFloating(prefs) } },
         order: () => toolbarOrder,
-        setOrder: (order) => { toolbarOrder = order; saveToolbarOrder(order); current?.view.setToolbarOrder(order) },
+        setOrder: (order) => { toolbarOrder = order; saveToolbarOrder(order); current?.view.setToolbarOrder(order); currentDiagram?.setToolbarOrder(order) },
         get: () => hiddenButtons,
         set: (hidden) => {
           hiddenButtons = hidden
           saveHiddenButtons(hidden)
           current?.view.setHiddenButtons(hidden)
+          currentDiagram?.setHiddenButtons(hidden)
         },
       },
       storage: storageFacts,
@@ -428,6 +429,13 @@ async function boot(): Promise<void> {
       theme: () => THEMES[theme.resolved].scheme,
       onBack: () => (location.hash = "#/"),
       message,
+      tools: loadToolPrefs(),
+      hiddenButtons,
+      toolbarOrder,
+      pins: library,
+      status: hub.status.element(true),
+      settingsButton: settingsButton(() => settings.open()),
+      scribbleErase: () => scribbleErase,
     })
     currentDiagram = view
     list.element.hidden = true

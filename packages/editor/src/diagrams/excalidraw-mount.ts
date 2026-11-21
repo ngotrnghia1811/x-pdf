@@ -6,6 +6,10 @@ import type { BinaryFileData, ExcalidrawImperativeAPI } from "@excalidraw/excali
 import { createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { sceneText } from "./diagram-model"
+import { EVEN_PRESSURE } from "./hand-line"
+import { HandTools, type HandHost } from "./hand-tools"
+
+export { EVEN_PRESSURE }
 
 // The Excalidraw editor of a diagram. This module is the lazy chunk: it holds
 // React, react-dom and Excalidraw, and the page loads it with import() only
@@ -25,6 +29,14 @@ export interface DiagramEditor {
   undo(): void
   redo(): void
   setTheme(theme: "light" | "dark"): void
+  // The toolbar changed the x-pdf tool (unit 4.9): Excalidraw gets its selection tool.
+  handChanged(): void
+  // The tool of Excalidraw now. With a type, it picks that tool first. The check uses it.
+  excalidrawTool(type?: string): string
+  // The elements of the scene as plain data, for the check.
+  elements(): { id: string; type: string; isDeleted: boolean; [key: string]: unknown }[]
+  // The ids of the selected elements, for the check.
+  selected(): string[]
   destroy(): void
 }
 
@@ -33,6 +45,8 @@ export interface MountOptions {
   theme: "light" | "dark"
   // Runs after each change of the canvas. The host compares the signature.
   onChange(): void
+  // The x-pdf tools (unit 4.9).
+  hand: HandHost
 }
 
 interface Scene {
@@ -43,11 +57,8 @@ interface Scene {
   gridSize: number | null
 }
 
-// WHY 0.55: a pen stroke of Excalidraw has the width of its pressure. The
-// stylus sends no pressure (R32), and a mouse sends 0.5, which Excalidraw
-// takes as "simulate the pressure" (thin and thick by speed). One value other
-// than 0.5, for every pen and mouse point, makes an even width (Q-A 5.2).
-export const EVEN_PRESSURE = 0.55
+// The even pressure (0.55) sits in hand-line.ts. WHY here too: the pointer
+// events of an Excalidraw tool get it, so a line of Excalidraw has an even width.
 
 // The size of the picture for the agent, as in diagramScene.ts of the tab.
 const PICTURE_PADDING = 24
@@ -108,10 +119,12 @@ function touchGestures(host: HTMLElement, api: () => ExcalidrawImperativeAPI): (
       const newMid = { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 }
       const next = Math.min(30, Math.max(0.1, zoom * (newDistance / oldDistance)))
       // The scene point under the old middle stays under the new middle.
-      const sceneX = (oldMid.x - state.offsetLeft) / zoom - scrollX
-      const sceneY = (oldMid.y - state.offsetTop) / zoom - scrollY
-      scrollX = (newMid.x - state.offsetLeft) / next - sceneX
-      scrollY = (newMid.y - state.offsetTop) / next - sceneY
+      // WHY the host rect: appState.offsetLeft and offsetTop follow a layout change late.
+      const rect = host.getBoundingClientRect()
+      const sceneX = (oldMid.x - rect.left) / zoom - scrollX
+      const sceneY = (oldMid.y - rect.top) / zoom - scrollY
+      scrollX = (newMid.x - rect.left) / next - sceneX
+      scrollY = (newMid.y - rect.top) / next - sceneY
       zoom = next
     }
     touches.set(e.pointerId, now)
@@ -142,8 +155,14 @@ export async function mountDiagram(host: HTMLElement, options: MountOptions): Pr
   let theme = options.theme
   const cleanups: (() => void)[] = []
   let rerender: () => void = () => undefined
+  let hand: HandTools | null = null
+  // WHY an inner element: React owns its root. The layer of the x-pdf tools sits
+  // next to it in the stage, so React never removes it.
+  const surface = document.createElement("div")
+  surface.className = "diagram-surface"
+  host.replaceChildren(surface)
   const ready = new Promise<ExcalidrawImperativeAPI>((resolve) => {
-    const root = createRoot(host)
+    const root = createRoot(surface)
     // WHY three tests: Safari on an iPad reports touch points, and the engines of the checks report only the touch event.
     const touch = navigator.maxTouchPoints > 0 || "ontouchstart" in window || window.matchMedia("(any-pointer: coarse)").matches
     const render = (): void =>
@@ -159,7 +178,10 @@ export async function mountDiagram(host: HTMLElement, options: MountOptions): Pr
               scrollToContent: true,
             },
             excalidrawAPI: (value: ExcalidrawImperativeAPI) => resolve(value),
-            onChange: () => options.onChange(),
+            onChange: () => {
+              hand?.sawState()
+              options.onChange()
+            },
             theme,
             langCode: "en",
             handleKeyboardGlobally: true,
@@ -192,6 +214,8 @@ export async function mountDiagram(host: HTMLElement, options: MountOptions): Pr
   const api = await ready
   const current = (): ExcalidrawImperativeAPI => api
   cleanups.push(touchGestures(host, current))
+  hand = new HandTools(host, current, options.hand, theme)
+  cleanups.push(() => hand?.destroy())
   const fit = (): void => void requestAnimationFrame(() => current().scrollToContent(undefined, { fitToContent: true, animate: false }))
   fit()
 
@@ -249,8 +273,16 @@ export async function mountDiagram(host: HTMLElement, options: MountOptions): Pr
     setTheme(next) {
       if (next === theme) return
       theme = next
+      hand?.setTheme(next)
       rerender()
     },
+    handChanged: () => hand?.sync(),
+    excalidrawTool(type) {
+      if (type) current().setActiveTool({ type: type as never })
+      return current().getAppState().activeTool.type as string
+    },
+    elements: () => current().getSceneElementsIncludingDeleted() as unknown as ReturnType<DiagramEditor["elements"]>,
+    selected: () => Object.entries(current().getAppState().selectedElementIds).filter(([, on]) => on).map(([id]) => id),
     destroy() {
       for (const cleanup of cleanups.splice(0)) cleanup()
       rerender = () => undefined
