@@ -57,8 +57,13 @@ export async function checkPolish5(name, parent, shot, kit) {
   const errors = []
   page.on("pageerror", (error) => errors.push(error.message))
   try {
-    await page.goto(parent.url())
+    // WHY the address without the hash: in a full run the parent page shows a PDF,
+    // so its address is a deep link (#/file/<id>). That PDF is on the hub, so this
+    // new context syncs it, downloads its bytes and opens it a moment later. The
+    // late open hid the list row that the next step clicked (unit 4.8 flake).
+    await page.goto(parent.url().split("#")[0])
     await page.waitForSelector("body[data-ready='1']")
+    await page.waitForSelector(".list-bar", { state: "visible" })
     await openToolPdf(name, page, kit, `polish5-${name}`, ["Pinch and toolbar", "Page under the fingers", "Neighbor page", "Last page"], 4)
     await page.setViewportSize({ width: 768, height: 1024 })
     const movement = await fastPinch(page)

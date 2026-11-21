@@ -35,8 +35,10 @@ export async function checkPen(name, parent, shot, kit) {
   })
   page.on("pageerror", (error) => errors.push(error.message))
   try {
-    await page.goto(parent.url())
+    // WHY the address without the hash: see check-editor-polish5.mjs (a deep link opens a PDF late).
+    await page.goto(parent.url().split("#")[0])
     await page.waitForSelector("body[data-ready='1']")
+    await page.waitForSelector(".list-bar", { state: "visible" })
     const [id] = await openToolPdf(name, page, kit, `pen-${name}`, ["Sharp text HILL at four times zoom", "Round dots and even stroke ends"])
     await page.setViewportSize({ width: 768, height: 1024 })
     await page.click('[data-action="fit"]')

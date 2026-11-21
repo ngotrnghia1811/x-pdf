@@ -37,6 +37,7 @@ import { checkPen, fingerTaps } from "./check-editor-pen.mjs"
 import { checkScribble } from "./check-editor-scribble.mjs"
 import { checkPolish5 } from "./check-editor-polish5.mjs"
 import { checkDiagrams } from "./check-editor-diagrams.mjs"
+import { checkDiagramTools } from "./check-editor-diagram-tools.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -293,9 +294,22 @@ const isExpectedNetworkLog = (text, url) =>
 
 const waitRendered = (page) => page.waitForSelector('.page[data-page="1"][data-rendered="1"]', { timeout: 20_000 })
 
+// WHY the loop: the list draws its rows again on each update of the library and
+// closes an open menu (list/file-list.ts render). A late update then closes the
+// menu before the item click (unit 4.8 flake). The menu opens again only when it
+// is gone. A menu that is open without the item is a real fault and throws.
 async function rowMenu(page, rowSelector, label) {
-  await page.click(`${rowSelector} .row-menu`)
-  await page.click(`.menu .menu-item:text-is("${label}")`)
+  const item = `.menu .menu-item:text-is("${label}")`
+  for (let attempt = 1; ; attempt++) {
+    await page.click(`${rowSelector} .row-menu`)
+    try {
+      await page.waitForSelector(item, { state: "visible", timeout: 2500 })
+      await page.click(item, { timeout: 2500 })
+      return
+    } catch (error) {
+      if (attempt >= 3 || (await isShown(page, ".menu"))) throw error
+    }
+  }
 }
 
 // Answers the name or yes dialog of the page (list/ask-dialog.ts). A null
@@ -1330,8 +1344,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     // WHY before the first context: the diagrams steps make their own contexts
     // (two devices) and start fake OpenChamber servers and two bridges (unit 4.8).
     // `X_PDF_CHECK_ONLY=diagrams pnpm check:editor` runs them alone.
-    if (process.env.X_PDF_CHECK_ONLY === "diagrams") {
-      await checkDiagrams(name, browser, {
+    // `X_PDF_CHECK_ONLY=diagram-tools` runs the steps of unit 4.9 (the x-pdf tools in a diagram).
+    if (process.env.X_PDF_CHECK_ONLY === "diagrams" || process.env.X_PDF_CHECK_ONLY === "diagram-tools") {
+      const run = process.env.X_PDF_CHECK_ONLY === "diagram-tools" ? checkDiagramTools : checkDiagrams
+      await run(name, browser, {
         expect,
         base: BASE,
         hubHttp: `http://127.0.0.1:${HTTP_PORT}`,

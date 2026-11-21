@@ -231,13 +231,16 @@ export async function checkSweep(name, page, shot, kit) {
   let prefix = ""
   let touch = false
   const spent = { scan: 0, shot: 0 }
-  const snap = async (screen, roots = []) => {
+  // With `soft` true, a root that is not on the screen gives false at once and
+  // records nothing, so the caller can open the screen again.
+  const snap = async (screen, roots = [], soft = false) => {
     if (roots.includes(".view-bar")) roots = [...roots, ".floating-toolbar"]
     await page.waitForTimeout(150)
     const scanStart = Date.now()
     for (const root of roots) {
       const found = await page.evaluate(SCAN, { root, touch })
       if (!found.present) {
+        if (soft) return false
         unreachable.push(`${prefix} ${screen}: ${root} is not on the screen`)
         continue
       }
@@ -255,6 +258,44 @@ export async function checkSweep(name, page, shot, kit) {
     await page.screenshot({ path: path.join(dir, `${prefix}-${screen}.png`) })
     spent.shot += Date.now() - shotStart
     taken += 1
+    return true
+  }
+  // WHY: the list draws its rows again on each update of the library, and that
+  // closes an open menu on purpose (list/file-list.ts render calls closeMenu).
+  // A late update (the hub, a thumbnail) in the middle of a screen made the
+  // size steps P3-8b and P3-8c fail at random in WebKit (unit 4.8). So wait
+  // until the page has had no change in the DOM for 400 ms, then open the menu.
+  const settleList = () =>
+    page.evaluate(
+      ({ quiet, limit }) =>
+        new Promise((resolve) => {
+          let timer = 0
+          let stop = 0
+          const observer = new MutationObserver(() => {
+            clearTimeout(timer)
+            timer = setTimeout(done, quiet)
+          })
+          function done() {
+            observer.disconnect()
+            clearTimeout(timer)
+            clearTimeout(stop)
+            resolve(true)
+          }
+          observer.observe(document.body, { childList: true, subtree: true })
+          timer = setTimeout(done, quiet)
+          stop = setTimeout(done, limit)
+        }),
+      { quiet: 400, limit: 4000 },
+    )
+  // Opens a menu and scans it. A redraw can still close it between the open and the scan.
+  // Then the menu opens again, at most 3 times. A real fault fails 3 times.
+  const menuScreen = async (screen, open) => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await settleList()
+      await open()
+      await page.waitForSelector(".menu .menu-item")
+      if (await snap(screen, [".menu"], attempt < 3)) return
+    }
   }
   // WHY: at 1180x820 and 1440x900 the items sit below the first screen of the page. The shot
   // must show them, so scroll the page fraction to 45 percent of the view first.
@@ -291,15 +332,11 @@ export async function checkSweep(name, page, shot, kit) {
       await snap("list", [".list-bar"])
     })
     await screen("list-row-menu", async () => {
-      await page.click(`${row("sweep-notes")} .row-menu`)
-      await page.waitForSelector(".menu .menu-item")
-      await snap("list-row-menu", [".menu"])
+      await menuScreen("list-row-menu", () => page.click(`${row("sweep-notes")} .row-menu`))
       await page.keyboard.press("Escape")
     })
     await screen("list-group-menu", async () => {
-      await page.click('.row.group[data-name="Sweep group"] .row-menu')
-      await page.waitForSelector(".menu .menu-item")
-      await snap("list-group-menu", [".menu"])
+      await menuScreen("list-group-menu", () => page.click('.row.group[data-name="Sweep group"] .row-menu'))
       await page.keyboard.press("Escape")
     })
     await screen("list-color-filter", async () => {
@@ -336,6 +373,7 @@ export async function checkSweep(name, page, shot, kit) {
       await page.waitForSelector(".notebook-dialog", { state: "detached" })
     })
     await screen("dialog-confirm", async () => {
+      await settleList()
       await rowMenu(page, '.row.group[data-name="Sweep spare"]', "Delete")
       await page.waitForSelector(".ask-dialog[open]")
       await snap("dialog-confirm", [".ask-dialog[open]"])
