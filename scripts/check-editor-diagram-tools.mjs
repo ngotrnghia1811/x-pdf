@@ -364,9 +364,18 @@ export async function checkDiagramTools(name, browser, ctx) {
     await sleep(500)
     await sizeEnd(m, "max")
     const blue = await pickPin(m, 3)
-    const wave = clientPath(mv, [[500, 300], [560, 340], [620, 300], [680, 340], [740, 300]])
+    // WHY a fresh view: the bar changed its height with the pin and the size. An old view
+    // puts the wave in the wrong place, and the pixel test then reads the background.
+    const dv = await view(m)
+    // WHY from the scroll: a blank scene shows its origin in the middle of the screen,
+    // so a fixed scene point such as x 500 is off the screen at the Mac size.
+    const waveX = -dv.scrollX + 200
+    const waveY = -dv.scrollY + 250
+    // WHY dense points and the middle of the first leg: Excalidraw rounds a sharp corner of
+    // a hand line, so a corner point of the saved line can sit a few pixels off the live line.
+    const wave = clientPath(dv, dense([[waveX, waveY], [waveX + 60, waveY + 40], [waveX + 120, waveY], [waveX + 180, waveY + 40], [waveX + 240, waveY]], 8))
     await pressDown(m, wave, { pointerType: "pen" })
-    const [wx, wy] = wave[2]
+    const [wx, wy] = client(dv, waveX + 30, waveY + 20)
     const liveShot = await m.screenshot()
     const livePixel = await pixelAt(m, liveShot, wx, wy)
     await shot(m, "08-live-line-mac-dark")
@@ -375,7 +384,9 @@ export async function checkDiagramTools(name, browser, ctx) {
     await sleep(300)
     const savedShot = await m.screenshot()
     const savedPixel = await pixelAt(m, savedShot, wx, wy)
-    expect(livePixel.every((c, i) => Math.abs(c - savedPixel[i]) <= 8), `${name}: 16 dark theme: the live line and the saved line have the same color on the screen`, `live ${livePixel.join(",")}, saved ${savedPixel.join(",")}, pen ${blue}`)
+    // The dark canvas is about 18,18,18. A pen line must be far from it, or the test read the background.
+    const onLine = Math.max(...livePixel) > 90
+    expect(onLine && livePixel.every((c, i) => Math.abs(c - savedPixel[i]) <= 8), `${name}: 16 dark theme: the live line and the saved line have the same color on the screen`, `live ${livePixel.join(",")}, saved ${savedPixel.join(",")}, pen ${blue}`)
     await shot(m, "09-saved-line-mac-dark")
     await m.emulateMedia({ colorScheme: "light" })
     await sleep(300)
