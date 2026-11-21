@@ -287,8 +287,12 @@ const pdfDark = (page, n) =>
 
 // - The client log (POST /log) fails while step 12 stops the hub. The lines wait
 //   in the queue of the page, like the sync changes.
+// - A byte fetch of /files/<sha256> fails when it runs while step 12 or the
+//   picture step stops the hub. The fetch runs in the background, so the race
+//   is random. check-sync.mjs accepts the same browser lines.
 const isExpectedNetworkLog = (text, url) =>
   (/^Failed to load resource: the server responded with a status of 404/.test(text) && /\/files\/[0-9a-f]{64}$/.test(url)) ||
+  (/^Failed to load resource: (the network connection was lost|Could not connect to the server)/.test(text) && /\/files\/[0-9a-f]{64}$/.test(url)) ||
   /^WebSocket connection to 'wss:\/\/[^']+\/sync\/[^']+' failed/.test(text) ||
   (/\/log$/.test(url) && /Failed to load resource|Fetch API cannot load|Load failed/.test(text))
 
