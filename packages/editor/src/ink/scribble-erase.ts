@@ -32,13 +32,16 @@ function centerInside(area: FlatPoints, box: Box): boolean {
   return pointInLoop(area, (box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2)
 }
 
+// The ids of the lines that a scribble area deletes: the middle of the line
+// lies inside the area and the line touches it. A diagram uses the same rule
+// for its hand lines (unit 4.9), so the rule has one place.
+export function scribbledIds(area: FlatPoints, lines: readonly { id: string; points: FlatPoints }[]): string[] {
+  return lines.filter((line) => centerInside(area, pointBounds(line.points, 0)) && pathTouchesLoop(line.points, area)).map((line) => line.id)
+}
+
 // The ids of the strokes and highlights that the scribble area deletes.
 export function scribbleTargets(area: FlatPoints, strokes: readonly StrokeItem[], items: readonly PageItem[]): ScribbleTargets {
-  const found: ScribbleTargets = { strokes: [], items: [] }
-  for (const stroke of strokes) {
-    const points = strokePoints(stroke)
-    if (centerInside(area, pointBounds(points, 0)) && pathTouchesLoop(points, area)) found.strokes.push(stroke.id)
-  }
+  const found: ScribbleTargets = { strokes: scribbledIds(area, strokes.map((stroke) => ({ id: stroke.id, points: strokePoints(stroke) }))), items: [] }
   for (const item of items) {
     if (item.kind !== "hl" || item.boxes.length < 4) continue
     const boxes: Box[] = []

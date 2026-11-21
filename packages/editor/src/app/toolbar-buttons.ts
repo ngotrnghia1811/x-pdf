@@ -93,12 +93,22 @@ export function withButton(hidden: ReadonlySet<ToolbarButtonId>, id: ToolbarButt
 // A part of the bar that no button of the list names.
 export type BarPart = ToolbarButtonId | "pins" | "eraser-mode"
 
+// "pdf" is a PDF page. "diagram" is the diagram view (unit 4.9).
+export type BarContext = "pdf" | "diagram"
+
 export interface BarState {
   hidden: ReadonlySet<ToolbarButtonId>
   locked: boolean
   folded: boolean
   tool: Tool
+  // Leave it out for a PDF page.
+  context?: BarContext
 }
+
+// WHY: these parts work only on a PDF page (Q-A 2:4.3 line 2). The diagram bar
+// has its own Back button, and Excalidraw has its own text tool. Lock and Hide
+// stay out to keep the diagram bar simple.
+const PDF_ONLY: readonly ToolbarButtonId[] = ["side-panel", "files", "select-text", "text", "comment", "picture", "fit", "page-number", "bookmark", "search", "export", "lock", "hide"]
 
 // The tools and the controls that change the drawing hide in Lock mode (Q-A 7.4).
 const DRAWING: readonly ToolbarButtonId[] = ["pen", "highlighter", "eraser", "lasso", "select-text", "text", "comment", "picture", "undo", "redo", "color", "size"]
@@ -109,6 +119,7 @@ export function shownParts(state: BarState): Set<BarPart> {
   // WHY `always` here too: a caller must never lose the way to Settings.
   const shown = new Set<BarPart>(TOOLBAR_BUTTONS.filter((b) => b.always || !state.hidden.has(b.id)).map((b) => b.id))
   if (state.locked) for (const id of DRAWING) shown.delete(id)
+  if (state.context === "diagram") for (const id of PDF_ONLY) shown.delete(id)
   if (state.tool === "eraser" || state.tool === "comment") shown.delete("color")
   // WHY: the select text tool takes its words from the PDF. It has a color
   // but no size. A comment has neither.

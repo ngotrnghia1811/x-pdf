@@ -57,7 +57,7 @@ export const SHAPE_SPACING = 2
 const MAX_ELLIPSE_POINTS = 400
 const SAMPLES = 64
 
-interface Pt {
+export interface Pt {
   x: number
   y: number
 }
@@ -176,7 +176,7 @@ function centroid(list: readonly Pt[]): Pt {
 
 // ---- The box ------------------------------------------------------------------------
 
-interface Rect {
+export interface Rect {
   cx: number
   cy: number
   hx: number // half width, along the angle
@@ -205,7 +205,7 @@ export function convexHull(list: readonly Pt[]): Pt[] {
 
 // The rectangle of the smallest area that holds all the points. Its sides
 // run along one edge of the convex hull.
-function minAreaRect(list: readonly Pt[]): Rect | null {
+export function minAreaRect(list: readonly Pt[]): Rect | null {
   const hull = convexHull(list)
   if (hull.length < 3) return null
   let best: Rect | null = null
@@ -242,7 +242,7 @@ function minAreaRect(list: readonly Pt[]): Rect | null {
 // The angle of a rectangle or an oval is only defined up to a quarter turn
 // (the two axes swap). This keeps the angle in -45 to 45 degrees and swaps
 // the half sizes to match.
-function normalizeAxes(hx: number, hy: number, angle: number): { hx: number; hy: number; angle: number } {
+export function normalizeAxes(hx: number, hy: number, angle: number): { hx: number; hy: number; angle: number } {
   let a = angle
   let x = hx
   let y = hy

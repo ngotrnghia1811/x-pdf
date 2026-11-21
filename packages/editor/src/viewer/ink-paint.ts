@@ -44,14 +44,15 @@ function drawDot(ctx: CanvasRenderingContext2D, points: FlatPoints, width: numbe
 // WHY one path for a saved stroke: separate pieces leave thin seams at their
 // joints, from the edge smoothing of each piece. The seams show at 4x zoom.
 // A translucent highlighter uses one stroke call, so it never darkens itself.
-export function paintLine(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind, from = 0, cached?: Path2D): void {
+export function paintLine(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind, from = 0, cached?: Path2D, alpha = HIGHLIGHTER_ALPHA): void {
   if (points.length < 2) return
   ctx.lineWidth = width
   ctx.lineCap = "round"
   ctx.lineJoin = "round"
   ctx.strokeStyle = color
   ctx.fillStyle = color
-  ctx.globalAlpha = highlighter ? HIGHLIGHTER_ALPHA : 1
+  // WHY the alpha argument: a diagram highlighter has its own opacity (unit 4.9).
+  ctx.globalAlpha = highlighter ? alpha : 1
   if (points.length === 2) drawDot(ctx, points, width)
   else if (highlighter || shape || cached) ctx.stroke(cached ?? linePath(lineCommands(points, shape)))
   else {
@@ -155,6 +156,6 @@ export function paintSaved(ctx: CanvasRenderingContext2D, stroke: StrokeItem): v
 
 // Draws the stroke in progress. The transform maps page units to the pixels
 // of the live canvas.
-export function paintLive(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind): void {
-  paintLine(ctx, points, width, color, highlighter, shape)
+export function paintLive(ctx: CanvasRenderingContext2D, points: FlatPoints, width: number, color: string, highlighter: boolean, shape?: ShapeKind, alpha?: number): void {
+  paintLine(ctx, points, width, color, highlighter, shape, 0, undefined, alpha)
 }

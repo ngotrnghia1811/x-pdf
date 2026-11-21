@@ -128,3 +128,33 @@ describe("parts of the bar that show now", () => {
     expect(parts.has("undo")).toBe(false)
   })
 })
+
+// Unit 4.9: the diagram view shows the tools and hides the PDF-only parts (Q-A 2:4.3 line 2).
+describe("diagram context", () => {
+  const diagram = (patch: Partial<BarState> = {}): Set<string> => new Set(shownParts(state({ context: "diagram", ...patch })))
+
+  it("keeps the 4 tools, Undo, Redo, the color, the pins, the size, the sync status and the cog", () => {
+    const parts = diagram()
+    for (const id of ["pen", "highlighter", "eraser", "lasso", "undo", "redo", "color", "pins", "size", "sync", "settings", "fold"]) expect(parts.has(id)).toBe(true)
+  })
+
+  it("hides the parts that work only on a PDF page", () => {
+    const parts = diagram()
+    for (const id of ["side-panel", "files", "select-text", "text", "comment", "picture", "fit", "page-number", "bookmark", "search", "export", "lock", "hide"]) expect(parts.has(id)).toBe(false)
+  })
+
+  it("follows the tool for the color and the size, as on a PDF", () => {
+    expect(diagram({ tool: "eraser" }).has("color")).toBe(false)
+    expect(diagram({ tool: "eraser" }).has("eraser-mode")).toBe(true)
+    expect(diagram({ tool: "lasso" }).has("size")).toBe(false)
+  })
+
+  it("still respects a button that Settings hides", () => {
+    expect(diagram({ hidden: new Set<ToolbarButtonId>(["lasso"]) }).has("lasso")).toBe(false)
+  })
+
+  it("does not change the PDF context", () => {
+    const parts = shownParts(state())
+    for (const id of ["side-panel", "files", "text", "picture", "fit", "export", "lock", "hide"]) expect(parts.has(id as ToolbarButtonId)).toBe(true)
+  })
+})
