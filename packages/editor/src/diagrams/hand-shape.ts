@@ -1,6 +1,6 @@
 import type { FlatPoints } from "../ink/point-codec"
 import { minAreaRect, normalizeAxes, type DetectedShape, type Pt } from "../ink/shape-detect"
-import { HAND_HIGHLIGHT_OPACITY, handWidth, newItem, type HandStyle, type Pt as Point, type SceneItem, type Stamp } from "./hand-line"
+import { HAND_HIGHLIGHT_OPACITY, handWidth, itemPoints, newItem, type HandStyle, type Pt as Point, type SceneItem, type Stamp } from "./hand-line"
 
 // A hold at the end of a stroke makes a clean shape (Q-A 2:3.3 line 5). On a PDF
 // the shape is a stroke with many points. In a diagram it is a normal Excalidraw
@@ -53,10 +53,51 @@ function lineElement(points: FlatPoints, stamp: Stamp): SceneItem | null {
   return item
 }
 
+// WHY a mark: the x-pdf eraser removes a shape that the pen made, but never a
+// box, an arrow or a line of the Excalidraw tools (Q-A 2:7.3). The mark sits in
+// customData, which Excalidraw keeps on a move, a resize, a copy and a load.
+export const PEN_SHAPE_MARK = "xPdfPenShape"
+
+const PEN_SHAPE_TYPES = new Set(["rectangle", "ellipse", "line"])
+
+export function isPenShape(item: Pick<SceneItem, "type" | "isDeleted"> & { customData?: unknown }): boolean {
+  const data = item.customData as Record<string, unknown> | undefined
+  return PEN_SHAPE_TYPES.has(item.type) && !item.isDeleted && data?.[PEN_SHAPE_MARK] === true
+}
+
+const ELLIPSE_STEPS = 48
+
+// The outline of a pen shape in scene points, with the turn applied. A box and
+// an oval give a closed loop. Excalidraw turns a box around its middle.
+export function shapeOutline(item: Pick<SceneItem, "type" | "x" | "y" | "width" | "height" | "angle" | "points">): FlatPoints {
+  if (item.type === "line") return itemPoints(item)
+  const cx = item.x + item.width / 2
+  const cy = item.y + item.height / 2
+  const rx = item.width / 2
+  const ry = item.height / 2
+  const local: Pt[] =
+    item.type === "ellipse"
+      ? Array.from({ length: ELLIPSE_STEPS + 1 }, (_, i) => {
+          const t = (i / ELLIPSE_STEPS) * Math.PI * 2
+          return { x: rx * Math.cos(t), y: ry * Math.sin(t) }
+        })
+      : [
+          { x: -rx, y: -ry },
+          { x: rx, y: -ry },
+          { x: rx, y: ry },
+          { x: -rx, y: ry },
+          { x: -rx, y: -ry },
+        ]
+  const cos = Math.cos(item.angle || 0)
+  const sin = Math.sin(item.angle || 0)
+  return local.flatMap((p) => [cx + p.x * cos - p.y * sin, cy + p.x * sin + p.y * cos])
+}
+
 // The element of a detected shape, with the color and the width of the stroke.
 export function shapeItem(shape: DetectedShape, style: HandStyle, stamp: Stamp): SceneItem | null {
   const item = shape.kind === "line" ? lineElement(shape.points, stamp) : boxElement(shape.kind === "box" ? "rectangle" : "ellipse", shape.points, stamp)
   if (!item) return null
+  item.customData = { [PEN_SHAPE_MARK]: true }
   item.strokeColor = style.color
   // WHY handWidth and not strokeWidthFor: a rectangle, an ellipse and a line
   // draw their strokeWidth as it is. Only a freedraw line scales it.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { deletedCopy, partCut, scribbledLines, sweepOf, wholeHits } from "../src/diagrams/hand-erase"
 import { itemPoints } from "../src/diagrams/hand-line"
+import { PEN_SHAPE_MARK } from "../src/diagrams/hand-shape"
 import { arrow, box, flatHand, stamp } from "./hand-items"
 
 // Unit 4.9: the eraser and the scribble only touch hand lines (Q-A 2:3.3
@@ -114,5 +115,61 @@ describe("deleted copy", () => {
     const copy = deletedCopy(line, { nonce: 7, now: 9 })
     expect(copy).toMatchObject({ id: "a", isDeleted: true, version: line.version + 1, versionNonce: 7, updated: 9 })
     expect(line.isDeleted).toBe(false)
+  })
+})
+
+// Q-A 2:7.3: the eraser also removes a shape that the pen made with a hold. A
+// box, an arrow or a line of the Excalidraw tools still never goes.
+describe("eraser and pen shapes", () => {
+  const mark = (item: ReturnType<typeof box>) => ({ ...item, customData: { [PEN_SHAPE_MARK]: true } })
+  const penLine = () => {
+    const item = arrow("pen-line", 0, 300, 200, 0)
+    return mark({ ...item, type: "line", strokeWidth: 2 })
+  }
+  const shapes = () => [
+    mark({ ...box("pen-box", 50, 80, 100, 40), strokeWidth: 2 }),
+    mark({ ...box("pen-oval", 300, 80, 100, 40, "ellipse"), strokeWidth: 2 }),
+    penLine(),
+    box("tool-box", 500, 80, 100, 40),
+    { ...arrow("tool-line", 0, 500, 200, 0), type: "line" },
+  ]
+
+  it("Whole removes a pen box when the rub touches its outline", () => {
+    expect(wholeHits(shapes(), sweepOf(50, 100, 50, 100, 4, 1))).toEqual(["pen-box"])
+  })
+
+  it("leaves a pen box when the rub stays inside it", () => {
+    expect(wholeHits(shapes(), sweepOf(100, 100, 100, 100, 4, 1))).toEqual([])
+  })
+
+  it("removes a pen oval at its outline and a pen line on its path", () => {
+    expect(wholeHits(shapes(), sweepOf(400, 100, 400, 100, 4, 1))).toEqual(["pen-oval"])
+    expect(wholeHits(shapes(), sweepOf(100, 300, 100, 300, 4, 1))).toEqual(["pen-line"])
+  })
+
+  it("never removes a box or a line of the Excalidraw tools", () => {
+    expect(wholeHits(shapes(), sweepOf(500, 100, 500, 100, 40, 1))).toEqual([])
+    expect(wholeHits(shapes(), sweepOf(100, 500, 100, 500, 40, 1))).toEqual([])
+  })
+
+  it("Part removes a pen shape whole and makes no pieces", () => {
+    const cut = partCut(shapes(), sweepOf(50, 100, 50, 100, 4, 1), () => stamp())
+    expect(cut).toEqual({ remove: ["pen-box"], add: [] })
+  })
+
+  it("leaves a locked or deleted pen shape", () => {
+    const items = [{ ...shapes()[0]!, locked: true }, { ...shapes()[1]!, isDeleted: true }]
+    expect(wholeHits(items, sweepOf(50, 100, 400, 100, 4, 1))).toEqual([])
+  })
+
+  it("finds the outline of a turned pen box", () => {
+    const turned = { ...shapes()[0]!, angle: Math.PI / 2 }
+    // Turned by a quarter around (100, 100), the left side x = 50 becomes y = 50.
+    expect(wholeHits([turned], sweepOf(100, 50, 100, 50, 4, 1))).toEqual(["pen-box"])
+    expect(wholeHits([turned], sweepOf(50, 100, 50, 100, 4, 1))).toEqual([])
+  })
+
+  it("leaves a pen shape out of a scribble", () => {
+    expect(scribbledLines([40, 70, 160, 130, 40, 130, 160, 70], shapes())).toEqual([])
   })
 })

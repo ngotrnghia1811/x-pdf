@@ -248,6 +248,27 @@ export async function checkDiagramTools(name, browser, ctx) {
     expect((await hands(a)).length === handsBefore11 && rects[0].strokeColor === red, `${name}: 11 the shapes add no hand line and keep the pen color`, `${(await hands(a)).length} hand lines, shape color ${rects[0]?.strokeColor}`)
     await shot(a, "05-hold-to-shape-result")
 
+    // 11b. The eraser removes a pen shape at its outline, never a box of the Excalidraw tools (Q-A 2:7.3).
+    // Step 8 already proves that the eraser leaves a box, an arrow and a text of the Excalidraw tools.
+    const toolBoxes = [await byId(a, "box1"), await byId(a, "box2")]
+    const marked = [rects[0], ovals[0], lines[0]].every((e) => e?.customData?.xPdfPenShape === true) && toolBoxes.every((e) => !e.customData?.xPdfPenShape)
+    expect(marked, `${name}: 11b a pen shape carries the mark and an Excalidraw box does not`)
+    await pickTool(a, "eraser")
+    await strokeHold(a, clientPath(await view(a), dense([[150, 320], [150, 360]], 6)), { stepMs: 8 })
+    await settle(a, 300)
+    expect((await byId(a, rects[0].id)).isDeleted === true && (await byId(a, ovals[0].id)).isDeleted === false && (await byId(a, lines[0].id)).isDeleted === false, `${name}: 11b a rub on the outline of a pen box removes only that box`)
+    await strokeHold(a, clientPath(await view(a), dense([[515, 335], [525, 345]], 4)), { stepMs: 8 })
+    await settle(a, 300)
+    expect((await byId(a, ovals[0].id)).isDeleted === false, `${name}: 11b a rub inside a pen oval leaves the oval`)
+    await strokeHold(a, clientPath(await view(a), dense([[300, 505], [300, 525]], 5)), { stepMs: 8 })
+    await settle(a, 300)
+    expect((await byId(a, lines[0].id)).isDeleted === true && toolBoxes.every((e) => e.isDeleted === false), `${name}: 11b a rub across a pen line removes the line`)
+    await probe(a, "d.undo()")
+    await settle(a, 300)
+    await probe(a, "d.undo()")
+    await settle(a, 300)
+    expect((await byId(a, rects[0].id)).isDeleted === false && (await byId(a, lines[0].id)).isDeleted === false, `${name}: 11b undo brings back the erased pen shapes`)
+
     // 12. Lasso: a loop selects the parts that it touches, and Excalidraw has its selection tool after it.
     await pickTool(a, "lasso")
     const loop = circle(180, 150, 150, 40)
@@ -382,6 +403,10 @@ export async function checkDiagramTools(name, browser, ctx) {
     await until(() => fake.log.puts.length === putsBefore + 1, "the fake OpenChamber gets the PUT", 20_000)
     const put = fake.log.puts.at(-1)
     expect(put.author === "you" && put.elements.some((e) => e.type === "freedraw") && put.elements.some((e) => e.type === "rectangle" && e.id === "box1"), `${name}: 17 Save sends a version with the hand lines and the boxes`, `${put.elements.length} elements, ${put.elements.filter((e) => e.type === "freedraw").length} hand lines`)
+    // WHY the oval and the line: the rubs of step 19 at the middle of the view can erase the pen box,
+    // and a save leaves deleted elements out.
+    const savedMarks = put.elements.filter((e) => (e.id === ovals[0].id || e.id === lines[0].id) && e.customData?.xPdfPenShape === true).length
+    expect(savedMarks === 2, `${name}: 17 the saved version keeps the mark of the pen shapes`, `${savedMarks} of 2 marked`)
     await waitStage(a, "none")
 
     // 18. One setting for the PDF and the diagram: the size and the color go to the same record.

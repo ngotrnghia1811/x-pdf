@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { HAND_HIGHLIGHT_OPACITY, handWidth } from "../src/diagrams/hand-line"
-import { shapeItem } from "../src/diagrams/hand-shape"
+import { isPenShape, PEN_SHAPE_MARK, shapeItem } from "../src/diagrams/hand-shape"
 import type { DetectedShape } from "../src/ink/shape-detect"
 import { stamp } from "./hand-items"
 
@@ -91,5 +91,21 @@ describe("shape to element", () => {
 
   it("returns null for a line with one point", () => {
     expect(shapeItem({ kind: "line", points: [1, 1] }, style, stamp("n"))).toBeNull()
+  })
+})
+
+// Q-A 2:7.3: a shape from a hold carries the mark that the eraser reads.
+describe("pen shape mark", () => {
+  it("marks every shape that a hold makes", () => {
+    const line = shapeItem({ kind: "line", points: [0, 0, 100, 0] } as DetectedShape, style, stamp())
+    expect(line && isPenShape(line)).toBe(true)
+    expect(line?.customData).toEqual({ [PEN_SHAPE_MARK]: true })
+  })
+
+  it("does not mark a deleted shape or another type", () => {
+    const line = shapeItem({ kind: "line", points: [0, 0, 100, 0] } as DetectedShape, style, stamp())!
+    expect(isPenShape({ ...line, isDeleted: true })).toBe(false)
+    expect(isPenShape({ ...line, type: "arrow" })).toBe(false)
+    expect(isPenShape({ ...line, customData: undefined })).toBe(false)
   })
 })

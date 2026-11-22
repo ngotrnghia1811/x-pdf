@@ -431,11 +431,12 @@ The file list shows the oc2 project diagrams of the Macs. You view and edit them
     - The size is in page units. WHY 96 / 72: a pen of size 2 is as thick on the screen at zoom 1 as on a PDF at 100%. `STROKE_FACTOR` (6.283) turns the width into the `strokeWidth` of Excalidraw. Step 4 of the check measures it.
     - The highlighter is a wide hand line at opacity 40, with hold to grow as on a PDF. Excalidraw has no multiply mode, so text under it looks a little lighter than on a PDF.
   - Eraser and scribble:
-    - They remove or cut hand lines only. A box, an arrow, a text, a picture and a frame never go by a slip. A locked hand line stays too.
+    - They remove or cut hand lines. The eraser also removes the shapes that the pen made with a hold (Q-A 2:7.3). A box, an arrow, a line or a text of the Excalidraw tools, a picture and a frame never go by a slip. A locked element stays too.
     - Whole: a rub deletes each hand line that it touches. Part: a rub cuts a hand line where it touches, and the pieces stay as separate hand lines with the same style.
+    - A pen shape goes whole in both modes when the rub touches its outline. A rub inside an empty box leaves the box.
     - A scribble over hand lines removes them and itself, with the rule of a PDF (`ink/scribble-erase.ts`, `scribbledIds`). A scribble over nothing stays as a hand line.
     - WHY NEVER, then one change: the eraser updates the scene while you rub, then it goes back and applies the result at pen up. So one Undo brings back every hand line of the rub.
-  - Hold to shape: a hold at the end of a line makes a normal Excalidraw element (a `line` of two points, a `rectangle` or an `ellipse`, `hand-shape.ts`). You can move and resize it. It is not a hand line, so the eraser leaves it.
+  - Hold to shape: a hold at the end of a line makes a normal Excalidraw element (a `line` of two points, a `rectangle` or an `ellipse`, `hand-shape.ts`). You can move and resize it. It carries the mark `customData.xPdfPenShape`, so the x-pdf eraser can remove it. A shape from before this mark (2026-11-22) has no mark: delete it with select and Delete.
   - Lasso: a loop picks every element that it touches, with the "any part" rule of a PDF (`hand-lasso.ts`). A box is picked by its outline. Then the Excalidraw selection tool is on, and its handles move, resize and delete the picked parts.
   - Undo and redo cover every tool line, because each result is one Excalidraw history step.
 - Save:
@@ -878,7 +879,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 4: the width factor in `hand-line.ts` matches the width that Excalidraw draws (measured in pixels). Step 5: a stylus stroke makes one hand line with the points and the color, one pressure value, even width, and the same width as the live line (within 10%).
     - Step 6: a mouse stroke with the pen on makes the same hand line at Mac size. Step 7: the highlighter makes opacity 40 and hold to grow makes it wider.
     - Step 8: the eraser mode Whole erases hand lines and leaves a box, an arrow and a text. One Undo brings back all. Step 9: the mode Part cuts one hand line into two pieces with the same style.
-    - Step 10: a scribble removes the hand line under it. A scribble over only a text stays as a hand line. Step 11: a hold makes a rectangle, an ellipse or a line element.
+    - Step 10: a scribble removes the hand line under it. A scribble over only a text stays as a hand line. Step 11: a hold makes a rectangle, an ellipse or a line element. Step 11b: each pen shape carries the mark, the eraser removes a pen box and a pen line at the outline, a rub inside a pen oval leaves it, and Undo brings them back (Q-A 2:7.3).
     - Step 12: a lasso loop picks the parts that it touches, then the Excalidraw selection tool is on and the x-pdf tool is off. Step 13: a pick of an Excalidraw tool turns the x-pdf tool off. The keys P and E pick the x-pdf Pen and Eraser.
     - Step 14: the two-finger and three-finger double taps, the Undo and Redo buttons, and Cmd+Z and Cmd+Shift+Z cover the tool lines. Step 15: with the pen on, one finger pans, two fingers zoom and a touch never draws.
     - Step 16: in the dark theme, the live line and the saved line have the same color on the screen (a pixel test that also requires a line color, not the background).
@@ -1071,7 +1072,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `diagram-view.ts`: the full screen view with Back, Save, the clash bar and the finger taps.
   - `diagram-bars.ts`: the x-pdf toolbar and the floating toolbar of the diagram view (unit 4.9). It keeps the tool state and moves the Excalidraw bar.
   - `hand-tools.ts`: the tool layer over the Excalidraw canvas (pen, highlighter, eraser, scribble, hold to shape, lasso, keys). It lives in the lazy chunk.
-  - `hand-line.ts`: the hand line element, the pressure and the size mapping. `hand-erase.ts`: the eraser Whole, Part and the scribble pick, on hand lines only.
+  - `hand-line.ts`: the hand line element, the pressure and the size mapping. `hand-erase.ts`: the eraser Whole, Part and the scribble pick, on hand lines and on marked pen shapes (eraser only).
   - `hand-shape.ts`: a detected shape as a normal element. `hand-lasso.ts`: the elements that a loop picks. `diagram-coords.ts`: screen and scene points. `avoid-bar.ts`: the shift of the Excalidraw bar. All pure code.
   - `excalidraw-mount.ts`: the lazy chunk with React and Excalidraw. `excalidraw-assets.ts`: the font folder and the `FontFace` wrapper. `font-source.ts`: the removal of the esm.sh fallback. Pure code.
 - `packages/editor/build/service-worker-source.ts`: the offline service worker. It also keeps the Xiaolai fonts of Excalidraw in the cache `x-pdf-fonts` on first use.
