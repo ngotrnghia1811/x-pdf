@@ -104,6 +104,63 @@ export async function pressDown(page, points, { pointerType = "pen", pointerId =
     { points, pointerType, pointerId, stepMs },
   )
 }
+// Contacts in the order of Safari on an iPad: each pointer event of a contact is
+// followed by its touch event. WHY: Excalidraw reads the touch events for its
+// double tap, which opens a text box. Pointer events alone never show that.
+// A contact is { kind: "pen" | "touch", paths: [[client point, ...], one per finger] }.
+// `gapMs` is the time between the up of one contact and the down of the next.
+export async function ipadContacts(page, contacts, { gapMs = 60, stepMs = 8 } = {}) {
+  await page.evaluate(
+    async ({ contacts, gapMs, stepMs }) => {
+      const canvas = document.querySelector(".diagram-view canvas.interactive")
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      const touchOf = (id, [x, y], kind) => ({ identifier: id, target: canvas, clientX: x, clientY: y, pageX: x, pageY: y, screenX: x, screenY: y, radiusX: 1, radiusY: 1, rotationAngle: 0, force: 0, touchType: kind === "pen" ? "stylus" : "direct" })
+      const fireTouch = (type, active, changed) => {
+        const event = new Event(type, { bubbles: true, cancelable: true, composed: true })
+        Object.defineProperty(event, "touches", { value: active })
+        Object.defineProperty(event, "targetTouches", { value: active })
+        Object.defineProperty(event, "changedTouches", { value: changed })
+        canvas.dispatchEvent(event)
+      }
+      const firePointer = (type, id, [x, y], kind, primary) =>
+        canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: kind, isPrimary: primary, clientX: x, clientY: y, width: 1, height: 1, button: 0, buttons: type === "pointerup" ? 0 : 1, pressure: type === "pointerup" ? 0 : 0.5 }))
+      let nextId = 300
+      for (const [n, contact] of contacts.entries()) {
+        if (n > 0) await wait(gapMs)
+        const ids = contact.paths.map(() => (nextId += 1))
+        const down = []
+        contact.paths.forEach((path, i) => {
+          firePointer("pointerdown", ids[i], path[0], contact.kind, i === 0)
+          const touch = touchOf(ids[i], path[0], contact.kind)
+          down.push(touch)
+          fireTouch("touchstart", [...down], [touch])
+        })
+        const steps = Math.max(...contact.paths.map((path) => path.length))
+        for (let k = 1; k < steps; k++) {
+          await wait(stepMs)
+          contact.paths.forEach((path, i) => {
+            if (k >= path.length) return
+            firePointer("pointermove", ids[i], path[k], contact.kind, i === 0)
+            down[i] = touchOf(ids[i], path[k], contact.kind)
+            fireTouch("touchmove", [...down], [down[i]])
+          })
+        }
+        const left = [...down]
+        contact.paths.forEach((path, i) => {
+          firePointer("pointerup", ids[i], path[path.length - 1], contact.kind, i === 0)
+          const touch = left.shift()
+          fireTouch("touchend", [...left], [touch])
+        })
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    },
+    { contacts, gapMs, stepMs },
+  )
+}
+
+// True when Excalidraw shows its text box (the editor of a text element).
+export const textBoxOpen = (page) => page.evaluate(() => document.querySelector(".diagram-view .excalidraw-wysiwyg") !== null)
+
 export const release = (page) => page.evaluate(() => new Promise((resolve) => (window.__release(), requestAnimationFrame(() => requestAnimationFrame(resolve)))))
 
 // ---- Pixels of a screenshot -------------------------------------------------------------------

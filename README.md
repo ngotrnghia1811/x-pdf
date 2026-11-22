@@ -420,6 +420,10 @@ The file list shows the oc2 project diagrams of the Macs. You view and edit them
     - The keys P and 7 pick the x-pdf Pen. The keys E and 0 pick the x-pdf Eraser. A text field keeps its keys.
   - Input:
     - A pen contact (stylus) and a mouse draw. A touch never draws, so a palm is safe and the finger rules above hold. A trackpad wheel and pinch go to Excalidraw.
+    - Excalidraw gets no touch event of its canvas while an x-pdf tool is on. In pen mode it gets no touch event of a finger either. A double click with an x-pdf tool on does not reach Excalidraw (Q-A 2:6.1).
+      - WHY: Safari on an iPad sends touch events after the pointer events of each contact. Excalidraw reads two touches within 300 ms as a double tap. In its selection tool, a double tap opens a text box. An x-pdf tool keeps that selection tool on, so quick pen strokes and rubs opened text boxes.
+      - So a finger in a diagram only scrolls, zooms, undoes and redoes. Add a text with the Excalidraw text tool.
+    - A new pen or mouse contact ends a contact whose up got lost, as if its pen went up at the last point. WHY: before, a lost up blocked every later stroke and rub.
     - The live line shows on a canvas over the Excalidraw canvas (`diagram-hand-layer`, no pointer events). In the dark theme the layer gets the same CSS filter as Excalidraw, so the live line and the saved line have the same color.
     - The scene point of a contact uses the rect of the stage and not `appState.offsetTop`. WHY: Excalidraw updates its offset late when the toolbar changes its height, and a line that started in that gap landed 48 px off.
   - Pen and highlighter:
@@ -867,7 +871,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 18: no request to a host other than the hub, and no console problem.
     - Run only these steps with `X_PDF_CHECK_ONLY=diagrams scripts/dev/cleanenv.sh pnpm check:editor`.
     - Screenshots use `editor-<browser>-diagrams-` followed by `list-ipad-light`, `draft-note`, `diagram-ipad-light`, `diagram-ipad-dark`, `even-width-pen`, `diagram-mac-dark`, `diagram-mac-light`, `clash-bar`, `not-saved-yet` or `list-after`, then `.png`.
-  - Unit 4.9 steps 1 to 18 run in both browsers (`scripts/check-editor-diagram-tools.mjs`, helpers in `check-editor-diagram-tools-kit.mjs`).
+  - Unit 4.9 steps 1 to 19 run in both browsers (`scripts/check-editor-diagram-tools.mjs`, helpers in `check-editor-diagram-tools-kit.mjs`).
     - They use a fake Mac, a fake OpenChamber server and the bridge of unit 4.8. The scenes are made by the check (a Board with two boxes, an arrow and a text, and a Blank). No real diagram file is read.
     - Step 1: the set up. Step 2: the x-pdf bar has Pen, Highlighter, Eraser, Lasso, 6 pins and the size. The PDF-only parts and the Excalidraw pencil and eraser are hidden. No tool is on at the start.
     - Step 3: the x-pdf bar and the Excalidraw bar never overlap, with the top bar and with the floating toolbar (high and low, iPad size and Mac size). Each size has its own context, because the place is read once at start.
@@ -879,8 +883,9 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 14: the two-finger and three-finger double taps, the Undo and Redo buttons, and Cmd+Z and Cmd+Shift+Z cover the tool lines. Step 15: with the pen on, one finger pans, two fingers zoom and a touch never draws.
     - Step 16: in the dark theme, the live line and the saved line have the same color on the screen (a pixel test that also requires a line color, not the background).
     - Step 17: a tool line changes the scene signature, and Save sends a version with the hand lines. Step 18: the pen color and size go to the setting of the PDF tools.
+    - Step 19: the event order of Safari on an iPad, a touch event after each pointer event (`ipadContacts`). Quick pen strokes, quick rubs, a two-finger double tap, a one-finger double tap with no tool on, and a double click with the pen on open no text box. The rubs erase the lines. A pen contact after a lost pen up ends the old line and draws its own.
     - Run only these steps with `X_PDF_CHECK_ONLY=diagram-tools scripts/dev/cleanenv.sh pnpm check:editor`.
-    - Screenshots use `editor-<browser>-diagram-tools-` followed by `01-toolbar-ipad-light`, `02-saved-hand-line-ipad`, `03-highlighter-over-box`, `04-eraser-part-result`, `05-hold-to-shape-result`, `06-lasso-selection`, `07-toolbar-mac-light`, `08-live-line-mac-dark`, `09-saved-line-mac-dark`, `10-toolbar-floating-ipad-top`, `10-toolbar-floating-mac-top` or `11-toolbar-floating-mac-dark`, then `.png`.
+    - Screenshots use `editor-<browser>-diagram-tools-` followed by `01-toolbar-ipad-light`, `02-saved-hand-line-ipad`, `03-highlighter-over-box`, `04-eraser-part-result`, `05-hold-to-shape-result`, `06-lasso-selection`, `07-toolbar-mac-light`, `08-live-line-mac-dark`, `09-saved-line-mac-dark`, `10-toolbar-floating-ipad-top`, `10-toolbar-floating-mac-top`, `11-toolbar-floating-mac-dark` or `12-ipad-order-no-text-box`, then `.png`.
     - Unit tests: `diagram-coords`, `hand-line`, `hand-erase`, `hand-shape`, `hand-lasso` (also the bar shift rule) and the diagram context of `toolbar-buttons`.
   - Unit 4.9 fixed two random WebKit fails of the full check.
     - `check-editor-polish5.mjs` and `check-editor-pen.mjs` open the address of the app with no hash. WHY: in a full run the parent page shows a PDF, so its address is a deep link. The PDF is on the hub, so the new context opened it late and hid the list row.
@@ -1087,7 +1092,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-scribble.mjs`: the browser steps SC-1 to SC-7 of unit 4.6. It also exports the seeded word and scribble paths and the pen path helper. `check-editor.mjs` runs it and passes its helpers.
 - `scripts/check-editor-polish5.mjs`: the browser steps P5-1 to P5-15, isolated log mock, trace and two-size screenshots.
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
-- `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 18 of unit 4.9. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, toolbar picks).
+- `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.
 - `packages/editor/tests/hand-items.ts`: element builders for the unit tests of the diagram tools.
 - `packages/editor/tests/hand-paths.ts`: seeded hand-like paths for the unit tests of scribble to erase (scribbles, letters, a cursive word, loops, spirals and shapes).

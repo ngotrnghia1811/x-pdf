@@ -30,6 +30,9 @@ import { shapeItem } from "./hand-shape"
 
 export type HandTool = "pen" | "highlighter" | "eraser" | "lasso"
 
+// The touch events that Excalidraw reads on its canvas.
+const TOUCH_TYPES = ["touchstart", "touchend"] as const
+
 // The tool state of the toolbar, read at each pen down.
 export interface HandSettings {
   tool: HandTool
@@ -105,6 +108,8 @@ export class HandTools {
     stage.addEventListener("pointerup", this.up, true)
     stage.addEventListener("pointercancel", this.cancel, true)
     stage.addEventListener("click", this.click, true)
+    stage.addEventListener("dblclick", this.doubleClick, true)
+    for (const type of TOUCH_TYPES) stage.addEventListener(type, this.touch, { capture: true, passive: false })
     window.addEventListener("keydown", this.key, true)
     this.sync()
   }
@@ -140,6 +145,8 @@ export class HandTools {
     this.stage.removeEventListener("pointerup", this.up, true)
     this.stage.removeEventListener("pointercancel", this.cancel, true)
     this.stage.removeEventListener("click", this.click, true)
+    this.stage.removeEventListener("dblclick", this.doubleClick, true)
+    for (const type of TOUCH_TYPES) this.stage.removeEventListener(type, this.touch, true)
     window.removeEventListener("keydown", this.key, true)
     cancelAnimationFrame(this.frame)
     this.layer.remove()
@@ -164,8 +171,12 @@ export class HandTools {
   private readonly down = (event: Event): void => {
     const e = event as PointerEvent
     const hand = this.host.settings()
-    if (!hand || e.pointerType === "touch" || !(e.target instanceof HTMLCanvasElement) || this.busy) return
+    if (!hand || e.pointerType === "touch" || !(e.target instanceof HTMLCanvasElement)) return
     if (e.pointerType === "mouse" && e.button !== 0) return
+    // WHY: a stylus and a mouse have one contact. A new contact while one is
+    // open means that the up of the old one got lost, so the old one ends now.
+    // Before this, a lost up blocked every later stroke and rub (Q-A 2:6.1).
+    if (this.busy) this.endOpen()
     // WHY: Excalidraw must not see this contact. It would select or draw as well.
     e.stopPropagation()
     e.preventDefault()
@@ -256,7 +267,7 @@ export class HandTools {
     const e = event as PointerEvent
     if (this.live?.id === e.pointerId) {
       e.stopPropagation()
-      this.finishLine(e)
+      this.finishLine(e.clientX, e.clientY)
     } else if (this.sweep?.id === e.pointerId) {
       e.stopPropagation()
       this.finishSweep()
@@ -283,6 +294,42 @@ export class HandTools {
   private readonly click = (event: Event): void => {
     if (!this.host.settings()) return
     if (event.target instanceof Element && event.target.closest("label.ToolIcon")) this.host.excalidrawPicked()
+  }
+
+  // WHY: Safari on an iPad sends touch events after the pointer events of each
+  // contact. Excalidraw reads two touches within 300 ms as a double tap, and in
+  // its selection tool a double tap opens a text box (App.tsx onTouchStart).
+  // An x-pdf tool keeps that selection tool on, so quick pen strokes opened text
+  // boxes (Q-A 2:6.1). So Excalidraw gets no touch event of the canvas while an
+  // x-pdf tool is on. In pen mode it gets no touch event of a finger either: a
+  // finger only scrolls, zooms, undoes and redoes (Q-A 5.3, Q-A 23.2).
+  private readonly touch = (event: Event): void => {
+    if (!(event.target instanceof HTMLCanvasElement)) return
+    const e = event as TouchEvent
+    const contacts = [...Array.from(e.touches ?? []), ...Array.from(e.changedTouches ?? [])] as (Touch & { touchType?: string })[]
+    const finger = contacts.some((contact) => contact.touchType !== "stylus")
+    if (!this.host.settings() && !(finger && this.api().getAppState().penMode)) return
+    e.stopPropagation()
+    // WHY: Excalidraw stops the default of a touch start on iOS (no Scribble, no
+    // double tap zoom). Its listener no longer runs, so this one does it.
+    if (e.type === "touchstart" && e.cancelable) e.preventDefault()
+  }
+
+  // WHY: two quick clicks of a mouse with an x-pdf tool on are two strokes, not
+  // a double click. Excalidraw would open a text box for them.
+  private readonly doubleClick = (event: Event): void => {
+    if (!this.host.settings() || !(event.target instanceof HTMLCanvasElement)) return
+    event.stopPropagation()
+    event.preventDefault()
+  }
+
+  // Ends the open line, rub or loop as if its pen went up at the last point.
+  private endOpen(): void {
+    const at = this.pointer
+    if (this.live && at) this.finishLine(at.x, at.y)
+    else if (this.sweep) this.finishSweep()
+    else if (this.loop) this.finishLoop()
+    else this.drop()
   }
 
   private readonly key = (event: KeyboardEvent): void => {
@@ -330,7 +377,7 @@ export class HandTools {
     live.growFrame = 0
   }
 
-  private finishLine(e: PointerEvent): void {
+  private finishLine(clientX: number, clientY: number): void {
     const live = this.live
     if (!live) return
     live.hold.stop()
@@ -338,7 +385,7 @@ export class HandTools {
     this.stopGrowTimers(live)
     const view = this.view()
     if (!live.shape) {
-      const [x, y] = toScene(view, e.clientX, e.clientY)
+      const [x, y] = toScene(view, clientX, clientY)
       if (keepLiftPoint(live.points, x, y, view.zoom)) live.points.push(x, y)
     }
     this.live = null

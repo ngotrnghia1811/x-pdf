@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { canvasBox, fakeOpenChamber, fingerDoubleTap, goBack, makeMac, openApp, openDiagram, pinch, probe, sceneOf, sleep, startBridge, stroke, until, waitStage, writePorts } from "./check-editor-diagrams.mjs"
-import { MEASURE_SCRIPT, alive, byId, client, clientPath, everything, excalidrawTool, hands, measure, overlaps, pickPin, pickTool, pinColors, pixelAt, pressDown, release, selected, settle, sizeEnd, sizeValue, strokeHold, view } from "./check-editor-diagram-tools-kit.mjs"
+import { MEASURE_SCRIPT, alive, byId, client, clientPath, everything, excalidrawTool, hands, ipadContacts, measure, overlaps, textBoxOpen, pickPin, pickTool, pinColors, pixelAt, pressDown, release, selected, settle, sizeEnd, sizeValue, strokeHold, view } from "./check-editor-diagram-tools-kit.mjs"
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
 const handLine = readFileSync(path.join(ROOT, "packages/editor/src/diagrams/hand-line.ts"), "utf8")
@@ -305,6 +305,71 @@ export async function checkDiagramTools(name, browser, ctx) {
     await pinch(a, await canvasBox(a))
     const v15c = await probe(a, "d.state()")
     expect(v15c.zoom > v15b.zoom * 1.3 && (await alive(a)).length === count15, `${name}: 15 with the pen on, two fingers zoom and do not draw`, `zoom ${v15b.zoom.toFixed(2)} -> ${v15c.zoom.toFixed(2)}`)
+
+    // 19. The event order of Safari on an iPad (Q-A 2:6.1): each contact also sends
+    //     touch events. Quick pen strokes and rubs open no Excalidraw text box.
+    const texts = async () => (await alive(a)).filter((e) => e.type === "text").length
+    const waitFor = async (work, ms = 6000) => {
+      const end = Date.now() + ms
+      while (Date.now() < end && !(await work())) await sleep(150)
+      return work()
+    }
+    await pickTool(a, "pen")
+    const v19 = await view(a)
+    // The scene point in the middle of the canvas, so every contact is on the screen.
+    const mx = v19.w / 2 / v19.zoom - v19.scrollX
+    const my = v19.h / 2 / v19.zoom - v19.scrollY
+    const texts19 = await texts()
+    const before19 = new Set((await hands(a)).map((e) => e.id))
+    const count19 = before19.size
+    const word = [-150, -70, 10].map((dx) => ({ kind: "pen", paths: [clientPath(v19, line(mx + dx, mx + dx + 50, my, 8))] }))
+    await ipadContacts(a, word, { gapMs: 60 })
+    await settle(a, 300)
+    const new19 = (await hands(a)).filter((e) => !before19.has(e.id)).map((e) => e.id)
+    const boxAfterPen = await textBoxOpen(a)
+    expect(!boxAfterPen && (await texts()) === texts19 && (await hands(a)).length === count19 + 3, `${name}: 19 three quick pen strokes in the iPad event order open no text box and draw three lines`, `text box ${boxAfterPen}, texts ${texts19} -> ${await texts()}, hand lines ${count19} -> ${(await hands(a)).length}`)
+    if (boxAfterPen) await a.keyboard.press("Escape")
+    await pickTool(a, "eraser")
+    // WHY a new view: the bar of the eraser has another height, so the canvas moves.
+    const v19e = await view(a)
+    const rubs = [line(mx - 160, mx - 40, my, 16), line(mx - 40, mx + 70, my, 16)].map((path) => ({ kind: "pen", paths: [clientPath(v19e, path)] }))
+    await ipadContacts(a, rubs, { gapMs: 60 })
+    await settle(a, 300)
+    const boxAfterRub = await textBoxOpen(a)
+    const lines19 = await Promise.all(new19.map((id) => byId(a, id)))
+    const erased19 = lines19.filter((e) => e?.isDeleted).length
+    expect(!boxAfterRub && new19.length === 3 && erased19 === 3, `${name}: 19 two quick rubs in the iPad event order erase the three lines and open no text box`, `text box ${boxAfterRub}, ${erased19} of ${new19.length} new lines erased`)
+    if (boxAfterRub) await a.keyboard.press("Escape")
+    // A lost pen up: the next pen contact ends the open line, and its own line draws too.
+    await pickTool(a, "pen")
+    const count19b = (await hands(a)).length
+    const v19p = await view(a)
+    await pressDown(a, clientPath(v19p, line(mx - 100, mx, my + 60, 8)), { pointerId: 81 })
+    await strokeHold(a, clientPath(v19p, line(mx - 100, mx, my + 120, 8)), { pointerId: 82, stepMs: 6 })
+    await settle(a, 300)
+    expect((await hands(a)).length === count19b + 2, `${name}: 19 a pen contact after a lost pen up ends the old line and draws its own`, `hand lines ${count19b} -> ${(await hands(a)).length}`)
+    // A two-finger double tap in the iPad event order undoes and opens no text box.
+    const [tx, ty] = client(v19, mx, my - 80)
+    const fingers = (count) => ({ kind: "touch", paths: Array.from({ length: count }, (_, i) => [[tx + i * 60, ty], [tx + i * 60, ty]]) })
+    await ipadContacts(a, [fingers(2), fingers(2)], { gapMs: 120, stepMs: 40 })
+    const undone = await waitFor(async () => (await hands(a)).length === count19b + 1)
+    expect(undone && !(await textBoxOpen(a)), `${name}: 19 a two-finger double tap in the iPad event order undoes and opens no text box`, `hand lines ${count19b + 2} -> ${(await hands(a)).length}`)
+    // With no x-pdf tool on, a finger still opens no text box: a finger only scrolls and zooms.
+    await a.locator('.diagram-view label.ToolIcon:has([data-testid="toolbar-selection"])').first().click()
+    await settle(a)
+    await ipadContacts(a, [fingers(1), fingers(1)], { gapMs: 80, stepMs: 30 })
+    await settle(a, 300)
+    const boxAfterFinger = await textBoxOpen(a)
+    expect(!boxAfterFinger && !(await a.getAttribute(".diagram-editor", "data-hand")), `${name}: 19 with no x-pdf tool on, a one-finger double tap opens no text box`)
+    if (boxAfterFinger) await a.keyboard.press("Escape")
+    // Two quick clicks with the pen on are two strokes, not a double click.
+    await pickTool(a, "pen")
+    await a.evaluate(([x, y]) => document.querySelector(".diagram-view canvas.interactive").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, detail: 2 })), [tx, ty])
+    await settle(a, 300)
+    const boxAfterClick = await textBoxOpen(a)
+    expect(!boxAfterClick && (await texts()) === texts19, `${name}: 19 a double click with the pen on opens no text box`)
+    if (boxAfterClick) await a.keyboard.press("Escape")
+    await shot(a, "12-ipad-order-no-text-box")
 
     // 17. The scene changes, and Save sends a version with the hand lines.
     const signature = await probe(a, "d.signature()")
