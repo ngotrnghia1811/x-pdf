@@ -2,6 +2,22 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-20 Unit 4.9 x-pdf tools in a diagram (8cc9d77)
+
+- Pen, Highlighter, Eraser, Lasso, color pins and sizes of x-pdf work in a diagram (Q-A 2:3.3, Q-A 2:4.3).
+- A pen line becomes a hand line of even width at pen up. Hold to shape makes a normal Excalidraw shape.
+- The eraser and scribble to erase remove only hand lines, never a box, an arrow or a text (Q-A 2:3.3).
+- Builder choices kept: the x-pdf tool is off when a diagram opens, no Lock and Hide, floating mode hides the top bar (Q-A 2:5.2).
+- aki-main fix: the editor check accepts a failed byte fetch while it stops the hub on purpose.
+
+## 2026-11-20 Unit 4.8 diagrams in x-pdf (6178b94)
+
+- The file list has a Diagrams part with the oc2 diagrams of all projects on both Macs (Q-A 2:1.3, Q-A 2:1.4).
+- Excalidraw 0.18.1 opens a diagram full screen. Save and Back save one version with the author "you" (Q-A 2:1.5).
+- Offline copies, queued saves, and a clash bar with "Keep mine" and "Load the new version" (Q-A 2:1.5).
+- The my-mini runs x-pdf as a client of the MacBook hub (Q-A 2:1.7).
+- aki-main fix: install-macs keeps the X_PDF_ variables of the checks out of the real app.
+
 ## 2026-11-13 Unit 4.7 polish 5 (599beb0)
 
 - No glide after a pinch. The zoom stays open while the fingers rest, with a safety timer of 3 s. The page under the fingers renders first (Q-A 25.5).
