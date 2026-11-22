@@ -122,6 +122,14 @@ const isExpectedNetworkLog = (text, url) =>
   /^WebSocket connection to 'wss:\/\/[^']+\/sync\/[^']+' failed/.test(text) ||
   /^Failed to load resource: (the network connection was lost|Could not connect to the server|net::ERR_INTERNET_DISCONNECTED)/.test(text)
 
+// WHY: WebKit logs a cut hub file fetch as "Fetch API cannot load <url> due to access control checks."
+// Playwright turns that console line into a pageerror. It splits the line at the first colon
+// and drops the next character, so the name ends in "https" and the message starts with "/host".
+// The check stops and cuts the test hub on purpose, and hub-sync.ts catches the fetch error.
+// Accept the line only for hub file addresses (/files/ and 64 hex digits) (Q-A 2:7.4).
+const isExpectedPageError = (error) =>
+  /^Fetch API cannot load https?:\/{1,2}[^/\s]+\/files\/[0-9a-f]{64} due to access control checks\.$/.test(`${error.name}:${error.message}`)
+
 const strokeCount = (page) => page.evaluate(() => Number(document.querySelector('.page[data-page="1"]')?.dataset.strokes ?? -1))
 
 async function waitStrokes(page, wanted, timeout = 10_000) {
@@ -328,7 +336,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     await context.addInitScript(READ_PIXELS)
     await before(context)
     const page = await context.newPage()
-    page.on("pageerror", (error) => problems.push(`${label} pageerror: ${error.message}`))
+    page.on("pageerror", (error) => {
+      if (isExpectedPageError(error)) return
+      problems.push(`${label} pageerror: ${error.message}`)
+    })
     page.on("console", (message) => {
       if (isExpectedNetworkLog(message.text(), message.location().url)) return
       if (message.type() === "error" || message.type() === "warning") problems.push(`${label} console ${message.type()}: ${message.text()}`)

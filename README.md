@@ -915,6 +915,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Unit 1.6 step 18: A pins a color and B shows the pin. B removes it and A loses it. A copies a page with its ink, B shows the copy with the ink after the page, and an Undo on A takes the copy away on B.
   - Unit 2.2 step 19: A moves a selected stroke with the lasso. During the drag B shows no change. After pen up B shows the moved stroke and the old one is gone, and an Undo on A puts it back on B. A holds the pen on a rough box: B shows the clean box on the live layer during the hold and the saved box after pen up, and an Undo on A takes it away on B.
   - The check cuts only the WebSocket of B for the offline step.
+  - The check accepts one WebKit page error: "Fetch API cannot load ... due to access control checks." for a hub file address (`/files/` and 64 hex digits) only. WHY: the check stops and cuts the test hub on purpose, and the app catches the failed fetch (Q-A 2:7.4).
   - Unit 4.6 steps SC-S1 to SC-S3 (`scripts/check-sync-scribble.mjs`): A writes a word and an underline. A scribbles over the word and keeps the pen down, and B shows the live zigzag.
     - After pen up, B shows the word gone, the underline and no leftover live zigzag. An Undo on A brings the word back on B.
   - Unit 3.1 step 20 checks live typing, offline edits in one text box, per-device undo, comments and text highlights.
