@@ -3,9 +3,9 @@
 // function. It has no Electron code.
 //
 // - HTTPS: the editor page, the sync socket /sync/<room>, the PDF bytes
-//   /files/<sha256>.
-// - HTTP: the setup page with the CA file for an iPad, and the same sync
-//   socket and PDF bytes for the page of the Mac app.
+//   /files/<sha256>, the client log /log, the visual issues /visual-issues.
+// - HTTP: the setup page with the CA file for an iPad, and the same routes
+//   for the page of the Mac app.
 //
 // WHY a plain port for the Macs: the Macs do not trust the mkcert CA, and the
 // plain port needs no certificate (like x-editor desktop on port 17017).
@@ -20,6 +20,8 @@ import { CA_CONTENT_TYPE, CA_DER_PATH, CA_PEM_PATH, setupPageHtml } from "./setu
 import { sendText, serveStatic } from "./static-files"
 import { createHub, type Hub } from "./sync-hub"
 import { caDer, caSummary, type TlsFiles } from "./tls"
+import { handleVisualIssueRequest, isVisualIssuePath } from "./visual-issues-routes"
+import { VisualIssueStore } from "./visual-issues"
 
 export interface HubServerOptions {
   httpsPort: number
@@ -103,8 +105,13 @@ export async function startHubServer(options: HubServerOptions): Promise<HubServ
     void handleLogRequest(req, res, clientLog)
   }
 
+  // WHY here and not in the hub: the reports are no sync data. They sit in the
+  // data folder next to rooms/ and files/ (Q-A 2:10.4 line 1).
+  const issues = new VisualIssueStore(options.dataDir)
+
   const httpsServer = https.createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
     if (new URL(req.url ?? "/", "http://x").pathname === "/log") return answerLog(req, res, allowHttps)
+    if (handleVisualIssueRequest(req, res, issues, allowHttps)) return
     if (!hub.handleRequest(req, res)) serveStatic(options.staticDir, req, res)
   })
   hub.attach(httpsServer)
@@ -120,6 +127,11 @@ export async function startHubServer(options: HubServerOptions): Promise<HubServ
       if (req.method === "OPTIONS") return answerPreflight(req, res)
       allowAppPage(req, res)
       if (hub.handleRequest(req, res, isAllowedPlainOrigin)) return
+    }
+    if (isVisualIssuePath(pathname)) {
+      if (req.method === "OPTIONS") return answerPreflight(req, res)
+      allowAppPage(req, res)
+      if (handleVisualIssueRequest(req, res, issues, isAllowedPlainOrigin)) return
     }
     if (req.method !== "GET" && req.method !== "HEAD") {
       req.resume()
