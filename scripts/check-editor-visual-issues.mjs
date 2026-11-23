@@ -85,6 +85,14 @@ async function listSteps(name, browser, ctx, size, problems, shot) {
     const seen = await page.evaluate(() => window.__seen)
     expect(seen.length === 0, `${name}: P11-15 a mouse, pen or finger tap on the round button sends no pointer event to the page (${sizeText})`, seen.join(" ") || "none")
 
+    // P11-15b: an event whose target is the window (no Node) must not throw in the tool. Polish 5 found this once.
+    const errorsBefore = problems.length
+    await page.evaluate(() => {
+      for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "touchstart", "touchend"]) window.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))
+    })
+    await sleep(300)
+    expect(problems.length === errorsBefore, `${name}: P11-15b events sent to the window cause no page error (${sizeText})`, problems.slice(errorsBefore).join(" | ") || "none")
+
     // P11-16: a tap dims the page. A tap on the round button stops it.
     await page.click(ROUND)
     await page.waitForSelector(".issue-layer")

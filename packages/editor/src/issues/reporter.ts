@@ -166,8 +166,9 @@ export class VisualIssueReporter {
   // its events late. The window sees every event first (Q-A 2:10.3 line 1).
   private readonly onPointer = (event: Event): void => {
     const e = event as PointerEvent
-    const target = e.target as Node | null
-    if (!target) return
+    // WHY instanceof: an event can come from the window or another target that is no Node. contains() throws for it.
+    const target = e.target
+    if (!(target instanceof Node)) return
     if (this.button?.contains(target)) return e.stopPropagation()
     const layer = this.layer
     if (!layer || !layer.contains(target)) return
@@ -206,8 +207,8 @@ export class VisualIssueReporter {
   }
 
   private readonly onTouch = (event: Event): void => {
-    const target = event.target as Node | null
-    if (target && (this.button?.contains(target) || this.layer?.contains(target))) event.stopPropagation()
+    const target = event.target
+    if (target instanceof Node && (this.button?.contains(target) || this.layer?.contains(target))) event.stopPropagation()
   }
 
   private readonly onKey = (event: KeyboardEvent): void => {

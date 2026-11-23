@@ -155,6 +155,8 @@ export async function checkFloatingBar(name, parent, shot, kit) {
     // WHY no click on the top bar: the floating bar lies over its middle. The pen is the tool at the start.
 
     // P6-8: the floating bar shows the pins of the top bar, in the same order, right after Color.
+    // WHY a wait: the pins of the floating bar can show a moment after the bar (seen once in a run of unit 4.11).
+    await page.waitForFunction(() => [...document.querySelectorAll(".floating-toolbar .pin")].some((pin) => pin.getClientRects().length > 0), null, { timeout: 5000 }).catch(() => undefined)
     const topPins = await pinColorsOf(page, TOP)
     const floatPins = await pinColorsOf(page, FLOAT)
     const place = await page.evaluate(() => {
