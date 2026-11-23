@@ -36,6 +36,7 @@ import { checkSweep } from "./check-editor-sweep.mjs"
 import { checkPen, fingerTaps } from "./check-editor-pen.mjs"
 import { checkScribble } from "./check-editor-scribble.mjs"
 import { checkPolish5 } from "./check-editor-polish5.mjs"
+import { checkPolish6 } from "./check-editor-polish6.mjs"
 import { checkDiagrams } from "./check-editor-diagrams.mjs"
 import { checkDiagramTools } from "./check-editor-diagram-tools.mjs"
 
@@ -1349,6 +1350,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // (two devices) and start fake OpenChamber servers and two bridges (unit 4.8).
     // `X_PDF_CHECK_ONLY=diagrams pnpm check:editor` runs them alone.
     // `X_PDF_CHECK_ONLY=diagram-tools` runs the steps of unit 4.9 (the x-pdf tools in a diagram).
+    // `X_PDF_CHECK_ONLY=polish6` runs the steps of unit 4.10 (below).
     if (process.env.X_PDF_CHECK_ONLY === "diagrams" || process.env.X_PDF_CHECK_ONLY === "diagram-tools") {
       const run = process.env.X_PDF_CHECK_ONLY === "diagram-tools" ? checkDiagramTools : checkDiagrams
       await run(name, browser, {
@@ -1443,6 +1445,11 @@ async function checkBrowser(name, launcher, launchOptions) {
     }
     if (process.env.X_PDF_CHECK_ONLY === "polish5") {
       await checkPolish5(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+    if (process.env.X_PDF_CHECK_ONLY === "polish6") {
+      await checkPolish6(name, page, shot, kit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
@@ -1968,6 +1975,10 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     await checkScribble(name, page, shot, kit)
     await checkPolish5(name, page, shot, kit)
+
+    // ---- Unit 4.10 --------------------------------------------------------------
+
+    await checkPolish6(name, page, shot, kit)
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {

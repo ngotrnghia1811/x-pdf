@@ -326,6 +326,18 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 - The page asks Safari to keep the data for good. Settings, Storage shows the result and the used and free storage.
   - The Noto Sans font is part of the offline app cache.
 - Diagrams work offline too. See "Diagrams" for the copies and the queued saves.
+- A refused write loses no update (unit 4.10, Q-A 2:8.2).
+  - The browser can refuse a write of IndexedDB, for example while the page goes to the background. The iPad mini 5 did this with "ConstraintError: Error storing new key generator value in database".
+  - `y-indexeddb` does not look at the result of its write. The update then stayed in memory only.
+  - The store guard (`storage/store-guard.ts`) watches the transactions of each Yjs store. A stopped transaction marks the store as dirty.
+  - A dirty store writes the full state of its document again through a new connection. The memory document stays the source of truth until a write works.
+    - The retry runs 0.5 s after the failure. A failed retry waits twice as long, up to 30 s.
+    - The retry runs at once when the page shows again (`visibilitychange`, `pageshow`) and when it goes to the background (`visibilitychange`, `pagehide`).
+    - While the page is hidden, a failed retry waits for the next show.
+    - A close of the document tries once, for at most 2 s. If it still fails, the document stays open in memory and closes after a good write.
+  - The client log gets one line for the first failure of a run, and one line for each retry. The lines hold the database name and the error name. They hold no page content.
+    - `x-pdf-ink-<id> write failed: ConstraintError`, then `x-pdf-ink-<id> retry failed: ...` or `x-pdf-ink-<id> retry ok after 3 failed writes`.
+  - If the page dies before a retry works, an update that no hub got is lost on that device. A device that is on the hub gets the update back from the hub.
 
 ### How sync works
 
@@ -892,6 +904,11 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `check-editor-polish5.mjs` and `check-editor-pen.mjs` open the address of the app with no hash. WHY: in a full run the parent page shows a PDF, so its address is a deep link. The PDF is on the hub, so the new context opened it late and hid the list row.
     - The sweep waits until the page DOM is quiet for 400 ms before it opens a menu. `rowMenu` in `check-editor.mjs` and the menu screens open a menu again when a redraw closed it. WHY: `list/file-list.ts render` calls `closeMenu` on each library update, on purpose.
   - The screenshots go to `check-logs/`. Git ignores the folder.
+    - Unit 4.10 runs P6-1 and up in both browsers (`scripts/check-editor-polish6.mjs`). Run alone with `X_PDF_CHECK_ONLY=polish6 scripts/dev/cleanenv.sh pnpm check:editor`.
+      - P6-1 to P6-7 (line 0, Q-A 2:8.2): a context with no hub (its sockets close at once). An init script makes the page refuse the writes of `y-indexeddb` on demand and sets `document.visibilityState`.
+        - The page hides and refuses writes. The check draws a stroke and requires the log lines `write failed` and `retry failed`.
+        - The page shows and accepts writes. The check requires `retry ok`, then reloads with no hub and requires both strokes.
+        - On the old code P6-2, P6-3, P6-4 and P6-6 fail (one stroke is lost).
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -1057,6 +1074,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `list-drag.ts`: drag to move. `thumbs.ts`: the first-page pictures, one at a time.
   - `markdown-menu.ts`: the bridge check and the optional menu entry. `markdown-import.ts`: import status, duplicate blocking and delivery.
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
+  - `write-guard.ts`: the dirty and retry rule of a store that refused a write (unit 4.10). Pure code. `store-guard.ts`: watches the transactions of one `y-indexeddb` store and writes its full state again. `yjs-stores.ts` uses both.
 - `packages/editor/src/sync/`: the link to the hub.
   - `room-link.ts`: one Yjs document over one WebSocket room, with reconnect.
   - `hub-sync.ts`: the library link, full PDF and ink copies, `sources` and `pictures` bytes, and local cleanup.
@@ -1093,6 +1111,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-pen.mjs`: pen frames, dot size, end widths, tap logs, sharp zoom and stroked Export checks.
 - `scripts/check-editor-scribble.mjs`: the browser steps SC-1 to SC-7 of unit 4.6. It also exports the seeded word and scribble paths and the pen path helper. `check-editor.mjs` runs it and passes its helpers.
 - `scripts/check-editor-polish5.mjs`: the browser steps P5-1 to P5-15, isolated log mock, trace and two-size screenshots.
+- `scripts/check-editor-polish6.mjs`: the browser steps P6-1 and up of unit 4.10. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
 - `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.

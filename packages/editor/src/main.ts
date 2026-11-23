@@ -40,7 +40,7 @@ import { settingsSections } from "./settings/settings-sections"
 import { deletePdfBytes, getPdfBytes, hasPdfBytes, putPdfBytes, sha256Hex } from "./storage/pdf-bytes"
 import { askPersist, storageFacts } from "./storage/storage-facts"
 import { deleteThumb } from "./storage/thumb-store"
-import { deleteInkDoc, inkDbName, LIBRARY_DB, openStoredDoc, type StoredDoc } from "./storage/yjs-stores"
+import { deleteInkDoc, inkDbName, LIBRARY_DB, openStoredDoc, setStoreLog, type StoredDoc } from "./storage/yjs-stores"
 import { deviceLabel } from "./diagrams/device-label"
 import { DiagramSync } from "./diagrams/diagram-sync"
 import { DiagramView } from "./diagrams/diagram-view"
@@ -125,6 +125,8 @@ async function boot(): Promise<void> {
     hostState = state
     for (const listener of stateListeners) listener()
   })
+  // WHY first: the library store can also refuse a write (Q-A 2:8.2).
+  setStoreLog((text) => clientLog.add("store", text))
   const libraryStore = await openStoredDoc(LIBRARY_DB)
   const library = new Library(libraryStore.doc)
   const device = deviceId()
