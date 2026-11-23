@@ -703,7 +703,9 @@ async function checkBrowser(name, launcher, launchOptions) {
       await waitRendered(page)
       await page.click('[data-tool="pen"]')
     }
-    const pinsOf = (page) => page.$$eval(".pin", (nodes) => nodes.map((n) => n.dataset.color))
+    // WHY only the shown pins: the hidden floating bar holds its own copy of the pins since
+    // unit 4.10 (Q-A 2:8.4). Count the pins that the user sees.
+    const pinsOf = (page) => page.$$eval(".pin", (nodes) => nodes.filter((n) => n.getClientRects().length > 0).map((n) => n.dataset.color))
     const pinsStart = await pinsOf(b)
     await a.click(".color-button")
     await a.waitForSelector(".color-picker", { state: "visible" })

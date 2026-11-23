@@ -56,7 +56,8 @@ export async function checkPolish2(name, page, shot, kit) {
         .map((b) => ({ id: b.dataset.action ?? b.dataset.tool ?? b.className, label: b.getAttribute("aria-label") ?? "", title: b.getAttribute("title") ?? "", text: (b.textContent ?? "").trim(), page: b.classList.contains("page-number") })),
     )
   const swatch = () => page.evaluate(() => getComputedStyle(document.querySelector(".color-button")).getPropertyValue("--swatch").trim())
-  const pins = () => page.$$eval(".pin", (nodes) => nodes.map((n) => n.dataset.color))
+  // WHY only the shown pins: the hidden floating bar holds its own copy of the pins since unit 4.10 (Q-A 2:8.4).
+  const pins = () => page.$$eval(".pin", (nodes) => nodes.filter((n) => n.getClientRects().length > 0).map((n) => n.dataset.color))
   const pickerOpen = () => isShown(page, ".color-picker")
   const openPicker = async () => {
     if (!(await pickerOpen())) await page.click(".color-button")
