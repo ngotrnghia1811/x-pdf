@@ -1059,7 +1059,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - P11-8: the open folder and its rows share one tint. P11-9: rows outside stay plain. P11-10: the selected color stays on top. P11-11: Recent shows only the own tint. P11-12: the folder icon colors and their contrast.
         - On the old code 13 steps fail.
       - P11-13 to P11-34 (Part 2 and 3, `check-editor-visual-issues.mjs`), at 1024 x 736 and 1590 x 1160:
-        - P11-13 to P11-14: the round button size, place and label, and no control under it (file list). P11-15: no pointer event of a mouse, pen or finger tap on it reaches the page.
+        - P11-13 to P11-14: the round button size, place and label, and no control under it (file list). P11-15: no pointer event of a mouse, pen or finger tap on it reaches the page. P11-15b: an event sent to the window causes no page error.
         - P11-16: the dim and the second tap. P11-17: a small or thin drag takes no picture. P11-18: Esc. P11-19 and P11-20: the picture of a drag with a mouse, a pen and a finger equals the screenshot of the area.
         - P11-21: the red pen has an even width of 3 px, with Undo and Clear. P11-22: the comment rules and the buttons. P11-23: Send issue, the toast, the files on the temp hub and the fields.
         - P11-24 and P11-25: the Settings tab and Mark resolved. P11-26 to P11-30: the PDF view with 40 pages (the button, no stroke from a touch on it, the picture in under 30 s, the screen and the zoom).
@@ -1135,6 +1135,11 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Run only these steps with `X_PDF_BACKGROUND=1 X_PDF_CHECK_ONLY=markdown pnpm check:desktop`.
     - Screenshots: `desktop-A-markdown-page-1.png` and `desktop-A-markdown-mermaid.png` in `check-logs/`.
     - The sample PDF is `check-logs/desktop-A-markdown-sample.pdf`. Its source is `check-logs/markdown-sample/sample.md`.
+  - Unit 4.11 steps D11-1 to D11-5 (`scripts/check-desktop-visual-issues.mjs`) run right after step 1, on the temp hub folder of app A.
+    - D11-1: the round button is 40 x 40 px, 16 px from the bottom and right. D11-2: a drag gives the picture under the content security policy of the app. The screen has 2 pixels for each CSS pixel, so the picture has up to 2 times the size of the area.
+    - D11-3: Send issue reaches the hub on the plain port with the origin `x-pdf://app`. The toast shows and the folder holds `report.json` and `picture.png`.
+    - D11-4: the Visual issues tab shows the picture of the report (a blob address). D11-5: Mark resolved saves the note.
+    - A change of the list after a send was found here: the tab showed an old list for 5 seconds. `IssuePanel` now loads again after each change of the queue.
   - Unit 4.8 steps DG1 to DG7 (`scripts/check-desktop-diagrams.mjs`) run the bridge inside the Electron main process of app A.
     - The check sets `X_PDF_DIAGRAM_ROOTS` for app A to a throwaway project root with a FAKE OpenChamber server. Every other app start gets an empty value.
     - DG1: A and B show the same Mac folder, the projects and the diagram rows. DG2: B opens a diagram with 90 elements under the content security policy of the app.
@@ -1334,6 +1339,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-desktop.mjs`: the check of the Mac app.
 - `scripts/check-desktop-markdown.mjs`: the real IPC import, PDF content, sync and screenshot checks.
 - `scripts/check-desktop-diagrams.mjs`: the steps DG1 to DG7 of unit 4.8 with a fake OpenChamber server. `check-desktop.mjs` runs them.
+- `scripts/check-desktop-visual-issues.mjs`: the steps D11-1 to D11-5 of unit 4.11 (the round button in the Mac app). `check-desktop.mjs` runs them.
 - `scripts/install-macs.mjs`: builds and installs the Mac app on this Mac and the my-mini.
 
 ## License
