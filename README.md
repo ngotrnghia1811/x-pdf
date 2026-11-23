@@ -52,6 +52,11 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - The first tag is the first in the order of the colors (red, orange, yellow, green, blue, purple, gray).
       - A selected row shows the selected color over the tint. A diagram folder has no tag, so it has no tint.
       - Each theme has a `tintMix` share (15 or 18 percent). The text and the muted text read at 4.5 to 1 on the tint of every tag color in every theme (`themes.test.ts`).
+      - An open tagged folder tints one block: its own row and every row inside it (unit 4.11, Q-A 2:10.2 line 4). A closed folder tints only its own row.
+        - A row inside with its own tag shows its own tint. A tagged open subfolder starts its own block with its own color (`blockTag` in `tags.ts`).
+        - The selected color stays on top. Recent and a found list show only the own tint of a row, never a block.
+      - A tagged folder icon takes the first tag color of its folder, in every theme (Q-A 2:10.2 line 6). An untagged folder icon stays blue. In High contrast it is white.
+        - A tag color that reads under 3:1 on the tint moves toward the text color in steps of 5 percent (`folderIconColor` in `themes.ts`). The icon then reads at 3:1 on the tint and on the selected color (`themes.test.ts`).
   - A folder row has 0.5rem more space above and a darker line below it (Q-A 2:8.7 line 2). This holds for a group, and for a Mac folder and a project folder of the Diagrams part. A PDF row keeps its 56 px.
     - The size is in rem, so the UI scale of Settings scales it. Each theme has a `folderLine` color that is darker than its row line and calmer than its panel line.
   - Search: type in the search box to find PDFs by name. Case and accents do not count. Each match shows its group path.
@@ -259,6 +264,14 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - The place uses window fractions, so it follows a window resize or an iPad rotation.
     - The top toolbar stays. Both bars show the same tools, colors, Fit return mark and undo state.
       - Color and Size open beside the floating bar. Lock hides its drawing controls. Reset restores its defaults.
+  - Pen taps on bars (unit 4.11, Q-A 2:10.2):
+    - Every button of the floating bar, the top bar, the diagram bar (Back and Save), the color picker, the size popup and a row menu works with a pen tap. This holds on a PDF and in a diagram.
+    - WHY: an iPad may send no click after a stylus tap. The button runs at pen up and does not wait for a click.
+    - A tap is a pen contact of under 450 ms that moves under 12 px. The click of the same tap, if it comes within 0.8 s, is dropped. A button never runs twice.
+    - A pen hold on a pin still removes the pin. A pen drag of the grip still moves the floating bar.
+    - Each pen tap writes one line to the client log: the bar, the button and `click=yes` or `click=no`. The line holds no page content.
+    - The file list bar and the Settings window keep the click rule.
+    - The rule is `input/pen-tap.ts` (pure code). `input/pen-tap-dom.ts` listens on the window.
   - Color and pins:
     - One color button shows the color of the current tool. A tap opens the picker: a grid of 24 colors, a color input that opens the color wheel of the system, and the Pin button.
     - A pin is a color button on the toolbar. It is 28 px wide and 44 px high, so that 6 pins fit in a row and no two pins overlap. One tap picks the color. The picker stays open after a pick. Esc, a second tap on the color button or a tap outside closes it.
@@ -334,6 +347,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A PDF with a password cannot export. A form stays on the page as flat marks, with no fields.
     - Lock does not block Export, because Export changes nothing in the PDF.
     - The page shows "Exporting..." while it works and one plain line when it ends or fails.
+  - Report a visual issue (unit 4.11, Q-A 2:10.3): a round button at the bottom right of every screen. See the section "Visual issues".
 
 ### What works offline
 
@@ -652,8 +666,81 @@ Each Mac app links the oc2 workspaces of its own Mac to the hub (unit 4.8). Ever
 - Sync: the state (`Synced`, `Syncing` or `Offline`) and the hub address. On the Macs also the hub switch, the hub state and the address of the hub on another Mac.
   - On the Mac that runs the hub, "Address for the iPads" shows the address to open on an iPad.
 - Storage: the "kept" state of the storage, and the used and free space.
+- Visual issues: the count of open and resolved reports, and the reports with "Mark resolved". See the section "Visual issues".
 - About: the app version, the git commit of the build and the build id of the service worker.
 - Each device keeps its own settings. The Mac app keeps them in `~/Library/Application Support/x-pdf/settings.json`. The page keeps the theme, the UI scale, the switch "Scribble to erase", the choice of toolbar buttons and the fold of the toolbar in the local storage of the page. The Mac app keeps the window color in `window-color.json` in the same folder.
+
+## Visual issues
+
+A visual issue is a screen problem that you report with a picture and a comment (unit 4.11, Q-A 2:10.3, Q-A 2:10.4). The look and the words follow the skill `visual-issue-tool`.
+
+### What you see
+
+- A round button, 40 x 40 px, 16 px from the bottom and right edges. Its label is "Report a visual issue".
+  - It shows on the file list, the PDF view and the diagram view, on every device.
+  - A touch on it never draws. In a diagram the help button of Excalidraw moves left of it.
+- Tap the button. The page dims. Drag over the part of the screen with the issue, with a finger, the pen or the mouse.
+  - An area under 16 x 16 px takes no picture.
+  - Esc drops a running drag. A second Esc stops the selection. A second tap on the round button stops it too.
+- The picture shows the area as on screen, without the tool. html-to-image 1.11.13 makes it. The page loads the library at the first tap of the round button.
+  - The limit is 4 MB. The page shrinks the picture to 3/4, 1/2 and 1/3 until it fits.
+  - `capture-area.ts` passes `imagePlaceholder` and `onImageErrorHandler`. WHY: one image that does not load must not stop the capture.
+  - `capture-area.ts` moves the children of each scrolled box back by its scroll offset. WHY: html-to-image draws each box at scroll 0. The code is a copy of the openlab fix.
+- The editor shows the picture, a red pen with an even width (the round-pen line of the ink), "Undo", "Clear" and a comment of 1 to 5,000 characters. The buttons are "Cancel" and "Send issue".
+  - The red strokes merge into the PNG that is sent.
+  - A sent report shows the toast "Issue sent. Thank you."
+- When the hub is not reachable, the report waits on the device. The toast says "Issue saved. It goes to the hub when you are home."
+  - The device keeps the report in IndexedDB (`x-pdf-issues`, store `outbox`).
+  - It sends the report at the next start, when the browser reports online, when the page shows again, and every 20 s.
+  - The report has its id from the start. A create with a known id gives the stored report and no copy. So a report is never lost and never stored twice.
+  - The hub refuses a bad report with 400 or 413. That report stays on the device with a mark and is never sent again.
+- Settings, tab "Visual issues": the line "N open, M resolved", then the reports. Open reports come first, then resolved ones, newest first in each group.
+  - A card shows the status, the time, the comment, the picture, the screen, the device, the window size, the theme and the zoom.
+  - An open report has a note field and "Mark resolved". A resolved report shows its note and the time. It has no button.
+  - No delete, no reopen, no priority.
+  - A line says how many reports wait on this device.
+
+### Storage on the hub
+
+- Folder: `<hub data>/visual-issues/<id>/report.json` and `picture.png`.
+  - The hub data folder is `~/Library/Application Support/x-pdf/hub`. `X_PDF_DATA_DIR` changes it.
+  - The hub writes both files into a hidden temp folder `.<id>.<hex>.tmp`, then renames the folder. A half-written report never shows.
+  - The folder lies outside the repository. No picture goes to git.
+- The id is `YYYYMMDDTHHMMSSZ-<6 hex digits>`.
+- `report.json` fields:
+  - `version` (1), `id`, `status` (`Open` or `Resolved`), `comment`, `screen` ("File list", "PDF view" or "Diagram view").
+  - `device`, `window` (`width` and `height`), `theme`, `zoom` (a number or null), `createdAt`.
+  - `picture` (`file`, `width`, `height`, `bytes`) and `resolution` (null, or `note` and `time`).
+
+### Routes of the hub
+
+- The routes run on the HTTPS port 17028 (the iPads) and on the plain port 17027 (the Mac apps, origin `x-pdf://app`).
+  - `GET /visual-issues?status=open` or `resolved`: the answer is `{ open, resolved, reports }` in list order. Another status gives 400.
+  - `POST /visual-issues`: creates a report and gives 201. A known id gives 200 and the stored report.
+  - `GET /visual-issues/<id>`: the report, or 404.
+  - `GET /visual-issues/<id>/picture.png`: the PNG, or 404.
+  - `POST /visual-issues/<id>/resolve` with `{ "note": "..." }` (optional): the resolved report, 200. A second resolve gives 409.
+- A `POST` needs an `Origin` header that passes `origin-policy.ts` (`isAllowedOrigin` on 17028, `isAllowedPlainOrigin` on 17027). Else it gives 403.
+  - A `GET` with a wrong `Origin` gives 403. A `GET` with no `Origin` works.
+  - x-pdf has no sign-in. The home Wi-Fi and the origin rule guard the routes, like the file routes.
+- The body limit is 6 MB. A picture over 4 MB gives 413. A bad comment, picture or field gives 400.
+- Other methods give 405. There is no delete route and no reopen route.
+
+### Commands for aki-main
+
+- Run these at the first round of a session and when the user mentions an issue. Name the count of open reports in the next question batch.
+- The hub of the MacBook listens on port 17027 (plain HTTP). Run the commands on the MacBook.
+  - List the open reports: `curl -s 'http://127.0.0.1:17027/visual-issues?status=open'`
+  - Read one report: `curl -s 'http://127.0.0.1:17027/visual-issues/<id>'`
+  - Save the picture to a temp file, then look at it with `visual_inspect`: `curl -s -o "$TMPDIR/visual-issue-<id>.png" 'http://127.0.0.1:17027/visual-issues/<id>/picture.png'`
+  - Resolve with a note that names the commit and the check:
+    - `curl -s -X POST -H 'Origin: x-pdf://app' -H 'Content-Type: application/json' --data '{"note":"Fixed in commit <hash>. Checked at 1024 x 736, dark."}' 'http://127.0.0.1:17027/visual-issues/<id>/resolve'`
+- Then follow the steps of the skill `visual-issue-tool`, part 2: look at the picture, reproduce at the same size and theme, fix, compare a new screenshot, and resolve. Ask the user first when a fix is a guess. Never delete a report.
+
+### Checks of the tool
+
+- `packages/hub/tests/visual-issues.test.ts` tests the routes and the store (see "Checks").
+- `X_PDF_CHECK_ONLY=visual-issues scripts/dev/cleanenv.sh pnpm check:editor` runs the browser steps P11-13 to P11-45 (see "Checks").
 
 ## The pen test
 
@@ -785,6 +872,13 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `packages/editor/tests/diagram-save-state.test.ts`: the save state of an edit (editing, queued, sent, clash, failed), Keep mine, the row note, and the room model (validators, grouping, the scene hash).
     - `packages/hub/tests/diagram-retention.test.ts`: the cleanup keeps each scene and picture that an entry or a request names.
     - `packages/editor/tests/font-source.test.ts`: the removal of the esm.sh font fallback.
+  - The unit 4.11 tests cover the pen taps, the tint and the visual issues:
+    - `packages/editor/tests/pen-tap.test.ts`: the guard `PenTapGuard` (a tap by time and move, the dropped click by time and place, a hold, a cancel), the button name and the log line.
+    - `packages/editor/tests/tint-block.test.ts`: `rowTint` and `blockTag` (the nearest tagged open ancestor wins). `themes.test.ts` also tests the folder icon contrast (`folderIconColor`, 7 themes and 7 tags).
+    - `packages/editor/tests/issue-model.test.ts`: the selection (area, clamp, the 16 px minimum, Esc), the picture sizes, the report id and the red pen sketch.
+    - `packages/editor/tests/issue-queue.test.ts`: the outbox (send, wait, never lost, never sent twice, a refused report stays).
+    - `packages/editor/tests/issue-panel.test.ts`: the panel of the Settings tab (the 5 s cache, a hub that is off, notes, resolve and the picture cache).
+    - `packages/hub/tests/visual-issues.test.ts`: the routes and the store. It needs `X_PDF_DATA_DIR` with a temp folder. `packages/hub/tests/temp-data-dir.ts` fails the test when the variable is missing or names the real hub folder.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -915,7 +1009,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 19: the event order of Safari on an iPad, a touch event after each pointer event (`ipadContacts`). Quick pen strokes, quick rubs, a two-finger double tap, a one-finger double tap with no tool on, and a double click with the pen on open no text box. The rubs erase the lines. A pen contact after a lost pen up ends the old line and draws its own.
     - Unit 4.10 polish 6 runs P6-19 to P6-25 for the list (`scripts/check-editor-polish6-list.mjs`, lines 5 and 6, Q-A 2:8.5, Q-A 2:8.7).
       - The check makes a red folder (open), a folder with two tags (closed), a plain folder, a blue PDF and a plain PDF, then opens the blue PDF so that Recent has a tagged row.
-      - P6-19 to P6-23 run in Light, Dark and High contrast. The tint pixel equals the first tag color mixed into the list ground. A plain row has no background. A selected row shows the selected color. The dots stay. The name and the sub line read at 4.5 to 1 on the tint.
+      - P6-19 to P6-23 run in Light, Dark and High contrast. The tint pixel equals the first tag color mixed into the list ground. A plain row has no background, except a row inside an open tagged folder. That row shows the block tint (unit 4.11). A selected row shows the selected color. The dots stay. The name and the sub line read at 4.5 to 1 on the tint.
       - P6-24 and P6-25: a folder row has 0.5rem more space above and the folder line. A PDF row keeps 56 px and its 1 px line. At a UI scale of 150 percent the space is 0.5rem of the larger text.
       - Screenshots: `polish6-05-list-tint-light`, `polish6-05-list-tint-dark`, `polish6-05-list-tint-high-contrast`, `polish6-06-list-folder-space-100` and `polish6-07-list-folder-space-150`.
     - Unit 4.10 adds steps 19a to 19i to the diagrams check (`check-editor-diagram-recent.mjs`, Q-A 2:8.7): the diagrams in Recent, and the space of the Diagrams folders (19i).
@@ -954,6 +1048,28 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - P6-29: a one-finger fling still glides and logs `start, fingers 1`.
         - On the old code P6-26 to P6-29 fail. The old pan glided 1774 px.
         - `scripts/check-editor-zoom-kit.mjs` holds the helpers `placeOf`, `pageStep`, `wheelZoom` and `touchPan`. P5-5 of polish 5 uses them too.
+    - Unit 4.11 runs P11-0 and up in both browsers. Run alone with `X_PDF_CHECK_ONLY=visual-issues scripts/dev/cleanenv.sh pnpm check:editor`.
+      - The variable runs the tool steps first, then the pen tap steps and the tint steps. `X_PDF_CHECK_ONLY=pen-bars` and `X_PDF_CHECK_ONLY=tint` run those two parts alone.
+      - P11-0 to P11-6 (Part 1 lines 1 to 3, `check-editor-pen-bars.mjs`): pen taps with NO click.
+        - P11-1: every floating bar button works with a pen tap and with a pen tap plus a stylus Touch, and no stroke starts. P11-2: the color picker (cell, Pin) and the size popup (+ and -).
+        - P11-3: a click after the pen up runs the button once. P11-4: a 0.75 s pen hold on a pin removes it and picks no color.
+        - P11-5: the hub log has one `pen-tap` line for each tap, with `click=yes` or `click=no`. P11-6: the top bar, its popups and the cog.
+        - On the old code (fc26d64) P11-1 and P11-2 fail. The old code ran a button only at the click.
+      - P11-7 to P11-12 (Part 1 lines 4 to 6, `check-editor-tint.mjs`): the block tint in Light, Dark and High contrast.
+        - P11-8: the open folder and its rows share one tint. P11-9: rows outside stay plain. P11-10: the selected color stays on top. P11-11: Recent shows only the own tint. P11-12: the folder icon colors and their contrast.
+        - On the old code 13 steps fail.
+      - P11-13 to P11-34 (Part 2 and 3, `check-editor-visual-issues.mjs`), at 1024 x 736 and 1590 x 1160:
+        - P11-13 to P11-14: the round button size, place and label, and no control under it (file list). P11-15: no pointer event of a mouse, pen or finger tap on it reaches the page.
+        - P11-16: the dim and the second tap. P11-17: a small or thin drag takes no picture. P11-18: Esc. P11-19 and P11-20: the picture of a drag with a mouse, a pen and a finger equals the screenshot of the area.
+        - P11-21: the red pen has an even width of 3 px, with Undo and Clear. P11-22: the comment rules and the buttons. P11-23: Send issue, the toast, the files on the temp hub and the fields.
+        - P11-24 and P11-25: the Settings tab and Mark resolved. P11-26 to P11-30: the PDF view with 40 pages (the button, no stroke from a touch on it, the picture in under 30 s, the screen and the zoom).
+        - P11-31: a page with images that do not load still gives a picture. P11-32 to P11-34: the hub is off, the report waits, goes once when the hub is back, and a stored report goes at the next start.
+        - P11-34b to P11-39 (`check-editor-visual-issues-diagram.mjs`): the same in a diagram, with a fake Mac, a fake OpenChamber and a bridge. The help button of Excalidraw moves left of the round button. The picture holds the boxes, the arrow and the text.
+        - P11-40: no page error and no console error.
+      - P11-41 to P11-45: pen taps with NO click in a diagram (the floating bar, the top bar, the color picker, the size popup, Save and Back), and the hub log lines. P11-44 requires that Save sends once.
+        - With the pen tap guard off, P11-41 to P11-43 fail.
+      - The tool is new, so P11-13 and up have no old code to fail on.
+      - Pictures use `editor-<browser>-visual-issues-<NN>-<name>`: 01 to 03 pen taps, 04 to 06 tint and folder icons, 07 round button on the list, 08 selection (dim and drag), 09 editor, 10 toast, 11 and 15 Settings tab, 12 and 13 PDF, 14 offline toast, 16 to 19 diagram. The sizes end the name where there are two.
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -1046,14 +1162,14 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-pen-test.mjs`: the browser check of the pen test.
 - `packages/editor/src/main.ts`: the editor page. It starts storage and switches between the file list and the PDF view.
 - `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, Trash) and the name rules. Pure code.
-  - `tags.ts`: the 7 color tags and the first color of a row (`tintColor`, unit 4.10). `change-stamp.ts`: writes the date of the last change at most once a minute.
+  - `tags.ts`: the 7 color tags and the first color of a row (`tintColor`, unit 4.10), and the block rule of an open folder (`rowTint`, `blockTag`, unit 4.11). `change-stamp.ts`: writes the date of the last change at most once a minute.
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
   - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
   - `toolbar-buttons.ts`: the 24 toolbar buttons, their saved visibility, and the Lock, tool and fold rules. Pure code.
   - `toolbar-order.ts`: the three default parts, order migration and button moves. `panel-width.ts`: panel width limits. Pure code.
   - `pins.ts`: the start pins, add, remove and the limit of 12. Pure code. `presets.ts`: the start colors and the grid of 24 colors.
-  - `themes.ts`: the seven themes, `resolveTheme`, the contrast rule, and the tint and folder line of the list (`tintMix`, `folderLine`, `mixColors`, `tintGround`). `theme-apply.ts` applies colors and follows device mode.
+  - `themes.ts`: the seven themes, `resolveTheme`, the contrast rule, and the tint and folder line of the list (`tintMix`, `folderLine`, `mixColors`, `tintGround`) and the folder icon colors (`folderIconColor`, unit 4.11). `theme-apply.ts` applies colors and follows device mode.
   - `floating-prefs.ts`: per-device floating controls and pure placement. `viewer/floating-toolbar.ts` reuses the toolbar controls.
 - `packages/editor/src/ink/`: the stroke format, point encoding, center line, eraser and undo per device. Pure code.
   - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
@@ -1072,6 +1188,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `item-geometry.ts`: item bounds, hit tests, lasso selection and transforms.
 - `packages/editor/src/input/finger-taps.ts`: two-finger undo pairs, three-finger redo pairs and run summaries. Pure code.
 - `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
+- `packages/editor/src/input/pen-tap.ts`: the rule that runs a bar button at pen up and drops the click of the same tap (unit 4.11). Pure code. `pen-tap-dom.ts` listens on the window and writes the log line.
 - `packages/editor/src/pages/`: the page list of a PDF in its ink document (unit 1.5). Pure code except `page-list.ts`, which reads and writes Yjs.
   - `page-id.ts`: the page ids and the ink array names. `order-key.ts`: the order keys between two pages.
   - `page-model.ts`: builds the ordered visible pages from the maps. `page-list.ts`: the maps and the page actions.
@@ -1115,7 +1232,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/make-font-metrics.mjs`: rebuilds the advance table when the font changes.
 - `packages/editor/make-test-pdf.mjs`: makes small test PDFs with text and an outline for the checks.
 - `packages/editor/src/list/`: the file list screen.
-  - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts.
+  - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts, the tint of a row and the folder icon color.
   - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
   - `recent.ts`: the Recent list (unit 4.1): add, move to the top, the cap of 8, remove, and the ids to show. A diagram is the id "diagram:" and its key (unit 4.10). Pure code. `prefs.ts` keeps it in localStorage.
   - `list-drag.ts`: drag to move. `thumbs.ts`: the first-page pictures, one at a time.
@@ -1147,6 +1264,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `cleanup.ts` remembers byte references before its delayed cleanup, so a quick Empty Trash still frees them.
   - `diagram-retention.ts`: reads the fields `sha` and `pic` of the maps `entries` and `requests` in the room `diagrams`. The cleanup keeps these bytes (unit 4.8).
 - `packages/hub/src/room-store.ts`, `file-store.ts`: the rooms and the PDF bytes on disk.
+- `packages/hub/src/visual-issues.ts`: the report rules and the store of the visual issues (unit 4.11). `visual-issues-routes.ts`: their routes. `hub-server.ts` mounts the routes on both ports.
 - `packages/hub/src/room-name.ts`, `origin-policy.ts`, `data-dir.ts`, `cleanup.ts`: the room names, the allowed origins, the data folder and the cleanup rules. Pure code.
 - `packages/hub/src/make-cert.ts`, `tls.ts`, `setup-page.ts`: the certificate and the setup page. The pen test uses them too.
 - `scripts/check-editor.mjs`: the browser check of the editor.
@@ -1166,7 +1284,10 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-zoom-kit.mjs`: helpers of the zoom steps (`placeOf`, `pageStep`, `wheelZoom`, `touchPan`).
 - `scripts/check-editor-diagram-recent.mjs`: the steps 19a to 19i of unit 4.10 (the diagrams in Recent, and the space of the Diagrams folders). The diagrams check calls it with its fake Macs.
 - `scripts/check-editor-diagram-bars.mjs`: the steps 20 to 22 of unit 4.10 (the bars at the iPad sizes, the floating pins and pen taps, the stuck pen). The diagram tools check calls it.
-- `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point.
+- `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point. `penTap` sends no click when `click` is false (unit 4.11).
+- `scripts/check-editor-pen-bars.mjs`: the steps P11-0 to P11-6 of unit 4.11 (pen taps with no click on the bars of a PDF). `makeTapper` counts the taps.
+- `scripts/check-editor-tint.mjs`: the steps P11-7 to P11-12 of unit 4.11 (the block tint and the folder icon).
+- `scripts/check-editor-visual-issues.mjs`: the steps P11-13 to P11-40 of unit 4.11 on the file list and the PDF view. `check-editor-visual-issues-kit.mjs` has its helpers. `check-editor-visual-issues-diagram.mjs` has the diagram steps P11-34b to P11-45.
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.
 - `packages/editor/tests/hand-items.ts`: element builders for the unit tests of the diagram tools.
 - `packages/editor/tests/hand-paths.ts`: seeded hand-like paths for the unit tests of scribble to erase (scribbles, letters, a cursive word, loops, spirals and shapes).
@@ -1184,6 +1305,11 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `folder-manifest.ts`, `folder-types.ts`: what the link last saw, and the types. Pure code.
   - `folder-link.ts`: runs the plan in rounds, changes the library, and asks the Mac app for the disk changes.
 - `packages/editor/src/host/host-api.ts`: the narrow Mac API. `copyImage` copies Screenshot PNGs. `copyText` copies selected PDF words.
+- `packages/editor/src/issues/`: the visual issue tool (unit 4.11).
+  - `issue-model.ts`, `selection.ts`, `pen-sketch.ts`, `issue-queue.ts`: the sizes and words, the drag rules, the red pen strokes and the outbox rule. Pure code.
+  - `issue-store.ts`: the IndexedDB outbox. `issue-api.ts`: the calls to the hub routes.
+  - `capture-area.ts`: the picture with html-to-image, loaded at the first tap. `issue-editor.ts`: the editor dialog. `issue-toast.ts`: the toast.
+  - `reporter.ts`: the round button, the dim layer and the flow. `issues-section.ts`: the panel and the Settings tab.
 - `packages/editor/src/settings/`: the Settings window and its sections. `settings-filter.ts` is the search rule. Pure code. `toolbar-section.ts`: the section Toolbar.
   - `toolbar-drag.ts`: mouse and long-press touch moves within the Toolbar parts or between them.
 - `packages/editor/src/list/ask-dialog.ts`: the name and yes dialogs of the page, and the dialog of a new notebook.

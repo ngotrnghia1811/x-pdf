@@ -20,6 +20,7 @@
 - Draw pen and highlighter strokes as a round-pen line: a center line with even width, round ends and round corners. The stylus sends no pressure (Q-A 5.2, Q-A 23.3).
 - Put every user setting in the Settings window behind the cog button (Q-A 6.3).
 - Excalidraw 0.18.1 for diagrams only.
+- html-to-image 1.11 for the visual issue picture only.
 
 ## Checks
 
@@ -43,3 +44,4 @@
 - `README.md`: pen test, certificate, iPad steps, report lines, checks, files. Code: `packages/pen-test`, `scripts/check-pen-test.mjs`.
 - `README.md`: the editor (start, iPad steps, use, offline), checks, files. Code: `packages/editor`, `packages/hub`, `scripts/check-editor.mjs`.
 - `README.md`: the Mac app (install, hub switch, folder link, Settings), checks, files. Code: `packages/desktop`, `scripts/check-desktop.mjs`, `scripts/install-macs.mjs`.
+- `README.md`: the visual issue tool (the round button, storage, hub routes, checks, commands for aki-main), section "Visual issues". Code: `packages/editor/src/issues`, `packages/hub/src/visual-issues.ts`, `packages/hub/src/visual-issues-routes.ts`, `scripts/check-editor-visual-issues.mjs`.
