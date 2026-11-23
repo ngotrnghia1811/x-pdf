@@ -12,6 +12,8 @@ export interface PageTestHooks {
   // True: the open diagram puts its editor on `window.__xPdfDiagram`, so the
   // check can read the scene and the view of the canvas (unit 4.8).
   diagramProbe?: boolean
+  // The time in ms between two tries to send a waiting visual issue report. It shortens the wait of the check.
+  issueRetryMs?: number
 }
 
 export function testHooks(): PageTestHooks {

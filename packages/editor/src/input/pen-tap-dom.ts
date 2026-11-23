@@ -19,6 +19,8 @@ const BARS: ReadonlyArray<readonly [selector: string, name: string]> = [
   [".floating-size-popup", "size-popup"],
   [".color-picker", "color-picker"],
   [".menu", "menu"],
+  // The round button and the buttons of the visual issue tool (Q-A 2:10.3 line 1).
+  ["[data-x-pdf-visual-issue-exclude]", "issue-tool"],
 ]
 // WHY the label: the "Any color" field of the picker is a label around a color input.
 const BUTTON = "button, label.color-custom"

@@ -2,6 +2,11 @@ import "./style.css"
 import { loadToolbarOrder, saveToolbarOrder, loadFloatingPrefs, saveFloatingPrefs } from "./app/prefs"
 import { clientLog, startClientLog } from "./app/client-log-setup"
 import { installPenTap } from "./input/pen-tap-dom"
+import { IssueApi } from "./issues/issue-api"
+import { IssueQueue } from "./issues/issue-queue"
+import { IssueStore } from "./issues/issue-store"
+import { IssuePanel } from "./issues/issues-section"
+import { VisualIssueReporter } from "./issues/reporter"
 import {
   deviceId,
   forgetViewPrefs,
@@ -16,7 +21,7 @@ import {
   saveViewState,
 } from "./app/prefs"
 import { ThemeController } from "./app/theme-apply"
-import { THEMES } from "./app/themes"
+import { THEMES, THEME_CHOICES } from "./app/themes"
 import type { ToolbarButtonId } from "./app/toolbar-buttons"
 import { applyUiScale } from "./app/ui-scale"
 import { exportPdfBytes, type ExportParts } from "./export/export-job"
@@ -134,6 +139,18 @@ async function boot(): Promise<void> {
   startClientLog(config ? config.hubHttp : "", device)
   // A stylus tap on a bar button runs it at pen up, and the later click is dropped (Q-A 2:10.2).
   installPenTap((text) => clientLog.add("pen-tap", text))
+  // The round button "Report a visual issue" (unit 4.11, Q-A 2:10.3). A report waits on this
+  // device until the hub answers, so it is never lost (Q-A 2:10.4 line 3).
+  const issueApi = new IssueApi(config ? config.hubHttp : "")
+  const issueQueue = new IssueQueue(new IssueStore(), (body) => issueApi.send(body), (text) => clientLog.add("issue", text))
+  const issuePanel = new IssuePanel(issueApi, issueQueue)
+  new VisualIssueReporter({
+    queue: issueQueue,
+    sendNow: async (body) => (await issueApi.send(body)).kind === "sent",
+    device: () => deviceLabel(device, host() !== null),
+    theme: () => THEME_CHOICES.find((choice) => choice.value === theme.resolved)?.label ?? theme.resolved,
+    log: (text) => clientLog.add("issue", text),
+  }).start()
   // The buttons that Settings, Toolbar hides. One list for this device.
   let hiddenButtons: ReadonlySet<ToolbarButtonId> = loadHiddenButtons()
   let toolbarOrder = loadToolbarOrder()
@@ -348,6 +365,7 @@ async function boot(): Promise<void> {
           saveScribbleErase(on)
         },
       },
+      issues: issuePanel,
       toolbar: {
         floating: { get: loadFloatingPrefs, set: (prefs) => { saveFloatingPrefs(prefs); current?.view.setFloating(prefs); currentDiagram?.setFloating(prefs) } },
         order: () => toolbarOrder,

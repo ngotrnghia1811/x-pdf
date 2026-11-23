@@ -39,6 +39,7 @@ import { checkPolish5 } from "./check-editor-polish5.mjs"
 import { checkPolish6 } from "./check-editor-polish6.mjs"
 import { checkPenBars } from "./check-editor-pen-bars.mjs"
 import { checkTintBlock } from "./check-editor-tint.mjs"
+import { checkVisualIssues } from "./check-editor-visual-issues.mjs"
 import { offlineContext } from "./check-editor-polish6.mjs"
 import { checkDiagrams } from "./check-editor-diagrams.mjs"
 import { checkDiagramTools } from "./check-editor-diagram-tools.mjs"
@@ -1375,6 +1376,29 @@ async function checkBrowser(name, launcher, launchOptions) {
       })
       return
     }
+    // `X_PDF_CHECK_ONLY=visual-issues` runs the whole of unit 4.11: the visual issue tool here, then the
+    // pen taps (pen-bars) and the tint (tint) below. The tool makes its own contexts, like the diagram steps.
+    if (process.env.X_PDF_CHECK_ONLY === "visual-issues") {
+      await checkVisualIssues(name, browser, {
+        expect,
+        base: BASE,
+        hubHttp: `http://127.0.0.1:${HTTP_PORT}`,
+        hubWs: `ws://127.0.0.1:${HTTP_PORT}/sync`,
+        shotFile: (label) => path.join(LOG_DIR, `editor-${name}-${label}.png`),
+        distDir: DIST_DIR,
+        kit: {
+          ...kit,
+          withServerOff: async (work) => {
+            await stopServer()
+            try {
+              await work()
+            } finally {
+              server = await startServer()
+            }
+          },
+        },
+      })
+    }
     const context = await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 820, height: 1180 } })
     await context.addInitScript(READ_PIXELS)
     const page = await context.newPage()
@@ -1457,13 +1481,15 @@ async function checkBrowser(name, launcher, launchOptions) {
       return
     }
     // `X_PDF_CHECK_ONLY=pen-bars` runs the pen taps on the bars of unit 4.11 alone.
-    if (process.env.X_PDF_CHECK_ONLY === "pen-bars") {
+    if (process.env.X_PDF_CHECK_ONLY === "pen-bars" || process.env.X_PDF_CHECK_ONLY === "visual-issues") {
       await checkPenBars(name, page, shot, kit)
-      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
-      return
+      if (process.env.X_PDF_CHECK_ONLY === "pen-bars") {
+        expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+        return
+      }
     }
     // `X_PDF_CHECK_ONLY=tint` runs the tint block and the folder icon of unit 4.11 alone.
-    if (process.env.X_PDF_CHECK_ONLY === "tint") {
+    if (process.env.X_PDF_CHECK_ONLY === "tint" || process.env.X_PDF_CHECK_ONLY === "visual-issues") {
       await checkTintBlock(name, page, shot, kit, offlineContext)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return

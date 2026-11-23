@@ -3,13 +3,14 @@ import type { HostConfig, HostState, XPdfHost } from "../host/host-api"
 import type { StorageFacts } from "../storage/storage-facts"
 import type { SyncStatus } from "../sync/sync-status"
 import { THEME_CHOICES, parseTheme, type ThemeChoice } from "../app/themes"
+import { issuesSection, type IssuePanel } from "../issues/issues-section"
 import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, clampUiScale, uiScaleText } from "../app/ui-scale"
 import { settingsElement as el, settingsLine, type SettingsSection } from "./settings-dialog"
 import { toolbarSection, type ToolbarChoice } from "./toolbar-section"
 
 // The sections of Settings: Display, Toolbar, Folder (Macs only), Sync,
-// Storage and About (Q-A 7.4 line 4, Q-A 13.4). Each device keeps its own
-// settings.
+// Storage, Visual issues and About (Q-A 7.4 line 4, Q-A 13.4, Q-A 2:10.3 line 6).
+// Each device keeps its own settings.
 
 export interface SectionContext {
   status: SyncStatus
@@ -18,6 +19,8 @@ export interface SectionContext {
   // The "Scribble to erase" switch (Q-A 24.3 line 7).
   scribble: { get(): boolean; set(on: boolean): void }
   toolbar: ToolbarChoice
+  // The list of visual issue reports (unit 4.11, Q-A 2:10.3 line 6).
+  issues: IssuePanel
   storage(): Promise<StorageFacts>
   // The fingerprints of the app files that the service worker keeps, or null
   // when this page has no service worker (the Mac app).
@@ -50,7 +53,7 @@ export function settingsSections(context: SectionContext): SettingsSection[] {
   const sections: SettingsSection[] = [displaySection(context), toolbarSection(context.toolbar)]
   const mac = context.mac
   if (mac) sections.push(folderSection(mac))
-  sections.push(syncSection(context), storageSection(context), aboutSection(context))
+  sections.push(syncSection(context), storageSection(context), issuesSection(context.issues), aboutSection(context))
   return sections
 }
 

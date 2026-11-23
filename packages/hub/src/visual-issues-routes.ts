@@ -19,6 +19,7 @@ import { checkNewReport, checkNote, type VisualIssueStore } from "./visual-issue
 const ROUTE = /^\/visual-issues(?:\/([^/]+)(?:\/(picture\.png|resolve))?)?$/
 // WHY 6 MB: a 4 MB picture is about 5.6 MB in base64. The rest is small.
 export const MAX_BODY_BYTES = 6 * 1024 * 1024
+const DRAIN_LIMIT = 64 * 1024 * 1024
 
 export type OriginCheck = (origin: string | undefined) => boolean
 
@@ -65,7 +66,9 @@ function readBody(req: IncomingMessage, limit: number): Promise<string | null> {
 
 async function readJson(req: IncomingMessage, res: ServerResponse, limit: number): Promise<{ ok: true; body: unknown } | { ok: false }> {
   const declared = Number(req.headers["content-length"] ?? "0")
-  if (declared > limit) {
+  // WHY read it to the end: an answer sent while the page still sends can reset the connection, and the
+  // page then never sees the 413. A body of 64 MB or more is not read: the connection closes.
+  if (declared > limit && declared >= DRAIN_LIMIT) {
     req.resume()
     fail(res, 413, "The body is larger than 6 MB. Select a smaller area.", true)
     return { ok: false }
