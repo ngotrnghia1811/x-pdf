@@ -55,6 +55,9 @@ export interface HandHost {
   shortcut(tool: "pen" | "eraser"): void
   // A loop picked elements: the x-pdf lasso goes off so the handles work.
   lassoPicked(): void
+  // True when the point lies on the floating toolbar (unit 4.10 line 2). Leave it out
+  // when the host has no floating toolbar.
+  onBar?(x: number, y: number): boolean
 }
 
 interface Live {
@@ -91,6 +94,8 @@ export class HandTools {
   private sweep: Sweep | null = null
   private loop: Loop | null = null
   private pointer: { x: number; y: number } | null = null
+  // The canvas that holds the pen now, to let it go when the line ends early.
+  private captured: { el: HTMLCanvasElement; id: number } | null = null
   private frame = 0
 
   constructor(
@@ -107,6 +112,10 @@ export class HandTools {
     stage.addEventListener("pointermove", this.move, true)
     stage.addEventListener("pointerup", this.up, true)
     stage.addEventListener("pointercancel", this.cancel, true)
+    stage.addEventListener("lostpointercapture", this.lost, true)
+    // WHY the document: a stuck pen sends the next contact to the canvas, also over the
+    // floating bar. Only a listener above both sees it (unit 4.10 line 2, Q-A 2:8.3).
+    document.addEventListener("pointerdown", this.anyDown, true)
     stage.addEventListener("click", this.click, true)
     stage.addEventListener("dblclick", this.doubleClick, true)
     for (const type of TOUCH_TYPES) stage.addEventListener(type, this.touch, { capture: true, passive: false })
@@ -144,6 +153,8 @@ export class HandTools {
     this.stage.removeEventListener("pointermove", this.move, true)
     this.stage.removeEventListener("pointerup", this.up, true)
     this.stage.removeEventListener("pointercancel", this.cancel, true)
+    this.stage.removeEventListener("lostpointercapture", this.lost, true)
+    document.removeEventListener("pointerdown", this.anyDown, true)
     this.stage.removeEventListener("click", this.click, true)
     this.stage.removeEventListener("dblclick", this.doubleClick, true)
     for (const type of TOUCH_TYPES) this.stage.removeEventListener(type, this.touch, true)
@@ -180,8 +191,12 @@ export class HandTools {
     // WHY: Excalidraw must not see this contact. It would select or draw as well.
     e.stopPropagation()
     e.preventDefault()
+    // WHY: a contact on the floating bar never draws. It only reaches this canvas when a
+    // stuck pen capture sent it here, and anyDown has let that capture go (Q-A 2:8.3).
+    if (this.host.onBar?.(e.clientX, e.clientY)) return
     try {
       e.target.setPointerCapture(e.pointerId)
+      this.captured = { el: e.target, id: e.pointerId }
     } catch {
       // A synthetic pointer has no capture.
     }
@@ -330,6 +345,36 @@ export class HandTools {
     else if (this.sweep) this.finishSweep()
     else if (this.loop) this.finishLoop()
     else this.drop()
+    this.release()
+  }
+
+  // Lets the canvas give the pen back. A later contact then goes to the element under it.
+  private release(): void {
+    const held = this.captured
+    this.captured = null
+    if (!held) return
+    try {
+      if (held.el.hasPointerCapture(held.id)) held.el.releasePointerCapture(held.id)
+    } catch {
+      // The pointer is gone already.
+    }
+  }
+
+  // A new contact starts on the floating bar while a line is open: the up of the old
+  // pen got lost. End the line and drop the capture, so this and the next tap work.
+  private readonly anyDown = (event: Event): void => {
+    const e = event as PointerEvent
+    if (!this.busy || !this.host.onBar?.(e.clientX, e.clientY)) return
+    this.endOpen()
+  }
+
+  // The browser took the pen away from the canvas before a pen up came (a lost capture).
+  private readonly lost = (event: Event): void => {
+    const e = event as PointerEvent
+    const id = this.live?.id ?? this.sweep?.id ?? this.loop?.id
+    // WHY the target test: the pen got a new holder at the pen down. The late event of the old holder is no loss.
+    if (id === undefined || e.pointerId !== id || e.target !== this.captured?.el) return
+    this.endOpen()
   }
 
   private readonly key = (event: KeyboardEvent): void => {

@@ -2,7 +2,6 @@ import { icon } from "../app/icons"
 import { floatingFraction, floatingPlace, type FloatingPrefs } from "../app/floating-prefs"
 import { loadFloatingPrefs, saveFloatingPrefs, type ToolPrefs } from "../app/prefs"
 import { TOOLBAR_BUTTONS } from "../app/toolbar-buttons"
-import { kindFromPointer } from "../input/contact-kind"
 import { Toolbar, type ToolbarActions, type ToolbarConfig } from "./toolbar"
 
 export class FloatingToolbar {
@@ -45,7 +44,9 @@ export class FloatingToolbar {
     fold.addEventListener("click", () => this.change({ ...this.prefs, folded: true }))
     this.unfold.addEventListener("click", () => this.change({ ...this.prefs, folded: false }))
     grip.addEventListener("pointerdown", (event) => {
-      if (kindFromPointer({ pointerType: event.pointerType, width: event.width, height: event.height, x: event.clientX, y: event.clientY, time: event.timeStamp }) === "stylus" || event.button !== 0) return
+      // WHY no stylus test: the stylus drags the bar by its grip like a finger (Q-A 2:8.3,
+      // it replaces Q-A 25.7). A stylus that starts on the bar never draws and never scrolls.
+      if (event.button !== 0) return
       event.preventDefault()
       const rect = this.element.getBoundingClientRect()
       this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top }
@@ -67,7 +68,7 @@ export class FloatingToolbar {
     grip.addEventListener("pointerup", end)
     grip.addEventListener("pointercancel", end)
     grip.addEventListener("lostpointercapture", end)
-    // WHY: this overlay never sends page input, including a stylus on its grip (Q-A 25.7).
+    // WHY: this overlay never sends page input, also not from a stylus (Q-A 2:8.3).
     for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "wheel"]) this.element.addEventListener(type, (event) => event.stopPropagation())
     this.element.addEventListener("touchmove", (event) => event.preventDefault(), { passive: false })
     this.observer = new ResizeObserver(() => {

@@ -543,7 +543,13 @@ export class Toolbar {
     if (this.floating) {
       const group = document.createElement("span")
       group.className = "floating-buttons"
-      for (const id of this.floating) for (const element of this.parts.get(id) ?? []) group.append(element)
+      // WHY the pins here: the floating bar shows the pinned colors right after Color,
+      // as the top bar does. Without them a new pin showed nowhere when only the
+      // floating bar was on (unit 4.10 line 1, Q-A 2:8.4).
+      for (const id of this.floating) {
+        for (const element of this.parts.get(id) ?? []) group.append(element)
+        if (id === "color") for (const element of this.parts.get("pins") ?? []) group.append(element)
+      }
       groups.push(group)
     } else if (this.folded) {
       const group = document.createElement("span")

@@ -120,7 +120,8 @@ export async function checkPolish5(name, parent, shot, kit) {
     await page.locator(`${floating}[data-tool="highlighter"]`).dispatchEvent("pointerdown", { pointerType: "pen", pointerId: 960, width: 0.5, height: 0.5, buttons: 1 })
     await page.locator(`${floating}[data-tool="highlighter"]`).dispatchEvent("pointerup", { pointerType: "pen", pointerId: 960, buttons: 0 })
     const strokesAfter = await page.locator('.page').evaluateAll((pages) => pages.reduce((n, p) => n + Number(p.dataset.strokes), 0))
-    kit.expect(moved.inside && (moved.x !== old.x || moved.y !== old.y) && moved.x === pen.x && moved.y === pen.y && strokesAfter === strokesBefore, `${name}: P5-6 finger moves the bar, pen never moves or draws`, JSON.stringify({ old, moved, pen, strokesBefore, strokesAfter }))
+    // Q-A 2:8.3 replaces Q-A 25.7: the pen moves the bar like a finger. It still draws nothing.
+    kit.expect(moved.inside && (moved.x !== old.x || moved.y !== old.y) && pen.inside && (pen.x !== moved.x || pen.y !== moved.y) && strokesAfter === strokesBefore, `${name}: P5-6 finger and pen move the bar, and the pen on the bar draws nothing`, JSON.stringify({ old, moved, pen, strokesBefore, strokesAfter }))
     await drag("mouse", -180, -180)
     await page.click(`${floating}[data-tool="highlighter"]`)
     kit.expect(await page.locator(`${top}[data-tool="highlighter"]`).getAttribute("aria-pressed") === "true", `${name}: P5-7 both bars show the same tool`)

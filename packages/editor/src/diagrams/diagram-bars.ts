@@ -115,6 +115,14 @@ export class DiagramBars implements HandHost {
     this.setOn(false)
   }
 
+  // True when the point lies on the floating toolbar. A folded bar counts too (a dot).
+  onBar(x: number, y: number): boolean {
+    const el = this.floating.element
+    if (!this.floatingOn || el.hidden) return false
+    const rect = el.getBoundingClientRect()
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+  }
+
   private change(prefs: ToolPrefs): void {
     this.prefs = prefs
     saveToolPrefs(prefs)

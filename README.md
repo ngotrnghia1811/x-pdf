@@ -236,8 +236,12 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A shortcut works when its button is hidden. For example, Cmd+Z undoes when the Undo button is hidden.
   - Floating toolbar (Q-A 25.7): turn on "Show the floating toolbar" in Settings, Toolbar. It starts off.
     - It starts with Pen, Highlighter, Eraser, Lasso, Color, Size, Undo and Redo. Choose its buttons under Floating.
-    - Drag its grip with a finger or mouse. The stylus taps buttons but never moves the bar.
-      - Nothing draws or scrolls when a contact starts on the bar. The bar stays inside a resized window.
+    - Drag its grip with a finger, the stylus or the mouse (Q-A 2:8.3, it replaces Q-A 25.7). The stylus also taps every button.
+      - Nothing draws or scrolls when a contact starts on the bar, also a stylus contact. The bar stays inside a resized window.
+      - In a diagram, an open stylus line ends when a new contact starts on the bar or when the browser takes the pen from the canvas (`lostpointercapture`). The next tap then reaches the bar.
+    - The bar shows the same pinned colors as the top bar, right after the Color button (unit 4.10, Q-A 2:8.4).
+      - A tap picks the color. A press of 0.5 s removes the pin. Each tool keeps 12 pins at most.
+      - In a column the pins stack. A folded bar hides them. It works on a PDF and in a diagram.
     - Rotate (a circle arrow) switches between a row and a column. Fold leaves one round button with the current tool and color.
       - Tap the round button to unfold. Each device keeps its place, direction and fold state.
       - The place uses window fractions, so it follows a window resize or an iPad rotation.
@@ -897,8 +901,14 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 16: in the dark theme, the live line and the saved line have the same color on the screen (a pixel test that also requires a line color, not the background).
     - Step 17: a tool line changes the scene signature, and Save sends a version with the hand lines. Step 18: the pen color and size go to the setting of the PDF tools.
     - Step 19: the event order of Safari on an iPad, a touch event after each pointer event (`ipadContacts`). Quick pen strokes, quick rubs, a two-finger double tap, a one-finger double tap with no tool on, and a double click with the pen on open no text box. The rubs erase the lines. A pen contact after a lost pen up ends the old line and draws its own.
+    - Unit 4.10 adds steps 20 to 22 (`check-editor-diagram-bars.mjs`, Q-A 2:8.3, Q-A 2:8.4). They use one context for each iPad size, 1024 x 736 (iPad mini 5) and 1590 x 1160 (M1 iPad).
+      - Step 20: the top bar, the open floating bar and the folded floating bar show the x-pdf tools and never overlap the Excalidraw bar. A tap on the round button unfolds the bar. The width factor of step 4 holds at each size.
+      - Step 21: the floating bar of a diagram shows the pins right after Color. A pen tap, with and without a stylus Touch, does the action of every floating button and draws no line. A pen drag of the grip moves the bar.
+      - Step 22 (once): a stuck pen. A pen contact on the floating bar, or a lost pen capture, ends the open pen line, so that the next tap reaches the bar.
+      - The width measure counts only the pixels on the ramp from white to the line color. WHY: at other window sizes the boxes of the scene came into the old measure and gave 22.8 instead of 6.3. Each size draws its line in its own color and row, because the contexts open the same saved Board.
+      - `X_PDF_TOOLS_SIZE=1024x736` runs steps 1 to 19 at another window size.
     - Run only these steps with `X_PDF_CHECK_ONLY=diagram-tools scripts/dev/cleanenv.sh pnpm check:editor`.
-    - Screenshots use `editor-<browser>-diagram-tools-` followed by `01-toolbar-ipad-light`, `02-saved-hand-line-ipad`, `03-highlighter-over-box`, `04-eraser-part-result`, `05-hold-to-shape-result`, `06-lasso-selection`, `07-toolbar-mac-light`, `08-live-line-mac-dark`, `09-saved-line-mac-dark`, `10-toolbar-floating-ipad-top`, `10-toolbar-floating-mac-top`, `11-toolbar-floating-mac-dark` or `12-ipad-order-no-text-box`, then `.png`.
+    - Screenshots use `editor-<browser>-diagram-tools-` followed by `01-toolbar-ipad-light`, `02-saved-hand-line-ipad`, `03-highlighter-over-box`, `04-eraser-part-result`, `05-hold-to-shape-result`, `06-lasso-selection`, `07-toolbar-mac-light`, `08-live-line-mac-dark`, `09-saved-line-mac-dark`, `10-toolbar-floating-ipad-top`, `10-toolbar-floating-mac-top`, `11-toolbar-floating-mac-dark`, `12-ipad-order-no-text-box` or `diagram-bars-01-top-<size>` to `diagram-bars-04-floating-folded-<size>` (size `mini5-1024` or `m1-1590`), then `.png`.
     - Unit tests: `diagram-coords`, `hand-line`, `hand-erase`, `hand-shape`, `hand-lasso` (also the bar shift rule) and the diagram context of `toolbar-buttons`.
   - Unit 4.9 fixed two random WebKit fails of the full check.
     - `check-editor-polish5.mjs` and `check-editor-pen.mjs` open the address of the app with no hash. WHY: in a full run the parent page shows a PDF, so its address is a deep link. The PDF is on the hub, so the new context opened it late and hid the list row.
@@ -909,6 +919,12 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - The page hides and refuses writes. The check draws a stroke and requires the log lines `write failed` and `retry failed`.
         - The page shows and accepts writes. The check requires `retry ok`, then reloads with no hub and requires both strokes.
         - On the old code P6-2, P6-3, P6-4 and P6-6 fail (one stroke is lost).
+      - P6-8 to P6-16 (lines 1 and 2, Q-A 2:8.3, Q-A 2:8.4): the floating bar on a PDF.
+        - P6-8: the floating bar shows the same pins as the top bar, right after Color.
+        - P6-9: a pen tap and a pen tap with a stylus Touch on each floating button does its action and draws nothing. `check-editor-pen-tap.mjs` makes the taps and the drags.
+        - P6-10: a pen drag of the grip moves the bar. P6-11: a new pin shows in both bars, and a 750 ms press removes it. P6-12: 12 pins at most.
+        - P6-13 to P6-15: at 1024 x 736 and 1590 x 1160, the bar stays inside the window and off the other parts, 12 pins in a column fit, and the folded bar shows no pin. P6-16: no page error.
+        - On the old code P6-8, P6-9 and P6-10 fail.
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -1113,7 +1129,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-polish5.mjs`: the browser steps P5-1 to P5-15, isolated log mock, trace and two-size screenshots.
 - `scripts/check-editor-polish6.mjs`: the browser steps P6-1 and up of unit 4.10. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
-- `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
+- `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9 and the steps 20 to 22 of unit 4.10. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
+- `scripts/check-editor-diagram-bars.mjs`: the steps 20 to 22 of unit 4.10 (the bars at the iPad sizes, the floating pins and pen taps, the stuck pen). The diagram tools check calls it.
+- `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point.
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.
 - `packages/editor/tests/hand-items.ts`: element builders for the unit tests of the diagram tools.
 - `packages/editor/tests/hand-paths.ts`: seeded hand-like paths for the unit tests of scribble to erase (scribbles, letters, a cursive word, loops, spirals and shapes).
