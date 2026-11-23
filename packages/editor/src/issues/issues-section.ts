@@ -27,6 +27,8 @@ export class IssuePanel {
   list: VisualIssueList | null = null
   error: string | null = null
   private loadedAt = 0
+  // WHY: a send or a flush changes the list on the hub. The next refresh must ask again, also inside the 5 seconds.
+  private stale = false
   private loading: Promise<void> | null = null
   private readonly listeners = new Set<() => void>()
   private readonly notes = new Map<string, string>()
@@ -38,7 +40,10 @@ export class IssuePanel {
     private readonly queue: IssueQueue,
     private readonly now: () => number = () => Date.now(),
   ) {
-    queue.onChange(() => this.emit())
+    queue.onChange(() => {
+      this.stale = true
+      this.emit()
+    })
   }
 
   onChange(listener: () => void): () => void {
@@ -69,7 +74,8 @@ export class IssuePanel {
   refresh(force = false): Promise<void> {
     if (this.loading) return this.loading
     // WHY also after an error: a key in the search box must not ask a hub that is off again.
-    if (!force && (this.list || this.error) && this.now() - this.loadedAt < FRESH_MS) return Promise.resolve()
+    if (!force && !this.stale && (this.list || this.error) && this.now() - this.loadedAt < FRESH_MS) return Promise.resolve()
+    this.stale = false
     this.loading = this.api
       .list()
       .then(

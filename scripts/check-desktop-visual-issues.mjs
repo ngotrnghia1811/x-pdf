@@ -25,7 +25,9 @@ export async function checkDesktopVisualIssues(app, { expect, shot }) {
   await dragWith(page, "mouse", [area.x, area.y], [area.x + area.width, area.y + area.height])
   const opened = await waitFor(async () => (await editorOpen(page)) || /failed/.test(await toastText(page)), 45_000)
   const canvas = opened && (await editorOpen(page)) ? await editorCanvas(page) : null
-  expect(Boolean(canvas) && Math.abs(canvas.width - area.width) <= 1 && Math.abs(canvas.height - area.height) <= 1, "D11-2 a drag in the Mac app gives the picture of the area", canvas ? `${canvas.width}x${canvas.height}` : `no editor, toast "${await toastText(page)}", problems ${app.problems.slice(0, 2).join(" | ")}`)
+  // WHY a ratio: the screen of the Mac has 2 pixels for each CSS pixel. The picture then has up to 2 times the size of the area.
+  const ratio = canvas ? canvas.width / area.width : 0
+  expect(Boolean(canvas) && ratio >= 1 && ratio <= 2 && Math.abs(canvas.height - area.height * ratio) <= 1.5, "D11-2 a drag in the Mac app gives the picture of the area", canvas ? `${canvas.width}x${canvas.height}, ratio ${ratio}` : `no editor, toast "${await toastText(page)}", problems ${app.problems.slice(0, 2).join(" | ")}`)
   if (!canvas) return
 
   // D11-3: the red pen, the comment and Send issue. The report reaches the hub on the plain port.
@@ -45,7 +47,12 @@ export async function checkDesktopVisualIssues(app, { expect, shot }) {
 
   // D11-4: the Settings tab shows the report with its picture (a blob address, allowed by the policy).
   await openSettingsTab(page)
-  await page.waitForSelector(".issue-card")
+  const listed = await waitFor(async () => (await page.locator(".issue-card").count()) > 0, 15_000)
+  if (!listed) {
+    await shot(page, "visual-issues-A-settings-empty")
+    expect(false, "D11-4 the Visual issues tab of the Mac app lists the report", (await page.textContent('.settings-body[data-section="issues"]').catch(() => "")) ?? "")
+    return
+  }
   const loaded = await waitFor(() => page.evaluate(() => [...document.querySelectorAll(".issue-card img")].some((img) => img.complete && img.naturalWidth > 0)), 10_000)
   await shot(page, "visual-issues-A-settings")
   expect(loaded, "D11-4 the Visual issues tab of the Mac app shows the picture of a report")

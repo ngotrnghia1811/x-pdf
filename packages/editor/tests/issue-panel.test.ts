@@ -26,9 +26,13 @@ class FakeApi {
   }
 }
 
+const changed: (() => void)[] = []
 const fakeQueue = (waiting = 0): IssueQueue =>
   ({
-    onChange: () => undefined,
+    onChange: (listener: () => void) => {
+      changed.push(listener)
+      return () => undefined
+    },
     waiting: async () => Array.from({ length: waiting }, (_, i) => ({ id: `w${i}`, body: {} })),
   }) as unknown as IssueQueue
 
@@ -51,6 +55,21 @@ describe("the panel of the Visual issues tab", () => {
     expect(api.lists).toBe(2)
     await panel.refresh(true)
     expect(api.lists).toBe(3)
+  })
+
+  it("asks again after a send, also inside the 5 seconds", async () => {
+    const api = new FakeApi()
+    const clock = { now: 1000 }
+    const panel = panelOf(api, clock)
+    await panel.refresh()
+    expect(api.lists).toBe(1)
+    // The queue sent a report. The list on the hub changed.
+    for (const listener of changed) listener()
+    clock.now += 100
+    await panel.refresh()
+    expect(api.lists).toBe(2)
+    await panel.refresh()
+    expect(api.lists).toBe(2)
   })
 
   it("does not ask a hub that is off again for each key in the search box", async () => {
