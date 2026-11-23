@@ -243,7 +243,7 @@ export async function checkPolish2(name, page, shot, kit) {
   await page.click(".color-pin")
   await closePicker()
   await page.click('.pin[data-color="#d62828"]')
-  const box42 = await page.locator(`.pin[data-color="${gridColor}"]`).boundingBox()
+  const box42 = await page.locator(`.pin[data-color="${gridColor}"]:visible`).boundingBox()
   await page.mouse.move(box42.x + box42.width / 2, box42.y + box42.height / 2)
   await page.mouse.down()
   await page.waitForTimeout(650)
