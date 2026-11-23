@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { RECENT_MAX, openedRecent, parseRecent, removedRecent, shownRecent } from "../src/list/recent"
+import { RECENT_MAX, openedRecent, parseRecent, recentDiagramId, recentDiagramKey, recentExists, removedRecent, shownRecent } from "../src/list/recent"
 
 // Unit 4.1: the Recent part of the file list (Q-A 18.4).
 
@@ -57,20 +57,84 @@ describe("shownRecent", () => {
     ["c", { id: "c", trashedAt: null }],
   ])
   const lookup = (id: string): { id: string; trashedAt: number | null } | null => library.get(id) ?? null
+  const noDiagram = (): null => null
+  const ids = (list: readonly string[]): string[] => shownRecent(list, lookup, noDiagram).map((item) => item.id)
 
   it("keeps the order and drops a trashed PDF and a missing id", () => {
-    expect(shownRecent(["c", "b", "gone", "a"], lookup).map((file) => file.id)).toEqual(["c", "a"])
+    expect(ids(["c", "b", "gone", "a"])).toEqual(["c", "a"])
   })
 
   it("shows a PDF again after a restore, while it is still in the list", () => {
     const list = ["c", "b", "a"]
-    expect(shownRecent(list, lookup).map((file) => file.id)).toEqual(["c", "a"])
+    expect(ids(list)).toEqual(["c", "a"])
     library.set("b", { id: "b", trashedAt: null })
-    expect(shownRecent(list, lookup).map((file) => file.id)).toEqual(["c", "b", "a"])
+    expect(ids(list)).toEqual(["c", "b", "a"])
   })
 
   it("gives an empty list for an empty list", () => {
-    expect(shownRecent([], lookup)).toEqual([])
+    expect(shownRecent([], lookup, noDiagram)).toEqual([])
+  })
+
+  it("mixes diagrams and PDFs in list order, and hides a diagram that has no entry", () => {
+    const diagrams = new Map([["m|/p|s", { key: "m|/p|s" }]])
+    const shown = shownRecent([recentDiagramId("gone|/p|x"), recentDiagramId("m|/p|s"), "a"], lookup, (key) => diagrams.get(key) ?? null)
+    expect(shown.map((item) => item.kind)).toEqual(["diagram", "file"])
+    expect(shown[0]).toMatchObject({ kind: "diagram", id: "diagram:m|/p|s", entry: { key: "m|/p|s" } })
+  })
+
+  it("never reads a diagram id as a file id, and never reads a file id as a diagram", () => {
+    const seen: string[] = []
+    shownRecent(["diagram:k", "a"], (id) => (seen.push(`file ${id}`), lookup(id)), (key) => (seen.push(`diagram ${key}`), null))
+    expect(seen).toEqual(["diagram k", "file a"])
+  })
+})
+
+describe("diagram ids in the list", () => {
+  it("builds and reads back an id, and gives null for a PDF id", () => {
+    const id = recentDiagramId("Mac|/Users/me/proj|board")
+    expect(id).toBe("diagram:Mac|/Users/me/proj|board")
+    expect(recentDiagramKey(id)).toBe("Mac|/Users/me/proj|board")
+    expect(recentDiagramKey("0a1b2c")).toBeNull()
+    expect(recentDiagramKey("diagram:")).toBeNull()
+  })
+
+  it("keeps a diagram id through parseRecent", () => {
+    expect(parseRecent(["diagram:m|/p|s", "a"])).toEqual(["diagram:m|/p|s", "a"])
+  })
+
+  it("puts a diagram on top of the PDFs, and counts it in the cap of 8", () => {
+    const full = ids(8)
+    const next = openedRecent(full, recentDiagramId("m|/p|s"), everything)
+    expect(next).toHaveLength(8)
+    expect(next[0]).toBe("diagram:m|/p|s")
+    expect(next).not.toContain("f8")
+    expect(openedRecent(next, recentDiagramId("m|/p|s"), everything).filter((id) => id === "diagram:m|/p|s")).toHaveLength(1)
+  })
+})
+
+describe("recentExists", () => {
+  const hasFile = (id: string): boolean => id === "a"
+
+  it("asks the library for a PDF id", () => {
+    expect(recentExists("a", hasFile, null)).toBe(true)
+    expect(recentExists("b", hasFile, null)).toBe(false)
+  })
+
+  it("keeps a diagram id while the diagram list is not here yet (data of the user first)", () => {
+    expect(recentExists("diagram:k", hasFile, { listed: false, has: () => false })).toBe(true)
+    expect(recentExists("diagram:k", hasFile, null)).toBe(true)
+  })
+
+  it("drops a diagram id only when the list is here and the diagram is gone", () => {
+    expect(recentExists("diagram:k", hasFile, { listed: true, has: () => false })).toBe(false)
+    expect(recentExists("diagram:k", hasFile, { listed: true, has: (key) => key === "k" })).toBe(true)
+  })
+
+  it("opening a PDF keeps a diagram id before the list is here, and drops a gone one after", () => {
+    const before = openedRecent(["diagram:k"], "a", (id) => recentExists(id, hasFile, { listed: false, has: () => false }))
+    expect(before).toEqual(["a", "diagram:k"])
+    const after = openedRecent(["diagram:k"], "a", (id) => recentExists(id, hasFile, { listed: true, has: () => false }))
+    expect(after).toEqual(["a"])
   })
 })
 

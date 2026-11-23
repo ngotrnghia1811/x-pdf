@@ -441,6 +441,8 @@ async function boot(): Promise<void> {
     })
     currentDiagram = view
     list.element.hidden = true
+    // WHY here: the diagram is in the list now. A key that did not open stays out of Recent (Q-A 2:8.7 line 1).
+    list.openedDiagram(key)
     app.append(view.element)
     document.title = `${diagrams.entry(key)?.title ?? "Diagram"} - x-pdf`
     await view.start().catch((error: unknown) => message(`The diagram did not open: ${errorText(error)}`))

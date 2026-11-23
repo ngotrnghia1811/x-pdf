@@ -1,7 +1,8 @@
 import { icon } from "../app/icons"
 import { loadDiagramFlips, loadDiagramsFolded, saveDiagramFlips, saveDiagramsFolded } from "../app/prefs"
 import { changeText } from "../list/date-text"
-import { el, indent } from "../list/row-parts"
+import { showMenu } from "../list/popup-menu"
+import { el, indent, menuButton } from "../list/row-parts"
 import { groupEntries, type DiagramEntry } from "./diagram-model"
 import type { DiagramSync } from "./diagram-sync"
 import { rowNote } from "./save-state"
@@ -21,6 +22,11 @@ export interface DiagramsPartOptions {
 }
 
 export const NOT_DRAWN_TEXT = "Not drawn yet. Open it once in the Diagrams tab."
+
+// The line below the title of a Recent row: the Mac, then the project.
+export function recentPath(entry: Pick<DiagramEntry, "mac" | "project">): string {
+  return `${entry.mac} > ${entry.project}`
+}
 
 export class DiagramsPart {
   private folded = loadDiagramsFolded()
@@ -87,6 +93,36 @@ export class DiagramsPart {
     main.append(el("span", "twisty", open ? "▾" : "▸"), icon("group", "row-icon"), text, el("span", "row-detail", String(count)))
     main.addEventListener("click", () => this.flip(id))
     row.append(main)
+    return row
+  }
+
+  // A row of the Recent part (Q-A 2:8.7 line 1): the look of a PDF row in Recent, with the Mac and
+  // the project below the title. WHY not the class "diagram": the steps of the checks find the rows
+  // of this part by `.row.diagram`, and Recent shows the same diagram a second time. WHY no drag:
+  // a diagram cannot move into a group. The menu has one item, "Remove from Recent".
+  recentRow(entry: DiagramEntry, remove: () => void): HTMLElement {
+    const { sync } = this.options
+    const row = el("div", "row recent-row recent-diagram")
+    row.dataset["recentDiagram"] = entry.key
+    row.dataset["name"] = entry.title
+    row.append(indent(0))
+    const main = el("button", "row-main")
+    main.type = "button"
+    const text = el("span", "row-text")
+    const sub = el("span", "row-sub")
+    const here = sync.onDevice(entry)
+    if (!here) row.classList.add("downloading")
+    sub.append(
+      el("span", "row-detail", entry.drawn ? (here ? `Version ${entry.version}` : "Downloading") : NOT_DRAWN_TEXT),
+      el("span", "row-date", changeText(entry.time, Date.now())),
+      el("span", "row-path", recentPath(entry)),
+    )
+    text.append(el("span", "row-name", entry.title), sub)
+    main.append(icon("file", "row-icon"), text)
+    main.addEventListener("click", () => this.options.open(entry.key))
+    const menu = menuButton("Diagram menu")
+    menu.addEventListener("click", () => showMenu(menu, [{ label: "Remove from Recent", item: "remove-recent", run: remove }]))
+    row.append(main, menu)
     return row
   }
 

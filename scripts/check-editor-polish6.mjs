@@ -6,6 +6,7 @@ import { openToolPdf } from "./check-editor-textbox.mjs"
 // The steps of unit 4.10 (polish 6). X_PDF_CHECK_ONLY=polish6 runs them alone.
 // - P6-1 to P6-7: line 0, a refused IndexedDB write loses no stroke (Q-A 2:8.2).
 // - P6-8 to P6-16: lines 1 and 2, pins and pen on the floating bar of a PDF (Q-A 2:8.3, Q-A 2:8.4).
+// - P6-17 and P6-18: line 4, a diagram id in Recent stays while the diagram list is not here (Q-A 2:8.7).
 
 // WHY this script: it makes the page refuse writes of y-indexeddb on demand, like
 // WebKit on the iPad mini 5 while the page hides. It also lets a step set
@@ -260,7 +261,38 @@ export async function checkFloatingBar(name, parent, shot, kit) {
   }
 }
 
+// ---- Line 4: a diagram id in Recent is data of the user --------------------------------------
+
+const GHOST = "diagram:MacOne|/Users/one/project|board"
+
+// The page starts with no hub and no copy of the diagram list. A diagram id in Recent must stay
+// when a PDF opens, because the list that proves the diagram is not here yet (Q-A 2:8.7 line 1).
+// The steps of the list itself, with a real list, are 19a to 19h of the diagrams check.
+export async function checkRecentDiagramKept(name, parent, kit) {
+  // The seed runs at each load, so it writes only while the key is empty.
+  const seed = `if (localStorage.getItem("x-pdf.recent") === null) localStorage.setItem("x-pdf.recent", ${JSON.stringify(JSON.stringify([GHOST]))})`
+  const { context } = await offlineContext(parent, { width: 820, height: 1180 }, seed)
+  const page = await context.newPage()
+  try {
+    await page.goto(parent.url().split("#")[0])
+    await page.waitForSelector("body[data-ready='1']")
+    await page.waitForSelector(".list-bar", { state: "visible" })
+    const before = await page.evaluate(() => JSON.parse(localStorage.getItem("x-pdf.recent") ?? "[]"))
+    const shown = await page.locator(".recent").count()
+    await openToolPdf(name, page, kit, `polish6-recent-${name}`, ["Recent keeps a diagram"], 1)
+    const after = await page.evaluate(() => JSON.parse(localStorage.getItem("x-pdf.recent") ?? "[]"))
+    kit.expect(before.length === 1 && before[0] === GHOST && shown === 0 && after.length === 2 && after[1] === GHOST, `${name}: P6-17 a diagram id stays in Recent when a PDF opens before the diagram list is here, and shows no row`, JSON.stringify({ before, shown, after }))
+    await page.reload()
+    await page.waitForSelector("body[data-ready='1']")
+    const reloaded = await page.evaluate(() => JSON.parse(localStorage.getItem("x-pdf.recent") ?? "[]"))
+    kit.expect(reloaded.length === 2 && reloaded[1] === GHOST, `${name}: P6-18 the diagram id is still saved after a reload with no hub`, JSON.stringify(reloaded))
+  } finally {
+    await context.close()
+  }
+}
+
 export async function checkPolish6(name, parent, shot, kit) {
   await checkWriteRetry(name, parent, kit)
   await checkFloatingBar(name, parent, shot, kit)
+  await checkRecentDiagramKept(name, parent, kit)
 }

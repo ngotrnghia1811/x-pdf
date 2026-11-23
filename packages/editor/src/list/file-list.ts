@@ -7,11 +7,12 @@ import { changeText, rowTime } from "./date-text"
 import { displayPath, findItems, isFinding, type FoundItem } from "./find"
 import { DragMove, type DragItem } from "./list-drag"
 import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
-import { openedRecent, removedRecent, shownRecent } from "./recent"
+import { openedRecent, recentDiagramId, recentExists, removedRecent, shownRecent, type ShownRecent } from "./recent"
 import { el, indent, menuButton, tagDots } from "./row-parts"
 import { ThumbQueue } from "./thumbs"
 import { markdownMenuItems } from "./markdown-menu"
 import { DiagramsPart, type DiagramsPartOptions } from "../diagrams/diagrams-part"
+import type { DiagramEntry } from "../diagrams/diagram-model"
 
 // The file list: the group tree, the PDFs of each group, and the Trash.
 //
@@ -27,7 +28,8 @@ import { DiagramsPart, type DiagramsPartOptions } from "../diagrams/diagrams-par
 //
 // Unit 4.1 (Q-A 18.4): the Recent part above the groups, with the last 8 PDFs
 // that this device opened (recent.ts). It hides while a search or a color
-// filter shows a flat list.
+// filter shows a flat list. Unit 4.10 (Q-A 2:8.7 line 1): the diagrams that
+// this device opened show in the same list.
 
 export interface FileListActions {
   open(fileId: string): void
@@ -83,6 +85,9 @@ export class FileList {
   private readonly diagramsPart: DiagramsPart | null
   // The node of the Diagrams part in the list now, or null when the list has none.
   private diagramsNode: HTMLElement | null = null
+  // The Recent part in the list now, and what its diagram rows showed at the last draw.
+  private recentNode: HTMLElement | null = null
+  private recentSign = ""
   private selected: string | null = null
   private trashOpen = false
   private query = ""
@@ -199,6 +204,7 @@ export class FileList {
   private refreshDiagrams(): void {
     // The part is not in the list while a search or a color filter shows found rows.
     if (!this.diagramsPart || isFinding(this.query, this.color)) return
+    this.refreshRecent()
     const next = this.diagramsPart.element()
     const old = this.diagramsNode
     // WHY a full render when the part appears: its place depends on the Recent part.
@@ -229,7 +235,18 @@ export class FileList {
   // A PDF was opened on this device (a new PDF or notebook too). The list is
   // hidden then, and the route draws it again when the PDF closes.
   opened(fileId: string): void {
-    this.recent = openedRecent(this.recent, fileId, (id) => this.library.file(id) !== null)
+    this.pushRecent(fileId)
+  }
+
+  // A diagram was opened on this device (Q-A 2:8.7 line 1). The same list holds it.
+  openedDiagram(key: string): void {
+    this.pushRecent(recentDiagramId(key))
+  }
+
+  private pushRecent(id: string): void {
+    const sync = this.actions.diagrams?.sync
+    const diagrams = sync ? { listed: sync.listed, has: (key: string) => sync.entry(key) !== null } : null
+    this.recent = openedRecent(this.recent, id, (other) => recentExists(other, (fileId) => this.library.file(fileId) !== null, diagrams))
     saveRecent(this.recent)
   }
 
@@ -251,6 +268,7 @@ export class FileList {
     const tree = this.library.tree()
     const nodes: HTMLElement[] = []
     const recent = this.recentSection()
+    this.recentNode = recent
     if (recent) nodes.push(recent)
     const diagrams = this.diagramsPart?.element() ?? null
     this.diagramsNode = diagrams
@@ -370,8 +388,9 @@ export class FileList {
   // The Recent part: a fold button and the rows. Null when nothing shows, so
   // the part takes no space and has no empty heading.
   private recentSection(): HTMLElement | null {
-    const files = shownRecent(this.recent, (id) => this.library.file(id))
-    if (files.length === 0) return null
+    const items = this.recentItems()
+    this.recentSign = this.recentDiagramSign()
+    if (items.length === 0) return null
     const section = el("div", "recent")
     section.dataset["folded"] = String(this.recentFolded)
     const head = el("button", "recent-head")
@@ -385,12 +404,46 @@ export class FileList {
       this.render()
     })
     section.append(head)
-    if (!this.recentFolded) for (const file of files) section.append(this.fileRow(file, 0, displayPath(this.library, file.groupId), true))
+    if (!this.recentFolded) {
+      for (const item of items) {
+        if (item.kind === "file") section.append(this.fileRow(item.file, 0, displayPath(this.library, item.file.groupId), true))
+        else if (this.diagramsPart) section.append(this.diagramsPart.recentRow(item.entry, () => this.removeRecent(item.id)))
+      }
+    }
     return section
   }
 
-  private removeRecent(fileId: string): void {
-    this.recent = removedRecent(this.recent, fileId)
+  // The PDFs and the diagrams to show in Recent, newest first.
+  private recentItems(): ShownRecent<FileInfo, DiagramEntry>[] {
+    const sync = this.actions.diagrams?.sync
+    return shownRecent(this.recent, (id) => this.library.file(id), (key) => sync?.entry(key) ?? null).filter((item) => item.kind === "file" || this.diagramsPart !== null)
+  }
+
+  // Draws the Recent part again, and only it, when a diagram row of it changed. WHY: the Diagrams part
+  // redraws alone when the hub changes an entry, and Recent must follow (Q-A 2:8.7 line 1). A full
+  // render closes an open row menu, so the rest of the list stays as it is (step 17b of the check).
+  private refreshRecent(): void {
+    if (this.recentDiagramSign() === this.recentSign) return
+    const next = this.recentSection()
+    const old = this.recentNode
+    if (old && next) old.replaceWith(next)
+    else if (old) old.remove()
+    else if (next) this.rows.prepend(next)
+    this.recentNode = next
+  }
+
+  // What the diagram rows of Recent show, as one text. Two equal texts mean the same rows.
+  private recentDiagramSign(): string {
+    const sync = this.actions.diagrams?.sync
+    const rows: string[] = []
+    for (const item of this.recentItems()) {
+      if (item.kind === "diagram") rows.push(`${item.entry.key}|${item.entry.title}|${item.entry.version}|${item.entry.time}|${item.entry.drawn}|${sync?.onDevice(item.entry)}`)
+    }
+    return rows.join("\n")
+  }
+
+  private removeRecent(id: string): void {
+    this.recent = removedRecent(this.recent, id)
     saveRecent(this.recent)
     this.render()
   }

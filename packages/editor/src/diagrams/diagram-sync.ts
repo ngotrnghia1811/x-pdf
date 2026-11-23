@@ -102,6 +102,13 @@ export class DiagramSync {
     return readEntry(this.doc, key)
   }
 
+  // True when the list of diagrams is here: a copy on this device has entries, or the hub
+  // answered once. WHY: the Recent list drops a diagram that is gone only then (Q-A 2:8.7 line 1).
+  // A start with no copy and no hub must not look like "every diagram is gone".
+  get listed(): boolean {
+    return this.everSynced || this.entries().length > 0
+  }
+
   draft(key: string): Draft | null {
     return this.drafts.get(key) ?? null
   }

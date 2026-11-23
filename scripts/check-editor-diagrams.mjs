@@ -20,6 +20,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { checkDiagramRecent } from "./check-editor-diagram-recent.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const NOT_DRAWN = "Not drawn yet. Open it once in the Diagrams tab."
@@ -759,6 +760,9 @@ export async function checkDiagrams(name, browser, ctx) {
     expect(foreign.length === 0, `${name}: 18 no request went to a host other than the hub`, foreign.slice(0, 4).join(" | "))
     console.log(`      info: the page asked for ${requests.filter((url) => url.includes("/excalidraw-assets/")).length} Excalidraw font file(s) from the hub`)
     await shot(a, "list-after")
+
+    // 19. The diagrams in the Recent part of the list (unit 4.10, Q-A 2:8.7 line 1).
+    await checkDiagramRecent({ name, expect, a, ipad, withHubOff, shot, helpers: { diagramRow, goBack, openFolders, sceneIn, sleep, until } })
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.slice(0, 4).join(" | "))
   } finally {
     for (const context of new Set(contexts)) await context.close().catch(() => undefined)

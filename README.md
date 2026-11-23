@@ -54,8 +54,11 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Drop on "Top level" at the top of the list to take the item out of all groups.
     - A group cannot move into itself or into its own subgroup.
   - Delete moves a PDF to Trash. Trash has Restore and Empty Trash.
-  - Recent: a part above the groups with the last 8 PDFs that this device opened, newest first (Q-A 18.4).
+  - Recent: a part above the groups with the last 8 PDFs and diagrams that this device opened, newest first (Q-A 18.4, Q-A 2:8.7).
     - Each row looks like a normal row (picture, name, pages, date) and also shows its group path. Tap the heading to fold the part.
+    - A diagram counts as opened when its view opens. Its row shows the icon, the title, the version, the date and "Mac > project". A tap opens it, also with no hub when this device has a copy.
+    - The menu of a Recent diagram row has only "Remove from Recent". The row has no drag. The diagram stays in the Diagrams part.
+    - A diagram id stays in the list while the diagram list is not here yet. WHY: a start with no hub and no copy would lose the id for good. After the list is here, the next open drops the id of a diagram that is gone.
     - Each device keeps its own list and its fold state in localStorage. They do not sync. The iPad shows what you opened on the iPad.
     - A PDF counts as opened when its view opens. This includes a new notebook and a new PDF. Adding a PDF does not count.
     - Open a PDF again and it moves to the top. There is no duplicate.
@@ -754,7 +757,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Text tests cover shared wrapping, Vietnamese Export text, embedded font subsets and real Unicode PDF comments.
     - Word tests cover reversed selection, line breaks, empty pages, turned geometry and seeded long text.
     - Recovery tests cover timeouts, worker restarts, canvas budgets, retries and private client log content.
-  - The unit 4.1 tests (`recent.test.ts`) cover the Recent list: add, move to the top, the cap of 8, remove, the drop of trashed and missing ids, and a broken saved value.
+  - The unit 4.1 tests (`recent.test.ts`) cover the Recent list: add, move to the top, the cap of 8, remove, the drop of trashed and missing ids, a broken saved value, and the diagram ids (unit 4.10: the cap, the keep rule before the diagram list is here, and the drop of a gone diagram).
   - The unit 4.2 tests cover polish 3:
     - `pure.test.ts`: finger pairs, repeated fast undo and redo, mixed counts, empty undo, movement, slow gaps and long presses.
     - `hold-grow.test.ts`: the start after 0.6 s and the full size after 1 s.
@@ -901,6 +904,11 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 16: in the dark theme, the live line and the saved line have the same color on the screen (a pixel test that also requires a line color, not the background).
     - Step 17: a tool line changes the scene signature, and Save sends a version with the hand lines. Step 18: the pen color and size go to the setting of the PDF tools.
     - Step 19: the event order of Safari on an iPad, a touch event after each pointer event (`ipadContacts`). Quick pen strokes, quick rubs, a two-finger double tap, a one-finger double tap with no tool on, and a double click with the pen on open no text box. The rubs erase the lines. A pen contact after a lost pen up ends the old line and draws its own.
+    - Unit 4.10 adds steps 19a to 19h to the diagrams check (`check-editor-diagram-recent.mjs`, Q-A 2:8.7 line 1): the diagrams in Recent.
+      - 19a: the rows in the order of the opens, with "Mac > project", and not as rows of the Diagrams part. 19b: a PDF and the diagrams share one list.
+      - 19c: a tap opens the diagram and moves it to the top. 19d: it opens with no hub. 19e and 19f: the menu has one item, the row has no drag, and the diagram stays in its part.
+      - 19g: a search hides the part. 19h: a diagram that is gone shows nowhere, and the next open drops its id.
+      - P6-17 and P6-18 of polish 6: with no hub and no copy of the list, a diagram id stays when a PDF opens. On the old code both fail (the id is dropped).
     - Unit 4.10 adds steps 20 to 22 (`check-editor-diagram-bars.mjs`, Q-A 2:8.3, Q-A 2:8.4). They use one context for each iPad size, 1024 x 736 (iPad mini 5) and 1590 x 1160 (M1 iPad).
       - Step 20: the top bar, the open floating bar and the folded floating bar show the x-pdf tools and never overlap the Excalidraw bar. A tap on the round button unfolds the bar. The width factor of step 4 holds at each size.
       - Step 21: the floating bar of a diagram shows the pins right after Color. A pen tap, with and without a stylus Touch, does the action of every floating button and draws no line. A pen drag of the grip moves the bar.
@@ -1086,7 +1094,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/list/`: the file list screen.
   - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts.
   - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
-  - `recent.ts`: the Recent list (unit 4.1): add, move to the top, the cap of 8, remove, and the ids to show. Pure code. `prefs.ts` keeps it in localStorage.
+  - `recent.ts`: the Recent list (unit 4.1): add, move to the top, the cap of 8, remove, and the ids to show. A diagram is the id "diagram:" and its key (unit 4.10). Pure code. `prefs.ts` keeps it in localStorage.
   - `list-drag.ts`: drag to move. `thumbs.ts`: the first-page pictures, one at a time.
   - `markdown-menu.ts`: the bridge check and the optional menu entry. `markdown-import.ts`: import status, duplicate blocking and delivery.
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
@@ -1130,6 +1138,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-polish6.mjs`: the browser steps P6-1 and up of unit 4.10. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
 - `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9 and the steps 20 to 22 of unit 4.10. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
+- `scripts/check-editor-diagram-recent.mjs`: the steps 19a to 19h of unit 4.10 (the diagrams in Recent). The diagrams check calls it with its fake Macs.
 - `scripts/check-editor-diagram-bars.mjs`: the steps 20 to 22 of unit 4.10 (the bars at the iPad sizes, the floating pins and pen taps, the stuck pen). The diagram tools check calls it.
 - `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point.
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.
