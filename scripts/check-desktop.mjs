@@ -22,6 +22,7 @@ import { _electron, chromium } from "playwright"
 import { checkDesktopItems } from "./check-desktop-items.mjs"
 import { checkDesktopPictures } from "./check-desktop-picture.mjs"
 import { checkDesktopMarkdown } from "./check-desktop-markdown.mjs"
+import { checkDesktopVisualIssues } from "./check-desktop-visual-issues.mjs"
 import { checkDesktopDiagrams, prepareDesktopDiagrams } from "./check-desktop-diagrams.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -510,6 +511,9 @@ async function main() {
     "1 app A starts with the hub on. Settings shows Folder and Sync",
     `folder "${folderPath}", link "${folderState}", sync "${syncState}", hub "${hubState}"`,
   )
+
+  // 1b. Unit 4.11: the round button "Report a visual issue" works under the policy of the app.
+  await checkDesktopVisualIssues(A, { expect, shot })
 
   // 2. A PDF copied into a subfolder shows in A, and the hub gets its bytes.
   mkdirSync(path.join(A.folder, "Inbox"))
