@@ -43,7 +43,7 @@ async function waitFor(check, timeout = 12_000) {
 
 // A context with no hub. Its sockets close at once, like a Wi-Fi that is gone, so the
 // hub never gets a stroke and only IndexedDB can keep it.
-async function offlineContext(parent, viewport, init = null) {
+export async function offlineContext(parent, viewport, init = null) {
   const context = await parent.context().browser().newContext({ ignoreHTTPSErrors: true, hasTouch: true, serviceWorkers: "block", viewport })
   const logs = []
   await context.route("**/log", async (route) => {

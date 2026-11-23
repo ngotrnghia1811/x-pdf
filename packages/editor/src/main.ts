@@ -1,6 +1,7 @@
 import "./style.css"
 import { loadToolbarOrder, saveToolbarOrder, loadFloatingPrefs, saveFloatingPrefs } from "./app/prefs"
 import { clientLog, startClientLog } from "./app/client-log-setup"
+import { installPenTap } from "./input/pen-tap-dom"
 import {
   deviceId,
   forgetViewPrefs,
@@ -131,6 +132,8 @@ async function boot(): Promise<void> {
   const library = new Library(libraryStore.doc)
   const device = deviceId()
   startClientLog(config ? config.hubHttp : "", device)
+  // A stylus tap on a bar button runs it at pen up, and the later click is dropped (Q-A 2:10.2).
+  installPenTap((text) => clientLog.add("pen-tap", text))
   // The buttons that Settings, Toolbar hides. One list for this device.
   let hiddenButtons: ReadonlySet<ToolbarButtonId> = loadHiddenButtons()
   let toolbarOrder = loadToolbarOrder()

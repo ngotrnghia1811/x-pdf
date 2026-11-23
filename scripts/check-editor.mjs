@@ -37,6 +37,7 @@ import { checkPen, fingerTaps } from "./check-editor-pen.mjs"
 import { checkScribble } from "./check-editor-scribble.mjs"
 import { checkPolish5 } from "./check-editor-polish5.mjs"
 import { checkPolish6 } from "./check-editor-polish6.mjs"
+import { checkPenBars } from "./check-editor-pen-bars.mjs"
 import { checkDiagrams } from "./check-editor-diagrams.mjs"
 import { checkDiagramTools } from "./check-editor-diagram-tools.mjs"
 
@@ -1450,6 +1451,12 @@ async function checkBrowser(name, launcher, launchOptions) {
     }
     if (process.env.X_PDF_CHECK_ONLY === "polish6") {
       await checkPolish6(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+    // `X_PDF_CHECK_ONLY=pen-bars` runs the pen taps on the bars of unit 4.11 alone.
+    if (process.env.X_PDF_CHECK_ONLY === "pen-bars") {
+      await checkPenBars(name, page, shot, kit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }

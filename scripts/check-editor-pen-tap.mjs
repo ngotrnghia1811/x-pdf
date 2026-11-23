@@ -7,9 +7,12 @@
 // another part covers then gets no tap. The tap here goes to that top element, and the
 // answer says when it is not the wanted button.
 
-export function penTap(page, selector, { stylusTouch = false, pointerId = 700, holdMs = 40, index = 0 } = {}) {
+// With `click: false` the tap sends NO click after the pen up. This is the case that unit 4.11
+// must serve: an iPad stylus tap that gets no click (Q-A 2:10.2 line 3). With `click: true` the
+// click comes at the same point after the pen up, and the page must run the button once.
+export function penTap(page, selector, { stylusTouch = false, pointerId = 700, holdMs = 40, index = 0, click = true } = {}) {
   return page.evaluate(
-    async ({ selector, stylusTouch, pointerId, holdMs, index }) => {
+    async ({ selector, stylusTouch, pointerId, holdMs, index, click }) => {
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
       const shown = [...document.querySelectorAll(selector)].filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden")
       const wanted = shown[index]
@@ -36,11 +39,11 @@ export function penTap(page, selector, { stylusTouch = false, pointerId = 700, h
       target.dispatchEvent(pointer("pointerup"))
       if (stylusTouch) touch("touchend")
       // WHY a click: Safari sends a click after a pen tap. A synthetic pointer sequence does not.
-      target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, detail: 1, button: 0 }))
+      if (click) target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, detail: 1, button: 0 }))
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       return { found: true, covered }
     },
-    { selector, stylusTouch, pointerId, holdMs, index },
+    { selector, stylusTouch, pointerId, holdMs, index, click },
   )
 }
 
