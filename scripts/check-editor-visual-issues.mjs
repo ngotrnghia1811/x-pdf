@@ -93,6 +93,7 @@ async function listSteps(name, browser, ctx, size, problems, shot) {
     const state = await layerState(page)
     const hint = await page.textContent(".issue-layer-hint")
     expect(alpha > 0.3 && alpha < 0.6 && state?.phase === "selecting" && state.pressed === "true" && /Drag over the part of the screen with the issue/.test(hint), `${name}: P11-16 a tap on the round button dims the page and asks for a drag (${sizeText})`, `dim ${dim}, ${JSON.stringify(state)}`)
+    await shot(page, shotLabel(8, `selection-dim-${sizeText}`))
     await page.click(ROUND)
     expect((await layerState(page)) === null, `${name}: P11-16 a second tap on the round button stops the selection (${sizeText})`)
 
@@ -329,6 +330,7 @@ async function waitSteps(name, browser, ctx, size, problems, shot) {
     let waiting = []
     let onHubWhileOff = -1
     let waitingLine = ""
+    let hubLine = ""
     let stillWaiting = -1
     await kit.withServerOff(async () => {
       await pictureOf(page, area, "mouse", 45_000)
@@ -342,13 +344,14 @@ async function waitSteps(name, browser, ctx, size, problems, shot) {
       await openSettingsTab(page)
       await page.waitForSelector('.settings-body[data-section="issues"] [data-line="issue-waiting"]', { timeout: 10_000 }).catch(() => undefined)
       waitingLine = (await page.textContent('.settings-body[data-section="issues"] [data-line="issue-waiting"]').catch(() => "")) ?? ""
+      hubLine = (await page.textContent('.settings-body[data-section="issues"] [data-line="issue-error"]').catch(() => "")) ?? ""
       await shot(page, shotLabel(15, `settings-waiting-${sizeText}`))
       await closeSettings(page)
       // WHY a pause: the device tries again by the clock while the hub is off. It must keep the report.
       await sleep(2500)
       stillWaiting = (await outboxIds(page)).length
     })
-    expect(toast === TOAST_SAVED && waiting.length === 1 && onHubWhileOff === before && /waits on this device/.test(waitingLine) && stillWaiting === 1, `${name}: P11-32 with the hub off the report waits on the device and the toast says so (${sizeText})`, `toast "${toast}", outbox ${waiting.length}, hub reports ${onHubWhileOff} (was ${before}), line "${waitingLine}"`)
+    expect(toast === TOAST_SAVED && waiting.length === 1 && onHubWhileOff === before && /waits on this device/.test(waitingLine) && /The hub did not answer\. The list shows when you are home\./.test(hubLine) && stillWaiting === 1, `${name}: P11-32 with the hub off the report waits on the device, the toast and the Settings tab say so (${sizeText})`, `toast "${toast}", outbox ${waiting.length}, hub reports ${onHubWhileOff} (was ${before}), line "${waitingLine}", hub line "${hubLine}"`)
 
     // P11-33: the hub is back. The device sends the report once.
     const arrived = await waitFor(() => reportsOnHub(hubData).length === before + 1, 20_000)

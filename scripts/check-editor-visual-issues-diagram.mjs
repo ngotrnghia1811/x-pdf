@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { fakeOpenChamber, makeMac, openApp, openDiagram, sceneOf, startBridge, stroke, until, waitStage, writePorts } from "./check-editor-diagrams.mjs"
 import { boardScene } from "./check-editor-diagram-tools.mjs"
-import { alive, hands, clientPath, pickTool, view } from "./check-editor-diagram-tools-kit.mjs"
+import { alive, client, hands, clientPath, pickTool, view } from "./check-editor-diagram-tools-kit.mjs"
 import { makeTapper } from "./check-editor-pen-bars.mjs"
 import { INIT, ROUND, SIZES, centerOf, coveredControls, dragWith, editorCanvas, layerState, pictureDifference, pictureOf, rectOf, referenceShot, reportsOnHub, sleep, toastText, waitFor } from "./check-editor-visual-issues-kit.mjs"
 
@@ -115,13 +115,15 @@ export async function checkVisualIssuesDiagram(name, browser, ctx, problems, sho
         expect((await alive(page)).length === sceneBefore && (await hands(page)).length === 0 && reached.length === 0, `${name}: P11-37 a pen, finger or mouse drag on the round button draws no hand line in the diagram (${sizeText})`, `elements ${sceneBefore} to ${(await alive(page)).length}, events that reached the page: ${reached.join(" ") || "none"}`)
 
         // P11-38: the picture of the area over Excalidraw, the same as on screen, and the report.
-        const area = { x: size.width - 520, y: Math.round(size.height / 2) - 150, width: 480, height: 300 }
+        // WHY the scene point (60, 60): the area then holds the two boxes, the arrow and the text of the Board scene.
+        const v0 = await view(page)
+        const [areaX, areaY] = client(v0, 60, 60)
+        const area = { x: Math.round(areaX), y: Math.round(areaY), width: 480, height: 300 }
         const reference = await referenceShot(page, area)
         await pictureOf(page, area, "mouse", 60_000)
         const whole = await pictureDifference(page, reference)
-        const onButton = await pictureDifference(page, reference, { x: size.width - 56 - area.x, y: size.height - 56 - area.y, width: 40, height: 40 })
         const canvas = await editorCanvas(page)
-        expect(whole >= 0 && whole < 12 && Math.abs(canvas.width - area.width) <= 1, `${name}: P11-38 the picture of a diagram area is the area as on screen, without the round button (${sizeText})`, `mean difference ${whole.toFixed(2)}, at the button ${onButton.toFixed(2)}, canvas ${canvas.width}x${canvas.height}`)
+        expect(whole >= 0 && whole < 12 && Math.abs(canvas.width - area.width) <= 1, `${name}: P11-38 the picture of a diagram area with boxes, an arrow and text is the area as on screen (${sizeText})`, `mean difference ${whole.toFixed(2)}, canvas ${canvas.width}x${canvas.height}`)
         await shot(page, `visual-issues-17-editor-diagram-${sizeText}`)
         const comment = `The box is too close to the arrow at ${sizeText}.`
         const count = reportsOnHub(hubData).length

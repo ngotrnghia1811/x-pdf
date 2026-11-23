@@ -15,8 +15,12 @@ import type { IssueQueue } from "./issue-queue"
 const FRESH_MS = 5000
 const PICTURE_CACHE = 12
 
+// WHY: a browser gives "Failed to fetch" or "Load failed" when the hub is not reachable. The user needs a sentence.
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  if (error instanceof DOMException && error.name === "AbortError") return "The hub took too long to answer."
+  if (error instanceof TypeError) return "The hub did not answer."
+  const text = error instanceof Error ? error.message : String(error)
+  return /[.!?]$/.test(text) ? text : `${text}.`
 }
 
 export class IssuePanel {
@@ -134,7 +138,8 @@ function card(panel: IssuePanel, report: VisualIssue): HTMLElement {
   )
   const comment = el("p", "issue-card-comment", report.comment)
   comment.dataset["field"] = "issue-comment-text"
-  node.append(head, image, comment, el("p", "issue-meta", metaText(report)))
+  // WHY the comment first: the picture is large. The words must show before the user scrolls.
+  node.append(head, comment, image, el("p", "issue-meta", metaText(report)))
   if (report.resolution) {
     const done = el("p", "issue-resolution", `Resolved ${timeText(report.resolution.time)}${report.resolution.note ? `: ${report.resolution.note}` : "."}`)
     done.dataset["field"] = "issue-resolution"
