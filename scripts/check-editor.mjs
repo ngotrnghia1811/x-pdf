@@ -2021,6 +2021,13 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     await checkPolish6(name, page, shot, kit)
 
+    // ---- Unit 4.11 --------------------------------------------------------------
+    // The pen taps on the bars and the tint block run in the full check. The steps of the round
+    // button (P11-13 and up) run with `X_PDF_CHECK_ONLY=visual-issues`, like the diagram steps.
+
+    await checkPenBars(name, page, shot, kit)
+    await checkTintBlock(name, page, shot, kit, offlineContext)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     // The first lines of a Playwright error name the call and its selector.

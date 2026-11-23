@@ -1050,6 +1050,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - `scripts/check-editor-zoom-kit.mjs` holds the helpers `placeOf`, `pageStep`, `wheelZoom` and `touchPan`. P5-5 of polish 5 uses them too.
     - Unit 4.11 runs P11-0 and up in both browsers. Run alone with `X_PDF_CHECK_ONLY=visual-issues scripts/dev/cleanenv.sh pnpm check:editor`.
       - The variable runs the tool steps first, then the pen tap steps and the tint steps. `X_PDF_CHECK_ONLY=pen-bars` and `X_PDF_CHECK_ONLY=tint` run those two parts alone.
+      - The full check runs the pen tap steps (P11-0 to P11-6) and the tint steps (P11-7 to P11-12). The tool steps run only with the variable, like the diagram steps.
       - P11-0 to P11-6 (Part 1 lines 1 to 3, `check-editor-pen-bars.mjs`): pen taps with NO click.
         - P11-1: every floating bar button works with a pen tap and with a pen tap plus a stylus Touch, and no stroke starts. P11-2: the color picker (cell, Pin) and the size popup (+ and -).
         - P11-3: a click after the pen up runs the button once. P11-4: a 0.75 s pen hold on a pin removes it and picks no color.
