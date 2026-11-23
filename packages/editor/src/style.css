@@ -20,6 +20,7 @@
   --line: #d9d9de;
   --line-strong: #b8b8c0;
   --row-line: #f0f0f2;
+  --folder-line: #dfdfe4;
   --hover: #f0f0f2;
   --selected: #e3e8f6;
   --drop: #dbe6ff;
@@ -29,6 +30,7 @@
   --success: #1d7a3a;
   --warning: #9a5b00;
   --icon: #3d7be0;
+  --tint-mix: 15%;
   font: 16px/1.4 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
   color: var(--text);
   -webkit-text-size-adjust: 100%;
@@ -177,6 +179,20 @@ button,
   background-image: linear-gradient(to right, transparent calc(0.6875rem - 0.5px), var(--line) calc(0.6875rem - 0.5px), var(--line) calc(0.6875rem + 0.5px), transparent calc(0.6875rem + 0.5px));
   background-size: 1.375rem 100%;
   background-repeat: repeat-x;
+}
+
+/* A folder row has more space above it and a darker line below it (Q-A 2:8.7 line 2). WHY rem:
+   the UI scale of Settings scales it. A PDF row keeps its 56 px. */
+.row.group,
+.row.diagram-folder {
+  margin-top: 0.5rem;
+  border-bottom-color: var(--folder-line);
+}
+
+/* The first tag color tints a tagged row, open or closed (Q-A 2:8.5). The dots stay.
+   WHY before .row.selected and .row.drop: the selected look and the drop look win. */
+.row[data-tint] {
+  background: color-mix(in srgb, var(--row-tint) var(--tint-mix), var(--surface));
 }
 
 .row.dragging {

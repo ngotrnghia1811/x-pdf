@@ -1,5 +1,6 @@
 import path from "node:path"
 import { penDrag, penTap } from "./check-editor-pen-tap.mjs"
+import { checkListLook } from "./check-editor-polish6-list.mjs"
 import { SCAN } from "./check-editor-sweep.mjs"
 import { openToolPdf } from "./check-editor-textbox.mjs"
 
@@ -7,6 +8,8 @@ import { openToolPdf } from "./check-editor-textbox.mjs"
 // - P6-1 to P6-7: line 0, a refused IndexedDB write loses no stroke (Q-A 2:8.2).
 // - P6-8 to P6-16: lines 1 and 2, pins and pen on the floating bar of a PDF (Q-A 2:8.3, Q-A 2:8.4).
 // - P6-17 and P6-18: line 4, a diagram id in Recent stays while the diagram list is not here (Q-A 2:8.7).
+// - P6-19 to P6-25: lines 5 and 6, the tint of a tagged row and the space of a folder row
+//   (check-editor-polish6-list.mjs, Q-A 2:8.5, Q-A 2:8.7).
 
 // WHY this script: it makes the page refuse writes of y-indexeddb on demand, like
 // WebKit on the iPad mini 5 while the page hides. It also lets a step set
@@ -295,4 +298,5 @@ export async function checkPolish6(name, parent, shot, kit) {
   await checkWriteRetry(name, parent, kit)
   await checkFloatingBar(name, parent, shot, kit)
   await checkRecentDiagramKept(name, parent, kit)
+  await checkListLook(name, parent, shot, kit, offlineContext)
 }

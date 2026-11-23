@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { CONTRAST_PAIRS, THEMES, THEME_CHOICES, contrast, cssVariable, parseTheme, resolveTheme, themeVariables, type ThemeName } from "../src/app/themes"
+import { CONTRAST_PAIRS, THEMES, THEME_CHOICES, contrast, cssVariable, mixColors, parseTheme, resolveTheme, themeVariables, tintGround, type ThemeName } from "../src/app/themes"
+import { TAG_COLORS } from "../src/library/tags"
 
 // Unit 1.6: the themes of the app frame.
 
@@ -19,6 +20,7 @@ describe("theme table", () => {
       expect(Object.keys(THEMES[name]).sort()).toEqual(keys)
       for (const [key, value] of Object.entries(THEMES[name])) {
         if (key === "scheme") expect(["light", "dark"]).toContain(value)
+        else if (key === "tintMix") expect(value).toMatch(/^\d{1,2}%$/)
         else expect(value).toMatch(/^#[0-9a-f]{6}$/)
       }
     }
@@ -41,7 +43,7 @@ describe("theme table", () => {
   it("keeps the :root block of style.css equal to the Light theme", () => {
     const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8")
     const block = /:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? ""
-    const root = new Map([...block.matchAll(/(--[a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1] as string, (m[2] as string).toLowerCase()]))
+    const root = new Map([...block.matchAll(/(--[a-z-]+):\s*(#[0-9a-fA-F]{6}|\d+%)\s*;/g)].map((m) => [m[1] as string, (m[2] as string).toLowerCase()]))
     for (const [name, value] of themeVariables("light")) expect(root.get(name), name).toBe(value)
   })
 })
@@ -85,6 +87,51 @@ describe("contrast", () => {
     }
     // The report quotes these numbers.
     console.log(`lowest contrast per theme: ${lowest.join(", ")}`)
+  })
+
+  it("reads the text and the muted text at 4.5 to 1 on the tint of every tag color in every theme (Q-A 2:8.5)", () => {
+    const lowest: string[] = []
+    for (const name of NAMES) {
+      let min = Infinity
+      for (const tag of TAG_COLORS) {
+        const ground = tintGround(tag.color, name)
+        for (const front of ["text", "muted"] as const) {
+          const ratio = contrast(THEMES[name][front], ground)
+          expect(ratio, `${name}: ${front} on the ${tag.tag} tint ${ground}`).toBeGreaterThanOrEqual(4.5)
+          min = Math.min(min, ratio)
+        }
+      }
+      lowest.push(`${name} ${min.toFixed(2)}`)
+    }
+    console.log(`lowest contrast on a tint per theme: ${lowest.join(", ")}`)
+  })
+
+  it("makes a tint that shows: the tinted ground differs from the plain ground in every theme", () => {
+    for (const name of NAMES) for (const tag of TAG_COLORS) expect(tintGround(tag.color, name), `${name} ${tag.tag}`).not.toBe(THEMES[name].surface)
+  })
+})
+
+describe("mixColors", () => {
+  it("mixes per channel, like color-mix in sRGB", () => {
+    expect(mixColors("#ff0000", "#000000", 0.5)).toBe("#800000")
+    expect(mixColors("#ff3b30", "#ffffff", 0)).toBe("#ffffff")
+    expect(mixColors("#ff3b30", "#ffffff", 1)).toBe("#ff3b30")
+    expect(mixColors("#000000", "#ffffff", 0.15)).toBe("#d9d9d9")
+  })
+})
+
+describe("folder line", () => {
+  it("is darker than the row line and calmer than the panel line in every theme (Q-A 2:8.7 line 2)", () => {
+    for (const name of NAMES) {
+      const colors = THEMES[name]
+      const row = contrast(colors.rowLine, colors.surface)
+      const folder = contrast(colors.folderLine, colors.surface)
+      const panel = contrast(colors.line, colors.surface)
+      expect(folder, `${name}: folder line against row line`).toBeGreaterThanOrEqual(row)
+      expect(folder, `${name}: folder line against panel line`).toBeLessThanOrEqual(panel)
+      // Only High contrast has one white line for all of them.
+      if (name !== "high-contrast") expect(folder, `${name}: folder line is more than the row line`).toBeGreaterThan(row)
+    }
   })
 
   it("keeps the area around the pages apart from the page paper", () => {

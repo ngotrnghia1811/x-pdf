@@ -48,6 +48,12 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The menu of a PDF has Rename, Move to group, Color tags, Export and Delete. On a Mac it also has Show in Finder.
   - Color tags: 7 colors like Finder. A PDF or a group can have more than one. The tags sync to all devices.
     - The Mac app does not copy them to the Finder tags.
+    - A tagged row has a light tint of its first tag color, on a group and on a PDF, closed or open, also in Recent and in a found list (Q-A 2:8.5). The dots stay.
+      - The first tag is the first in the order of the colors (red, orange, yellow, green, blue, purple, gray).
+      - A selected row shows the selected color over the tint. A diagram folder has no tag, so it has no tint.
+      - Each theme has a `tintMix` share (15 or 18 percent). The text and the muted text read at 4.5 to 1 on the tint of every tag color in every theme (`themes.test.ts`).
+  - A folder row has 0.5rem more space above and a darker line below it (Q-A 2:8.7 line 2). This holds for a group, and for a Mac folder and a project folder of the Diagrams part. A PDF row keeps its 56 px.
+    - The size is in rem, so the UI scale of Settings scales it. Each theme has a `folderLine` color that is darker than its row line and calmer than its panel line.
   - Search: type in the search box to find PDFs by name. Case and accents do not count. Each match shows its group path.
   - Tap a color dot under the search box to show only the items with that color. Tap it again to show all. Search and color work together.
   - Drag to move: on an iPad, press and hold a row, then drag it onto a group. On a Mac, drag with the mouse.
@@ -741,7 +747,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - The unit 1.6 tests cover:
     - `toolbar-buttons.test.ts`: the default (all buttons shown), Files and the cog that always show, the saved list, Reset, and the parts that show in Lock, with the eraser and when folded.
     - `pins.test.ts`: the start pins, add, remove, the limit of 12, the pins in the library with two devices, an old library that gets the start pins once, and a list that a broken device wrote.
-    - `themes.test.ts`: the table of colors, System that follows `prefers-color-scheme` (`resolveTheme`), the `:root` block of `style.css` that equals Light, and the contrast of 20 pairs of text and ground in each theme (at least 4.5 to 1).
+    - `themes.test.ts`: the table of colors, System that follows `prefers-color-scheme` (`resolveTheme`), the `:root` block of `style.css` that equals Light, the contrast of 20 pairs of text and ground in each theme (at least 4.5 to 1), the contrast of the text on the tint of each tag color (`tintGround`, unit 4.10) and the folder line.
     - `page-copy.test.ts`: copy pages (new ids, new stroke ids, after or before, source and rotation, no bookmark, one Undo, two devices, a stroke from another device during the copy), delete many pages (one Undo, never all pages), the marks of the select mode, and Export of a copied page.
     - `packages/desktop/tests/window-color.test.ts`: the window color file.
   - The unit 2.2 tests cover:
@@ -904,7 +910,12 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Step 16: in the dark theme, the live line and the saved line have the same color on the screen (a pixel test that also requires a line color, not the background).
     - Step 17: a tool line changes the scene signature, and Save sends a version with the hand lines. Step 18: the pen color and size go to the setting of the PDF tools.
     - Step 19: the event order of Safari on an iPad, a touch event after each pointer event (`ipadContacts`). Quick pen strokes, quick rubs, a two-finger double tap, a one-finger double tap with no tool on, and a double click with the pen on open no text box. The rubs erase the lines. A pen contact after a lost pen up ends the old line and draws its own.
-    - Unit 4.10 adds steps 19a to 19h to the diagrams check (`check-editor-diagram-recent.mjs`, Q-A 2:8.7 line 1): the diagrams in Recent.
+    - Unit 4.10 polish 6 runs P6-19 to P6-25 for the list (`scripts/check-editor-polish6-list.mjs`, lines 5 and 6, Q-A 2:8.5, Q-A 2:8.7).
+      - The check makes a red folder (open), a folder with two tags (closed), a plain folder, a blue PDF and a plain PDF, then opens the blue PDF so that Recent has a tagged row.
+      - P6-19 to P6-23 run in Light, Dark and High contrast. The tint pixel equals the first tag color mixed into the list ground. A plain row has no background. A selected row shows the selected color. The dots stay. The name and the sub line read at 4.5 to 1 on the tint.
+      - P6-24 and P6-25: a folder row has 0.5rem more space above and the folder line. A PDF row keeps 56 px and its 1 px line. At a UI scale of 150 percent the space is 0.5rem of the larger text.
+      - Screenshots: `polish6-05-list-tint-light`, `polish6-05-list-tint-dark`, `polish6-05-list-tint-high-contrast`, `polish6-06-list-folder-space-100` and `polish6-07-list-folder-space-150`.
+    - Unit 4.10 adds steps 19a to 19i to the diagrams check (`check-editor-diagram-recent.mjs`, Q-A 2:8.7): the diagrams in Recent, and the space of the Diagrams folders (19i).
       - 19a: the rows in the order of the opens, with "Mac > project", and not as rows of the Diagrams part. 19b: a PDF and the diagrams share one list.
       - 19c: a tap opens the diagram and moves it to the top. 19d: it opens with no hub. 19e and 19f: the menu has one item, the row has no drag, and the diagram stays in its part.
       - 19g: a search hides the part. 19h: a diagram that is gone shows nowhere, and the next open drops its id.
@@ -1023,14 +1034,14 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-pen-test.mjs`: the browser check of the pen test.
 - `packages/editor/src/main.ts`: the editor page. It starts storage and switches between the file list and the PDF view.
 - `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, Trash) and the name rules. Pure code.
-  - `tags.ts`: the 7 color tags. `change-stamp.ts`: writes the date of the last change at most once a minute.
+  - `tags.ts`: the 7 color tags and the first color of a row (`tintColor`, unit 4.10). `change-stamp.ts`: writes the date of the last change at most once a minute.
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
   - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
   - `toolbar-buttons.ts`: the 24 toolbar buttons, their saved visibility, and the Lock, tool and fold rules. Pure code.
   - `toolbar-order.ts`: the three default parts, order migration and button moves. `panel-width.ts`: panel width limits. Pure code.
   - `pins.ts`: the start pins, add, remove and the limit of 12. Pure code. `presets.ts`: the start colors and the grid of 24 colors.
-  - `themes.ts`: the seven themes, `resolveTheme` and the contrast rule. `theme-apply.ts` applies colors and follows device mode.
+  - `themes.ts`: the seven themes, `resolveTheme`, the contrast rule, and the tint and folder line of the list (`tintMix`, `folderLine`, `mixColors`, `tintGround`). `theme-apply.ts` applies colors and follows device mode.
   - `floating-prefs.ts`: per-device floating controls and pure placement. `viewer/floating-toolbar.ts` reuses the toolbar controls.
 - `packages/editor/src/ink/`: the stroke format, point encoding, center line, eraser and undo per device. Pure code.
   - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
@@ -1138,7 +1149,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-polish6.mjs`: the browser steps P6-1 and up of unit 4.10. `check-editor.mjs` runs them and passes its helpers.
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
 - `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9 and the steps 20 to 22 of unit 4.10. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
-- `scripts/check-editor-diagram-recent.mjs`: the steps 19a to 19h of unit 4.10 (the diagrams in Recent). The diagrams check calls it with its fake Macs.
+- `scripts/check-editor-polish6-list.mjs`: the steps P6-19 to P6-25 of unit 4.10 (the tint of a tagged row and the space of a folder row). `check-editor-polish6.mjs` calls it.
+- `scripts/check-editor-diagram-recent.mjs`: the steps 19a to 19i of unit 4.10 (the diagrams in Recent, and the space of the Diagrams folders). The diagrams check calls it with its fake Macs.
 - `scripts/check-editor-diagram-bars.mjs`: the steps 20 to 22 of unit 4.10 (the bars at the iPad sizes, the floating pins and pen taps, the stuck pen). The diagram tools check calls it.
 - `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point.
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.

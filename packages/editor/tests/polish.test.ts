@@ -6,7 +6,7 @@ import { SIZE_RANGES, clampSize, sizeText } from "../src/app/sizes"
 import { clampUiScale, uiScaleText } from "../src/app/ui-scale"
 import { CHANGE_WRITE_MS, ChangeStamp } from "../src/library/change-stamp"
 import { Library } from "../src/library/library-model"
-import { cleanTags, toggleTag } from "../src/library/tags"
+import { cleanTags, tintColor, toggleTag } from "../src/library/tags"
 import { changeText, rowTime } from "../src/list/date-text"
 import { findItems, isFinding } from "../src/list/find"
 import { filterSettings, noMatchText } from "../src/settings/settings-filter"
@@ -142,6 +142,14 @@ describe("color tags", () => {
     expect(toggleTag(["red", "blue"], "red")).toEqual(["blue"])
     expect(cleanTags(["gray", "pink", "red", "red", 3])).toEqual(["red", "gray"])
     expect(cleanTags("red")).toEqual([])
+  })
+
+  it("tints a row with the first tag in the fixed order, and a row with no tag not at all (Q-A 2:8.5)", () => {
+    expect(tintColor([])).toBeNull()
+    expect(tintColor(["blue"])).toBe("#007aff")
+    // The order is the order of the colors, so the same tags always give the same tint.
+    expect(tintColor(toggleTag(["blue"], "red"))).toBe("#ff3b30")
+    expect(tintColor(cleanTags(["gray", "green"]))).toBe("#34c759")
   })
 
   it("stores tags on files and groups as a plain value", () => {

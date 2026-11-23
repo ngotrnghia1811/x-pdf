@@ -1,4 +1,4 @@
-// Steps 19a to 19h of unit 4.10 (line 4, Q-A 2:8.7): the diagrams in the Recent part of the list.
+// Steps 19a to 19i of unit 4.10 (lines 4 and 6, Q-A 2:8.7): the diagrams in the Recent part of the list.
 // `checkDiagrams` in check-editor-diagrams.mjs calls this after its own steps, with its fake Macs
 // and its iPad context. By then the context has opened five diagrams. Nothing here touches a real
 // diagram. The step 17b of the diagrams check stays the guard for "no full redraw".
@@ -100,4 +100,27 @@ export async function checkDiagramRecent({ name, expect, a, ipad, withHubOff, sh
   const kept = await ids(a)
   expect(!hidden && !kept.includes("diagram:MacGone|/nowhere|ghost") && kept[0] !== undefined, `${name}: 19h a diagram that is gone shows nowhere and drops out of the saved list at the next open`, kept.join(" // "))
   await sleep(200)
+
+  // 19i. The Mac folders and the project folders of the Diagrams part have the space and the line
+  // of a folder row (line 6, Q-A 2:8.7). The rows of the diagrams keep the plain row.
+  const look = await a.evaluate(() => {
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+    // WHY a probe: the computed line color of a row is a plain rgb, so the probe gives the wanted rgb of each variable.
+    const lineOf = (variable) => {
+      const probe = document.createElement("div")
+      probe.style.cssText = `border-bottom: 1px solid var(${variable}); position: absolute; visibility: hidden`
+      document.body.append(probe)
+      const color = getComputedStyle(probe).borderBottomColor
+      probe.remove()
+      return color
+    }
+    const read = (node) => {
+      const style = getComputedStyle(node)
+      return { top: Number.parseFloat(style.marginTop) / rem, line: style.borderBottomColor }
+    }
+    const diagram = document.querySelector(".diagrams .row.diagram")
+    return { folders: [...document.querySelectorAll(".row.diagram-folder")].map(read), diagram: diagram ? read(diagram) : null, folderLine: lineOf("--folder-line"), rowLine: lineOf("--row-line") }
+  })
+  const spaced = look.folders.length >= 3 && look.folders.every((folder) => folder.top === 0.5 && folder.line === look.folderLine)
+  expect(spaced && look.diagram !== null && look.diagram.top === 0 && look.diagram.line === look.rowLine && look.folderLine !== look.rowLine, `${name}: 19i a Mac folder and a project folder have 0.5rem more space above and the folder line, and a diagram row keeps the plain row`, JSON.stringify(look))
 }

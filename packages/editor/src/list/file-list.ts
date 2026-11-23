@@ -8,7 +8,7 @@ import { displayPath, findItems, isFinding, type FoundItem } from "./find"
 import { DragMove, type DragItem } from "./list-drag"
 import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
 import { openedRecent, recentDiagramId, recentExists, removedRecent, shownRecent, type ShownRecent } from "./recent"
-import { el, indent, menuButton, tagDots } from "./row-parts"
+import { el, indent, menuButton, tagDots, tintRow } from "./row-parts"
 import { ThumbQueue } from "./thumbs"
 import { markdownMenuItems } from "./markdown-menu"
 import { DiagramsPart, type DiagramsPartOptions } from "../diagrams/diagrams-part"
@@ -304,6 +304,7 @@ export class FileList {
   private groupRow(group: GroupNode, depth: number): HTMLElement {
     const open = this.openGroups.has(group.id)
     const row = this.baseRow("group", group.id, group.name, depth, group.id === this.selected ? " selected" : "")
+    tintRow(row, group.tags)
     const main = el("button", "row-main")
     main.type = "button"
     const text = el("span", "row-text")
@@ -333,6 +334,7 @@ export class FileList {
   // menu, plus "Remove from Recent".
   private fileRow(file: FileInfo, depth: number, path: string | null, recent = false): HTMLElement {
     const row = this.baseRow("file", file.id, file.name, depth, path === null || recent ? "" : " found")
+    tintRow(row, file.tags)
     // WHY not the class "file": the steps of the browser checks find the row of
     // a PDF in the tree by `.row.file[data-name]`, and the Recent part shows
     // the same PDF a second time.
@@ -373,6 +375,7 @@ export class FileList {
     if (item.file) return this.fileRow(item.file, 0, item.path)
     const group = item.group as NonNullable<FoundItem["group"]>
     const row = this.baseRow("group", group.id, group.name, 0, " found")
+    tintRow(row, group.tags)
     const main = el("button", "row-main")
     main.type = "button"
     const text = el("span", "row-text")

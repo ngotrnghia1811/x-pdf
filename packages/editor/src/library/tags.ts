@@ -39,3 +39,10 @@ export function toggleTag(tags: readonly TagColor[], tag: TagColor): TagColor[] 
 export function tagColor(tag: TagColor): string {
   return (TAG_COLORS.find((item) => item.tag === tag) as { color: string }).color
 }
+
+// The color that tints a row: the first tag in the order of TAG_COLORS, or null
+// for a row with no tag (Q-A 2:8.5). The dots still show every tag.
+export function tintColor(tags: readonly TagColor[]): string | null {
+  const first = tags[0]
+  return first === undefined ? null : tagColor(first)
+}

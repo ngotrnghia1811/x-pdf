@@ -33,6 +33,8 @@ export interface ThemeColors {
   line: string
   lineStrong: string
   rowLine: string
+  // The line under a folder row. It is darker than rowLine and calmer than line (Q-A 2:8.7 line 2).
+  folderLine: string
   hover: string
   selected: string
   // A drop target of a drag.
@@ -45,6 +47,9 @@ export interface ThemeColors {
   warning: string
   // The icon of a PDF in the file list.
   icon: string
+  // The share of the first tag color that a tagged row mixes into the list ground (Q-A 2:8.5).
+  // The text on the mix must read at 4.5 to 1 for each tag color (themes.test.ts).
+  tintMix: string
 }
 
 export const THEMES: Record<ThemeName, ThemeColors> = {
@@ -61,6 +66,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     line: "#d9d9de",
     lineStrong: "#b8b8c0",
     rowLine: "#f0f0f2",
+    folderLine: "#dfdfe4",
     hover: "#f0f0f2",
     selected: "#e3e8f6",
     drop: "#dbe6ff",
@@ -70,6 +76,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     success: "#1d7a3a",
     warning: "#9a5b00",
     icon: "#3d7be0",
+    tintMix: "15%",
   },
   dark: {
     scheme: "dark",
@@ -84,6 +91,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     line: "#48484d",
     lineStrong: "#5f5f66",
     rowLine: "#2c2c30",
+    folderLine: "#3d3d42",
     hover: "#34343a",
     selected: "#2f3f5e",
     drop: "#34507f",
@@ -93,6 +101,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     success: "#7fd68f",
     warning: "#f0b44c",
     icon: "#6aa4ff",
+    tintMix: "18%",
   },
   sepia: {
     scheme: "light",
@@ -107,6 +116,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     line: "#cbb792",
     lineStrong: "#b39d72",
     rowLine: "#eadfc6",
+    folderLine: "#d9c9a8",
     hover: "#e9e1d3",
     selected: "#ebdac7",
     drop: "#e2c8a8",
@@ -116,6 +126,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     success: "#2f5a26",
     warning: "#6e3f00",
     icon: "#9c4a1a",
+    tintMix: "15%",
   },
   "solarized-light": {
     scheme: "light",
@@ -130,6 +141,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     line: "#93a1a1",
     lineStrong: "#839496",
     rowLine: "#eee8d5",
+    folderLine: "#d3cdb9",
     hover: "#e6e0cc",
     selected: "#d9e6e8",
     drop: "#c5dde6",
@@ -139,6 +151,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     success: "#4f5b00",
     warning: "#7a5c00",
     icon: "#268bd2",
+    tintMix: "15%",
   },
   "solarized-dark": {
     scheme: "dark",
@@ -153,6 +166,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     line: "#657b83",
     lineStrong: "#586e75",
     rowLine: "#073642",
+    folderLine: "#145062",
     hover: "#0d4552",
     selected: "#134b5f",
     drop: "#1a6178",
@@ -162,6 +176,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     success: "#a8bd28",
     warning: "#e0b12b",
     icon: "#268bd2",
+    tintMix: "18%",
   },
   nord: {
     scheme: "dark",
@@ -176,6 +191,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     line: "#616e88",
     lineStrong: "#4c566a",
     rowLine: "#3b4252",
+    folderLine: "#505a70",
     hover: "#434c5e",
     selected: "#4c566a",
     drop: "#5e81ac",
@@ -185,6 +201,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     success: "#b9d2a4",
     warning: "#ebcb8b",
     icon: "#88c0d0",
+    tintMix: "18%",
   },
   "high-contrast": {
     scheme: "dark",
@@ -199,6 +216,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     line: "#ffffff",
     lineStrong: "#ffffff",
     rowLine: "#ffffff",
+    folderLine: "#ffffff",
     hover: "#000000",
     selected: "#000000",
     drop: "#000000",
@@ -208,6 +226,7 @@ export const THEMES: Record<ThemeName, ThemeColors> = {
     success: "#99ff99",
     warning: "#ffff00",
     icon: "#ffffff",
+    tintMix: "18%",
   },
 }
 
@@ -258,6 +277,28 @@ function luminance(hex: string): number {
 export function contrast(a: string, b: string): number {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number]
   return (light + 0.05) / (dark + 0.05)
+}
+
+// ---- The tint of a tagged row (Q-A 2:8.5) ---------------------------------
+
+// `share` of `top` over `ground`, per channel in sRGB. This is what the CSS rule
+// `color-mix(in srgb, <top> <share>, <ground>)` draws, so a unit test can read the
+// ground that a tagged row has.
+export function mixColors(top: string, ground: string, share: number): string {
+  const mixed = [1, 3, 5].map((at) => {
+    const a = Number.parseInt(top.slice(at, at + 2), 16)
+    const b = Number.parseInt(ground.slice(at, at + 2), 16)
+    return Math.round(a * share + b * (1 - share))
+      .toString(16)
+      .padStart(2, "0")
+  })
+  return `#${mixed.join("")}`
+}
+
+// The ground of a row with the tint of `tagColor`, in a theme.
+export function tintGround(tagColor: string, theme: ThemeName): string {
+  const colors = THEMES[theme]
+  return mixColors(tagColor, colors.surface, Number.parseInt(colors.tintMix, 10) / 100)
 }
 
 // The pairs of text and ground that the app draws. Each one must read at 4.5
