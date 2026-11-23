@@ -823,6 +823,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Run one check at a time in the foreground. Wait for its result. Background mode prevents focus changes.
 - `pnpm typecheck` checks the types.
 - `pnpm test` runs the unit tests of the pen test analysis, the editor, the hub and the Mac app.
+  - The hub package runs its tests through `scripts/dev/cleanenv.sh` by itself. WHY: the report route tests need a temp `X_PDF_DATA_DIR`, and a plain `pnpm test` must pass (AGENTS.md, Checks).
   - The folder link tests run two Macs on in-memory folders: Finder changes, changes while closed, a first run, a missing folder and name clashes.
   - The sync tests start the real hub in the test process and connect two Yjs clients over WebSocket.
   - The page list tests (`packages/editor/tests/pages.test.ts`) cover order keys, defaults, old ink documents, the merge of two devices offline, delete with Undo, rotation and the Contents map.

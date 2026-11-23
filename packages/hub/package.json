@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "../../scripts/dev/cleanenv.sh vitest run"
   },
   "dependencies": {
     "lib0": "^0.2.119",
