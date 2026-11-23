@@ -39,7 +39,15 @@ export const MEASURE_SCRIPT = () => {
     const context = canvas.getContext("2d")
     const hex = color.replace("#", "")
     const line = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16))
-    const lineDiff = line.reduce((sum, c) => sum + Math.abs(c - 255), 0) * alpha
+    // WHY the line color only (unit 4.10 line 3): the old sum counted every non-white pixel
+    // within 30 px of the line. At another window size the box lines and the fills of the
+    // test scene came into that window (22.8 px against 6.3 px at 1024 x 736). A pixel of
+    // the line lies on the ramp from white to the line color, so it is white plus a share
+    // `t` of the way to the color. A pixel that is off that ramp (a dark box line, a pale
+    // blue fill) counts for nothing.
+    const away = line.map((c) => (255 - c) * alpha)
+    const norm = away.reduce((sum, c) => sum + c * c, 0) || 1
+    const RAMP_TOLERANCE = 8
     const half = Math.round(30 * scale)
     return xs.map((x) => {
       const px = Math.round((x - rect.left) * scale)
@@ -47,8 +55,15 @@ export const MEASURE_SCRIPT = () => {
       const data = context.getImageData(px, Math.max(0, cy - half), 1, half * 2 + 1).data
       let sum = 0
       for (let i = 0; i < data.length; i += 4) {
-        if (kind === "layer") sum += data[i + 3] / 255 / alpha
-        else sum += (Math.abs(data[i] - 255) + Math.abs(data[i + 1] - 255) + Math.abs(data[i + 2] - 255)) / (lineDiff || 1)
+        if (kind === "layer") {
+          sum += data[i + 3] / 255 / alpha
+          continue
+        }
+        const d = [255 - data[i], 255 - data[i + 1], 255 - data[i + 2]]
+        const t = (d[0] * away[0] + d[1] * away[1] + d[2] * away[2]) / norm
+        if (t <= 0) continue
+        const off = Math.hypot(d[0] - t * away[0], d[1] - t * away[1], d[2] - t * away[2])
+        if (off <= RAMP_TOLERANCE) sum += Math.min(1, t)
       }
       return sum / scale
     })

@@ -11,6 +11,7 @@ import { mkdtempSync, readFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { canvasBox, fakeOpenChamber, fingerDoubleTap, goBack, makeMac, openApp, openDiagram, pinch, probe, sceneOf, sleep, startBridge, stroke, until, waitStage, writePorts } from "./check-editor-diagrams.mjs"
+import { checkDiagramBars } from "./check-editor-diagram-bars.mjs"
 import { MEASURE_SCRIPT, alive, byId, client, clientPath, everything, excalidrawTool, hands, ipadContacts, measure, overlaps, textBoxOpen, pickPin, pickTool, pinColors, pixelAt, pressDown, release, selected, settle, sizeEnd, sizeValue, strokeHold, view } from "./check-editor-diagram-tools-kit.mjs"
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
@@ -95,7 +96,9 @@ export async function checkDiagramTools(name, browser, ctx) {
       contexts.push(context)
       return { context, label }
     }
-    const ipad = await newContext({ hasTouch: true, viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 }, "ipad")
+    // X_PDF_TOOLS_SIZE=1024x736 runs steps 1 to 19 at another window size (Q-A 2:8.4 line 3).
+    const [ipadWidth, ipadHeight] = (process.env.X_PDF_TOOLS_SIZE ?? "820x1180").split("x").map(Number)
+    const ipad = await newContext({ hasTouch: true, viewport: { width: ipadWidth, height: ipadHeight }, deviceScaleFactor: 2 }, "ipad")
     const a = await openApp(ipad.context, base, "A", problems)
     await openDiagram(a, "MacTools", "tools", "Board")
     await sleep(800)
@@ -517,6 +520,9 @@ export async function checkDiagramTools(name, browser, ctx) {
         await shot(f, "11-toolbar-floating-mac-dark")
       }
     }
+
+    // ---- The sizes of the iPads, the pins and the pen on the floating bar (unit 4.10) ----------------
+    await checkDiagramBars({ name, expect, newContext, openApp, base, problems, shot, strokeFactor: STROKE_FACTOR })
   } finally {
     for (const context of contexts) await context.close().catch(() => undefined)
     for (const bridge of bridges) await bridge.stop().catch(() => undefined)
