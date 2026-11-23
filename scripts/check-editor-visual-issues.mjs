@@ -28,6 +28,7 @@ import {
   waitFor,
   backToList,
 } from "./check-editor-visual-issues-kit.mjs"
+import { checkVisualIssuesDiagram } from "./check-editor-visual-issues-diagram.mjs"
 
 // The steps of unit 4.11 parts 2 and 3 (Q-A 2:10.3, Q-A 2:10.4): the round button "Report a
 // visual issue", the selection, the editor, the hub files, the Settings tab, the offline wait,
@@ -389,6 +390,7 @@ export async function checkVisualIssues(name, browser, ctx) {
       await pdfSteps(name, browser, ctx, size, problems, shot)
       await waitSteps(name, browser, ctx, size, problems, shot)
     }
+    await checkVisualIssuesDiagram(name, browser, ctx, problems, shot)
   } catch (error) {
     console.log(`      problems so far: ${problems.slice(0, 5).join(" | ") || "none"}`)
     throw error

@@ -1865,7 +1865,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     await page.fill('[data-action="settings-search"]', "zzzz")
     const empty18 = (await page.textContent(".settings-empty").catch(() => "")) ?? ""
     await page.fill('[data-action="settings-search"]', "")
-    expect(tabs18 === "display,toolbar,sync,storage,about" && found18 === "display" && empty18.startsWith("No match"), `${name}: 18a the Settings search filters the sections`, `tabs ${tabs18}, "scale" shows ${found18}, "zzzz" shows "${empty18}"`)
+    expect(tabs18 === "display,toolbar,sync,storage,issues,about" && found18 === "display" && empty18.startsWith("No match"), `${name}: 18a the Settings search filters the sections`, `tabs ${tabs18}, "scale" shows ${found18}, "zzzz" shows "${empty18}"`)
     // The value of a line of Settings, after "..." (it loads) goes away.
     const lineValue = async (line) => {
       const selector = `[data-line="${line}"] .settings-value`

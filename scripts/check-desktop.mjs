@@ -717,7 +717,7 @@ async function main() {
   await shot(a2, "A-settings-about")
   await closeSettings(a2)
   expect(
-    tabs18 === "display,toolbar,folder,sync,storage,about" && new RegExp(`^https://.+\\.local:${HTTPS_PORT}$`).test(ipad18) && kept18 !== "" && version18 === "0.1.0" && build18.startsWith("None."),
+    tabs18 === "display,toolbar,folder,sync,storage,issues,about" && new RegExp(`^https://.+\\.local:${HTTPS_PORT}$`).test(ipad18) && kept18 !== "" && version18 === "0.1.0" && build18.startsWith("None."),
     "18 Settings shows Folder, the iPad address in Sync, Storage and About",
     `tabs ${tabs18}, iPad address "${ipad18}", kept "${kept18}", version ${version18}, build "${build18}"`,
   )

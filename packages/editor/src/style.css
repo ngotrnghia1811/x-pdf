@@ -2440,6 +2440,13 @@ button,
   transform: translateY(var(--bar-shift, 0px));
 }
 
+/* WHY: the round button "Report a visual issue" lies 16 px from the bottom and right edges,
+   40 px wide. The help button of Excalidraw sits in the same corner. It moves left by the
+   width of the round button and its gap, so no control lies under it (Q-A 2:10.3 line 1). */
+.diagram-editor .excalidraw .layer-ui__wrapper__footer-right {
+  margin-right: 56px;
+}
+
 /* WHY: the diagram bar above already holds the safe area of the screen. */
 .diagram-view .view-bar {
   padding-top: 0.375rem;
