@@ -1,6 +1,7 @@
 import path from "node:path"
 import { penDrag, penTap } from "./check-editor-pen-tap.mjs"
 import { checkListLook } from "./check-editor-polish6-list.mjs"
+import { checkZoomJump } from "./check-editor-polish6-zoom.mjs"
 import { SCAN } from "./check-editor-sweep.mjs"
 import { openToolPdf } from "./check-editor-textbox.mjs"
 
@@ -10,6 +11,8 @@ import { openToolPdf } from "./check-editor-textbox.mjs"
 // - P6-17 and P6-18: line 4, a diagram id in Recent stays while the diagram list is not here (Q-A 2:8.7).
 // - P6-19 to P6-25: lines 5 and 6, the tint of a tagged row and the space of a folder row
 //   (check-editor-polish6-list.mjs, Q-A 2:8.5, Q-A 2:8.7).
+// - P6-26 to P6-29: line 7, the Fit return, the glide after two fingers and the log lines
+//   (check-editor-polish6-zoom.mjs, Q-A 2:8.7).
 
 // WHY this script: it makes the page refuse writes of y-indexeddb on demand, like
 // WebKit on the iPad mini 5 while the page hides. It also lets a step set
@@ -299,4 +302,5 @@ export async function checkPolish6(name, parent, shot, kit) {
   await checkFloatingBar(name, parent, shot, kit)
   await checkRecentDiagramKept(name, parent, kit)
   await checkListLook(name, parent, shot, kit, offlineContext)
+  await checkZoomJump(name, parent, kit, offlineContext)
 }

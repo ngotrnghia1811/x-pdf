@@ -76,7 +76,8 @@ export class ViewInput {
   private pinch: { distance: number; zoom: number; cx: number; cy: number; zooming: boolean } | null = null
   private velocity = { x: 0, y: 0, time: 0 }
   private inertiaFrame = 0
-  private touchZoomed = false
+  // The most fingers that were down in this touch. Two fingers or more never glide (pinch-policy.ts).
+  private fingers = 0
   // The pointerdown of a finger that may become a tap. A second finger or a
   // move clears it.
   private tapCandidate: PointerEvent | null = null
@@ -247,8 +248,9 @@ export class ViewInput {
     // The palm rule: no touch counts while the stylus draws.
     if (this.drawPointer !== null) return
     this.stopInertia()
-    if (this.touches.size === 0) this.touchZoomed = false
+    if (this.touches.size === 0) this.fingers = 0
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
+    this.fingers = Math.max(this.fingers, this.touches.size)
     this.tapCandidate = this.touches.size === 1 ? e : null
     this.taps.pointerDown(e.pointerId, e.clientX, e.clientY, e.timeStamp)
     clearTimeout(this.tapTimer)
@@ -324,7 +326,6 @@ export class ViewInput {
         this.pinch.zoom = this.host.zoom()
         return
       }
-      this.touchZoomed = true
       this.host.zoomTo((this.pinch.zoom * distance) / this.pinch.distance, cx, cy)
     }
   }
@@ -350,7 +351,7 @@ export class ViewInput {
     const tap = this.tapCandidate
     this.tapCandidate = null
     if (tap && tap.pointerId === e.pointerId && this.mode === "pending" && e.timeStamp - tap.timeStamp < 600) this.host.fingerTap(e)
-    if (canFling(this.touchZoomed, this.mode === "scroll", e.timeStamp - this.velocity.time)) this.startInertia(this.velocity.x, this.velocity.y)
+    if (canFling(this.fingers, this.mode === "scroll", e.timeStamp - this.velocity.time)) this.startInertia(this.velocity.x, this.velocity.y)
     this.resetTouchMode()
   }
 
@@ -375,7 +376,11 @@ export class ViewInput {
       speedY *= decay
       if (Math.hypot(speedX, speedY) > INERTIA_MIN_SPEED) this.inertiaFrame = requestAnimationFrame(step)
     }
-    if (Math.hypot(speedX, speedY) > INERTIA_MIN_SPEED) this.inertiaFrame = requestAnimationFrame(step)
+    if (Math.hypot(speedX, speedY) > INERTIA_MIN_SPEED) {
+      // One line for each glide, with the finger count (Q-A 2:8.7 line 3). No page content.
+      clientLog.add("glide", `start, fingers ${this.fingers}, speed ${Math.hypot(speedX, speedY).toFixed(2)} px/ms`)
+      this.inertiaFrame = requestAnimationFrame(step)
+    }
   }
 
   private stopInertia(): void {

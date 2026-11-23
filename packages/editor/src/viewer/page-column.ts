@@ -13,7 +13,8 @@ import type { PdfPool } from "./pdf-pool"
 import { canvasPixels } from "./render-page"
 import { detailRect } from "./detail-rect"
 import { nearestPages } from "./pinch-policy"
-import { FitReturn } from "./fit-return"
+import { FitReturn, fitLogText } from "./fit-return"
+import { anchorAt, topFor } from "./page-anchor"
 
 // The column of pages in the PDF view: the scroll box, one surface for each
 // page of the page list, the layout, the zoom and the rendering.
@@ -355,6 +356,8 @@ export class PageColumn {
     this.scroller.scrollTop = frame.scrollTop
     this.renderPriority = pageAt(this.layoutValue, frame.scrollLeft + run.holdX, frame.scrollTop + run.holdY)
     const number = (value: number): string => value.toFixed(2)
+    // WHY "fling no" is true: a pinch has two fingers, and canFling refuses a glide after two fingers
+    // (pinch-policy.ts). A wheel zoom or a trackpad pinch has no touch to glide from (Q-A 2:8.7 line 3).
     const text = `zoom ${number(run.start.zoom)} -> ${number(run.zoom)}, scrollTop ${number(run.view.scrollTop)} -> ${number(this.scroller.scrollTop)}, scrollLeft ${number(run.view.scrollLeft)} -> ${number(this.scroller.scrollLeft)}, fling no`
     this.sharpRun = { text, lift: performance.now(), timer: window.setTimeout(() => this.finishSharp(null), 8000) }
     // WHY: a scroll that does not change fires no scroll event. The overlays
@@ -374,16 +377,21 @@ export class PageColumn {
     this.scheduleSave()
   }
 
+  // WHY the page of now in both taps: the second tap went back to a stored scroll top. After a scroll
+  // at the fit zoom that top named another page, and the view jumped (Q-A 2:8.7 line 3). Now the
+  // tap keeps the page and the spot that the user looks at, and takes only the old zoom and the old
+  // sideways scroll from the memory.
   fitWidth(): void {
     this.zoomEnd()
-    const back = this.fitReturn.tap({ zoom: this.zoomValue, top: this.scroller.scrollTop, left: this.scroller.scrollLeft })
+    const from = this.zoomValue
     const place = this.position()
+    const back = this.fitReturn.tap({ zoom: from, left: this.scroller.scrollLeft })
     this.zoomValue = back?.zoom ?? 1
     this.applyLayout()
-    if (back) {
-      this.scroller.scrollTop = back.top
-      this.scroller.scrollLeft = back.left
-    } else this.restoreAnchor(place)
+    this.restoreAnchor(place)
+    if (back) this.scroller.scrollLeft = back.left
+    const now = this.position()
+    clientLog.add("fit", fitLogText(back !== null, from, this.zoomValue, { page: place.index + 1, spot: place.offset }, { page: now.index + 1, spot: now.offset }))
     this.scheduleUpdate()
     this.scheduleDetail()
     this.scheduleSave()
@@ -413,14 +421,9 @@ export class PageColumn {
 
   // The page at the top of the view, and how far the view is into it.
   private position(): { index: number; id: string | null; offset: number } {
-    const top = this.scroller.scrollTop
-    const index = Math.max(
-      0,
-      this.layoutValue.pages.findIndex((rect) => rect.y + rect.height > top),
-    )
-    const rect = this.layoutValue.pages[index]
-    if (!rect) return { index: 0, id: null, offset: 0 }
-    return { index, id: this.surfaces[index]?.entry.id ?? null, offset: Math.min(1, Math.max(0, (top - rect.y) / rect.height)) }
+    const anchor = anchorAt(this.layoutValue.pages, this.scroller.scrollTop)
+    if (!anchor) return { index: 0, id: null, offset: 0 }
+    return { ...anchor, id: this.surfaces[anchor.index]?.entry.id ?? null }
   }
 
   private restoreAnchor(place: { index: number; id: string | null; offset: number }): void {
@@ -429,9 +432,9 @@ export class PageColumn {
   }
 
   private restorePosition(index: number, offset: number): void {
-    const rect = this.layoutValue.pages[Math.min(index, this.layoutValue.pages.length - 1)]
-    if (!rect) return
-    this.scroller.scrollTop = offset > 0 ? rect.y + offset * rect.height : this.pageTop(rect.y)
+    const top = topFor(this.layoutValue.pages, { index, offset }, (y) => this.pageTop(y))
+    if (top === null) return
+    this.scroller.scrollTop = top
     this.scroller.scrollLeft = (this.layoutValue.contentWidth - this.scroller.clientWidth) / 2
   }
 

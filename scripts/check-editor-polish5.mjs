@@ -1,6 +1,7 @@
 import path from "node:path"
 import { openToolPdf } from "./check-editor-textbox.mjs"
 import { SCAN } from "./check-editor-sweep.mjs"
+import { placeOf } from "./check-editor-zoom-kit.mjs"
 
 // WHY a fast lift: the old input path flings with the pinch center speed (Q-A 25.5).
 export async function fastPinch(page, end = "both", rest = 0) {
@@ -93,9 +94,13 @@ export async function checkPolish5(name, parent, shot, kit) {
     await page.click(`${top}[data-action="fit"]`)
     const canReturn = await page.locator(`${top}[data-action="fit"]`).getAttribute("data-return")
     await page.evaluate(() => { document.querySelector(".scroller").scrollTop += 100 })
+    // WHY the place and not the scroll top (Q-A 2:8.7 line 3): the return keeps the page that the user
+    // looks at now, so after a scroll it must not go back to the old top. P6-26 checks it on 40 pages.
+    const fitPlace = await placeOf(page)
     await page.click(`${top}[data-action="fit"]`)
     const after = await page.evaluate(() => { const el = document.querySelector(".scroller"); return { zoom: document.querySelector(".pdf-view").dataset.zoom, top: el.scrollTop, left: el.scrollLeft } })
-    kit.expect(canReturn === "true" && before.zoom === after.zoom && Math.abs(before.top - after.top) < 1 && Math.abs(before.left - after.left) < 1, `${name}: P5-5 Fit width returns after scrolling`, JSON.stringify({ before, after }))
+    const afterPlace = await placeOf(page)
+    kit.expect(canReturn === "true" && before.zoom === after.zoom && afterPlace.page === fitPlace.page && Math.abs(afterPlace.spot - fitPlace.spot) < 0.04 && Math.abs(before.left - after.left) < 1, `${name}: P5-5 Fit width returns to the old zoom at the page of now after scrolling`, JSON.stringify({ before, after, fitPlace, afterPlace }))
 
     const settings = async (section) => { await page.click(`${top}[data-action="settings"]`); await page.click(`.settings-tab[data-section="${section}"]`) }
     await settings("toolbar")

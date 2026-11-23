@@ -78,13 +78,14 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The stylus draws on the iPads. One or two fingers scroll. Two fingers zoom when their distance changes by 8 percent or more. Touches do nothing while the pen is down (Q-A 17.6).
     - When one finger lifts, the zoom ends and the other finger scrolls. A pinch never starts a fling (Q-A 25.5).
       - Resting fingers keep the zoom open. A 3 s safety timer ends a zoom when a lift event is lost.
-      - Normal one-finger and two-finger scrolling keep their fling.
+      - One-finger scrolling keeps its glide. A touch with two or more fingers never glides, also a small pan that stays under the 8 percent zoom start (Q-A 2:8.7).
+      - Each glide start logs the finger count and the speed to the private hub client log, for example `glide|start, fingers 1, speed 1.75 px/ms`. A refused glide logs nothing.
     - WHY: before this fix a pinch that lifted one finger first never ended the zoom. No page rendered again, so the other pages stayed white on the iPads (Q-A 15.4, Q-A 17.6).
     - During a pinch the app scales the shown pages as one picture (a CSS transform on the page column). It does no layout and no page render per finger move (Q-A 19.2 line 7).
       - When the zoom ends, the app removes the transform, lays out the pages once and renders them sharp. The point between your fingers stays put.
       - The pages look soft during the pinch. The page under the fingers renders first after the lift, then nearest neighbors.
       - The note icons, lasso box and text editor hide during the pinch. They return after the lift.
-      - Each pinch logs zoom, both scroll positions, fling state and lift-to-sharp time to the private hub client log.
+      - Each pinch logs zoom, both scroll positions, "fling no" and lift-to-sharp time to the private hub client log. The text is true because a pinch never glides.
       - Pen down during a pinch ends the zoom first. Ctrl+wheel, a trackpad pinch and the Safari gesture events use the same path.
   - The page takes a contact as the stylus when Safari reports a pen, when the Touch has touchType `stylus`, or when the contact is 1 px or smaller. WHY: Safari can report the stylus as a finger, for example after a color tap.
   - Pen and highlighter strokes use an even-width center line with round ends and joins (Q-A 23.3).
@@ -225,7 +226,9 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - The button at the right end of the toolbar hides the toolbar. The round button in the top right corner shows it again.
     - The pen still draws with the last tool while the toolbar is hidden.
   - The toolbar shows icons, no words. The name of a button shows when the pointer rests on it. A screen reader reads the same name. The page number stays as text, "12 / 240".
-    - Tap Fit width to fit the page. Tap again to return to the previous zoom and scroll position (Q-A 25.6).
+    - Tap Fit width to fit the page. Tap again to return to the previous zoom, at the page and the spot that you look at now (Q-A 25.6, Q-A 2:8.7).
+      - The return takes the old zoom and the old sideways scroll from the memory. It takes the up-and-down place from the page in view now, so a scroll after Fit never sends you to the old page.
+      - Each tap logs one line to the private hub client log: `fit` or `return`, the zoom from and to, and the page and spot before and after. The line holds no page content.
       - A small back mark shows when a return is possible. Scrolling keeps the return, but a zoom change clears it.
       - Each open PDF keeps its own return. Closing the PDF drops it. It is not saved.
     - At UI scale 100%, the toolbar wraps to at most two rows at 768, 1180 and 1200 px.
@@ -250,7 +253,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - In a diagram, an open stylus line ends when a new contact starts on the bar or when the browser takes the pen from the canvas (`lostpointercapture`). The next tap then reaches the bar.
     - The bar shows the same pinned colors as the top bar, right after the Color button (unit 4.10, Q-A 2:8.4).
       - A tap picks the color. A press of 0.5 s removes the pin. Each tool keeps 12 pins at most.
-      - In a column the pins stack. A folded bar hides them. It works on a PDF and in a diagram.
+      - In a column the pins stack, 2 in each row, so that 12 pins use 6 rows. WHY: one column of 12 pins is 336 px high. It would clip the bar on the iPad mini 5 at 736 px high. A folded bar hides them. It works on a PDF and in a diagram.
     - Rotate (a circle arrow) switches between a row and a column. Fold leaves one round button with the current tool and color.
       - Tap the round button to unfold. Each device keeps its place, direction and fold state.
       - The place uses window fractions, so it follows a window resize or an iPad rotation.
@@ -942,8 +945,15 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - P6-8: the floating bar shows the same pins as the top bar, right after Color.
         - P6-9: a pen tap and a pen tap with a stylus Touch on each floating button does its action and draws nothing. `check-editor-pen-tap.mjs` makes the taps and the drags.
         - P6-10: a pen drag of the grip moves the bar. P6-11: a new pin shows in both bars, and a 750 ms press removes it. P6-12: 12 pins at most.
-        - P6-13 to P6-15: at 1024 x 736 and 1590 x 1160, the bar stays inside the window and off the other parts, 12 pins in a column fit, and the folded bar shows no pin. P6-16: no page error.
+        - P6-13 to P6-15: at 1024 x 736 and 1590 x 1160, the bar stays inside the window and off the other parts, 12 pins in a column bar fit in 6 rows of 2, and the folded bar shows no pin. P6-16: no page error.
         - On the old code P6-8, P6-9 and P6-10 fail.
+      - P6-26 to P6-29 (line 7, Q-A 2:8.7, `scripts/check-editor-polish6-zoom.mjs`): the zoom on a 40-page PDF at 1024 x 736.
+        - P6-26: zoom in, read page 5, tap Fit, scroll 10 pages, tap Fit again. The zoom is the old zoom and the page in view is page 15 at the same spot.
+        - P6-27: the Fit taps write the two log lines `fit` and `return` with the zoom, the page and the spot, and no page content.
+        - P6-28: a small two-finger pan scrolls and stops. It does not glide, does not zoom, and writes no glide line. Two fingers that lift together do not glide.
+        - P6-29: a one-finger fling still glides and logs `start, fingers 1`.
+        - On the old code P6-26 to P6-29 fail. The old pan glided 1774 px.
+        - `scripts/check-editor-zoom-kit.mjs` holds the helpers `placeOf`, `pageStep`, `wheelZoom` and `touchPan`. P5-5 of polish 5 uses them too.
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -952,6 +962,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
       - Pictures use `editor-<browser>-polish5-`, then `float-row`, `float-column`, `float-folded`, `size-buttons`, `fit-back`, `high-contrast` or `high-contrast-settings`.
       - The base pictures use 768 x 1024. Add `-1180` for 1180 x 820, then `.png`.
     - Unit 4.7 unit tests cover the fling rule, nearest-page order, size rounding, Fit memory and floating placement.
+      - Unit 4.10 changed the rules. `pinch-policy.test.ts` tests `canFling` (one finger only). `fit-return.test.ts` tests the Fit memory with no up-and-down place, the page anchor on a 40-page layout and the log text (Q-A 2:8.7).
+      - P5-5 of polish 5 requires the same zoom and the same page and spot after the second Fit tap.
       - The theme tests require all High contrast text and icon pairs to meet 7:1.
     - Unit 3.1: `editor-<browser>-text-highlight-multiply.png`, `text-box.png`, `text-box-export.png`, `text-select-menu.png`, `comment-card.png` and `page-retry-note.png`.
     - Unit 2.2: `editor-<browser>-shapes.png` (freehand paths on the left, clean shapes on the right), `lasso-loop.png`, `lasso-menu.png`, `lasso-moved.png`, `lasso-resized.png` and `lasso-screenshot-result.png` (the PNG that the Screenshot made).
@@ -1072,7 +1084,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `select-words.ts`: word boxes, reading order and selection in either direction.
   - `note-search.ts`: the text, the matches and the mark rectangles of text boxes and comments (unit 4.2). `note-engine.ts`: counts the note matches over the page list and keeps the current match. Both are pure code.
 - `packages/editor/src/viewer/`: the pages, the zoom, the ink canvases, the toolbar, the size slider and the input of the PDF view.
-  - `pdf-view.ts`: joins the toolbar, the panels, the page column and the live stroke. `page-column.ts`: the page layout, the scroll, the pointer mapping and the pinch run. `pinch-frame.ts`: the transform, scroll and zoom of a pinch frame (unit 4.2). Pure code.
+  - `pdf-view.ts`: joins the toolbar, the panels, the page column and the live stroke. `page-column.ts`: the page layout, the scroll, the pointer mapping and the pinch run. `pinch-frame.ts`: the transform, scroll and zoom of a pinch frame (unit 4.2). Pure code. `page-anchor.ts`: the page and spot at a scroll position, and the scroll position for a page and spot (unit 4.10). Pure code. `fit-return.ts`: the Fit width memory and its log text. `pinch-policy.ts`: the pinch start rule and the glide rule.
   - `page-surface.ts`: the canvases of one page. `render-page.ts`, `template-art.ts`, `pdf-pool.ts`: draw a PDF, joined or template page.
   - `detail-rect.ts`: visible detail bounds, margin and pixel cap. Pure code. `detail-layer.ts`: cancelable sharp PDF and ink canvases.
   - `side-panel.ts`, `pages-tab.ts`, `contents-tab.ts`, `bookmarks-tab.ts`, `page-thumbs.ts`: the side panel and its tabs.
@@ -1150,6 +1162,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
 - `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9 and the steps 20 to 22 of unit 4.10. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
 - `scripts/check-editor-polish6-list.mjs`: the steps P6-19 to P6-25 of unit 4.10 (the tint of a tagged row and the space of a folder row). `check-editor-polish6.mjs` calls it.
+- `scripts/check-editor-polish6-zoom.mjs`: the steps P6-26 to P6-29 of unit 4.10 (the Fit return and the glide rule). `check-editor-polish6.mjs` calls it.
+- `scripts/check-editor-zoom-kit.mjs`: helpers of the zoom steps (`placeOf`, `pageStep`, `wheelZoom`, `touchPan`).
 - `scripts/check-editor-diagram-recent.mjs`: the steps 19a to 19i of unit 4.10 (the diagrams in Recent, and the space of the Diagrams folders). The diagrams check calls it with its fake Macs.
 - `scripts/check-editor-diagram-bars.mjs`: the steps 20 to 22 of unit 4.10 (the bars at the iPad sizes, the floating pins and pen taps, the stuck pen). The diagram tools check calls it.
 - `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point.
