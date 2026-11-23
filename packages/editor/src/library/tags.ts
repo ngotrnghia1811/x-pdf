@@ -46,3 +46,23 @@ export function tintColor(tags: readonly TagColor[]): string | null {
   const first = tags[0]
   return first === undefined ? null : tagColor(first)
 }
+
+// The tint of a row in the tree (unit 4.11, Q-A 2:10.2 lines 4 and 5). `inherited` is the tag of
+// the nearest open tagged folder that holds the row, or null. A row with its own tag shows its
+// own tint. A row with no tag shows the tint of the folder block that it is in.
+export interface RowTint {
+  tag: TagColor
+  inherited: boolean
+}
+
+export function rowTint(tags: readonly TagColor[], inherited: TagColor | null): RowTint | null {
+  const own = tags[0]
+  if (own !== undefined) return { tag: own, inherited: false }
+  return inherited === null ? null : { tag: inherited, inherited: true }
+}
+
+// The tag that the rows inside an open folder inherit: the first tag of the folder, else the
+// tag that the folder inherits. A closed folder has no rows inside, so it passes nothing on.
+export function blockTag(tags: readonly TagColor[], inherited: TagColor | null): TagColor | null {
+  return tags[0] ?? inherited
+}

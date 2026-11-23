@@ -1,4 +1,4 @@
-import { tagColor, tintColor, type TagColor } from "../library/tags"
+import { rowTint, tagColor, type TagColor } from "../library/tags"
 
 // Small parts of the rows of the file list.
 
@@ -18,12 +18,24 @@ export function indent(depth: number): HTMLElement {
 }
 
 // A light tint of the first tag color on a tagged row, open or closed (Q-A 2:8.5). The rule is in
-// style.css (`.row[data-tint]`). A row with no tag keeps the plain ground.
-export function tintRow(row: HTMLElement, tags: readonly TagColor[]): void {
-  const color = tintColor(tags)
-  if (color === null) return
-  row.dataset["tint"] = tags[0] ?? ""
-  row.style.setProperty("--row-tint", color)
+// style.css (`.row[data-tint]`). A row with no tag keeps the plain ground, unless it is inside an
+// open tagged folder: `inherited` is the tag of that block (Q-A 2:10.2 lines 4 and 5).
+// WHY data-tint-from: a check tells an own tint from a tint of the block.
+export function tintRow(row: HTMLElement, tags: readonly TagColor[], inherited: TagColor | null = null): void {
+  const tint = rowTint(tags, inherited)
+  if (tint === null) return
+  row.dataset["tint"] = tint.tag
+  if (tint.inherited) row.dataset["tintFrom"] = "folder"
+  row.style.setProperty("--row-tint", tagColor(tint.tag))
+}
+
+// A tagged folder icon takes its first tag color (Q-A 2:10.2 line 6). The color per theme is
+// `--tag-icon-<tag>` (themes.ts, folderIconColor). An untagged folder keeps the blue icon.
+export function folderIcon(row: HTMLElement, tags: readonly TagColor[]): void {
+  const first = tags[0]
+  if (first === undefined) return
+  row.dataset["folderTag"] = first
+  row.style.setProperty("--folder-icon", `var(--tag-icon-${first})`)
 }
 
 // The color tags of a row, as small dots.

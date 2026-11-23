@@ -31,6 +31,13 @@
   --warning: #9a5b00;
   --icon: #3d7be0;
   --tint-mix: 15%;
+  --tag-icon-red: #dd372d;
+  --tag-icon-orange: #a5650c;
+  --tag-icon-yellow: #836c11;
+  --tag-icon-green: #2b8342;
+  --tag-icon-blue: #0371e9;
+  --tag-icon-purple: #a04dcb;
+  --tag-icon-gray: #727276;
   font: 16px/1.4 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
   color: var(--text);
   -webkit-text-size-adjust: 100%;
@@ -193,6 +200,13 @@ button,
    WHY before .row.selected and .row.drop: the selected look and the drop look win. */
 .row[data-tint] {
   background: color-mix(in srgb, var(--row-tint) var(--tint-mix), var(--surface));
+}
+
+/* A tagged folder icon takes its first tag color (unit 4.11, Q-A 2:10.2 line 6). Each theme sets
+   --tag-icon-<tag> so that the icon reads at 3 to 1 on the tint (themes.ts, folderIconColor).
+   An untagged folder keeps the blue icon. */
+.row.group[data-folder-tag] .row-icon {
+  color: var(--folder-icon);
 }
 
 .row.dragging {

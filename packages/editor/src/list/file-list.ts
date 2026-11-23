@@ -1,14 +1,14 @@
 import { icon } from "../app/icons"
 import { loadOpenGroups, loadRecent, loadRecentFolded, saveOpenGroups, saveRecent, saveRecentFolded } from "../app/prefs"
 import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
-import { TAG_COLORS, toggleTag, type TagColor } from "../library/tags"
+import { blockTag, TAG_COLORS, toggleTag, type TagColor } from "../library/tags"
 import { askName, askNotebook, askYes, type NewNotebook } from "./ask-dialog"
 import { changeText, rowTime } from "./date-text"
 import { displayPath, findItems, isFinding, type FoundItem } from "./find"
 import { DragMove, type DragItem } from "./list-drag"
 import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
 import { openedRecent, recentDiagramId, recentExists, removedRecent, shownRecent, type ShownRecent } from "./recent"
-import { el, indent, menuButton, tagDots, tintRow } from "./row-parts"
+import { el, folderIcon, indent, menuButton, tagDots, tintRow } from "./row-parts"
 import { ThumbQueue } from "./thumbs"
 import { markdownMenuItems } from "./markdown-menu"
 import { DiagramsPart, type DiagramsPartOptions } from "../diagrams/diagrams-part"
@@ -273,18 +273,20 @@ export class FileList {
     const diagrams = this.diagramsPart?.element() ?? null
     this.diagramsNode = diagrams
     if (diagrams) nodes.push(diagrams)
-    this.appendLevel(nodes, tree.groups, tree.files, 0)
+    this.appendLevel(nodes, tree.groups, tree.files, 0, null)
     if (tree.groups.length === 0 && tree.files.length === 0) nodes.push(el("p", "empty", "No PDFs yet. Tap Add PDF."))
     nodes.push(this.trashSection())
     this.rows.replaceChildren(...nodes)
   }
 
-  private appendLevel(out: HTMLElement[], groups: GroupNode[], files: FileInfo[], depth: number): void {
+  // `inherited` is the tag of the nearest open tagged folder above this level. An open tagged folder
+  // tints one block: its own row and every row inside it (unit 4.11, Q-A 2:10.2 lines 4 and 5).
+  private appendLevel(out: HTMLElement[], groups: GroupNode[], files: FileInfo[], depth: number, inherited: TagColor | null): void {
     for (const group of groups) {
-      out.push(this.groupRow(group, depth))
-      if (this.openGroups.has(group.id)) this.appendLevel(out, group.groups, group.files, depth + 1)
+      out.push(this.groupRow(group, depth, inherited))
+      if (this.openGroups.has(group.id)) this.appendLevel(out, group.groups, group.files, depth + 1, blockTag(group.tags, inherited))
     }
-    for (const file of files) out.push(this.fileRow(file, depth, null))
+    for (const file of files) out.push(this.fileRow(file, depth, null, false, inherited))
   }
 
   // ---- Rows ---------------------------------------------------------------
@@ -301,10 +303,11 @@ export class FileList {
     return row
   }
 
-  private groupRow(group: GroupNode, depth: number): HTMLElement {
+  private groupRow(group: GroupNode, depth: number, inherited: TagColor | null = null): HTMLElement {
     const open = this.openGroups.has(group.id)
     const row = this.baseRow("group", group.id, group.name, depth, group.id === this.selected ? " selected" : "")
-    tintRow(row, group.tags)
+    tintRow(row, group.tags, inherited)
+    folderIcon(row, group.tags)
     const main = el("button", "row-main")
     main.type = "button"
     const text = el("span", "row-text")
@@ -332,9 +335,10 @@ export class FileList {
   // A PDF row. `path` is the group path in a found list, else null.
   // `recent` is true for a row of the Recent part: the same row and the same
   // menu, plus "Remove from Recent".
-  private fileRow(file: FileInfo, depth: number, path: string | null, recent = false): HTMLElement {
+  // `inherited` is the tag of the open tagged folder that holds the row. Recent and a found list pass none.
+  private fileRow(file: FileInfo, depth: number, path: string | null, recent = false, inherited: TagColor | null = null): HTMLElement {
     const row = this.baseRow("file", file.id, file.name, depth, path === null || recent ? "" : " found")
-    tintRow(row, file.tags)
+    tintRow(row, file.tags, inherited)
     // WHY not the class "file": the steps of the browser checks find the row of
     // a PDF in the tree by `.row.file[data-name]`, and the Recent part shows
     // the same PDF a second time.
@@ -376,6 +380,7 @@ export class FileList {
     const group = item.group as NonNullable<FoundItem["group"]>
     const row = this.baseRow("group", group.id, group.name, 0, " found")
     tintRow(row, group.tags)
+    folderIcon(row, group.tags)
     const main = el("button", "row-main")
     main.type = "button"
     const text = el("span", "row-text")

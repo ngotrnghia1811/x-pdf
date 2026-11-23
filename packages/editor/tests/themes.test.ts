@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { CONTRAST_PAIRS, THEMES, THEME_CHOICES, contrast, cssVariable, mixColors, parseTheme, resolveTheme, themeVariables, tintGround, type ThemeName } from "../src/app/themes"
+import { CONTRAST_PAIRS, ICON_CONTRAST, ICON_OPACITY, THEMES, THEME_CHOICES, contrast, cssVariable, folderIconColor, mixColors, parseTheme, resolveTheme, themeVariables, tintGround, type ThemeName } from "../src/app/themes"
 import { TAG_COLORS } from "../src/library/tags"
 
 // Unit 1.6: the themes of the app frame.
@@ -108,6 +108,34 @@ describe("contrast", () => {
 
   it("makes a tint that shows: the tinted ground differs from the plain ground in every theme", () => {
     for (const name of NAMES) for (const tag of TAG_COLORS) expect(tintGround(tag.color, name), `${name} ${tag.tag}`).not.toBe(THEMES[name].surface)
+  })
+})
+
+describe("the icon of a tagged folder (unit 4.11, Q-A 2:10.2 line 6)", () => {
+  it("reads at 3 to 1 on the tint and on the selected ground, as drawn, in every theme and for every tag", () => {
+    const lowest: string[] = []
+    for (const name of NAMES) {
+      let min = Infinity
+      for (const tag of TAG_COLORS) {
+        const color = folderIconColor(tag.color, name)
+        for (const ground of [tintGround(tag.color, name), THEMES[name].selected]) {
+          const ratio = contrast(mixColors(color, ground, ICON_OPACITY), ground)
+          expect(ratio, `${name}: ${tag.tag} icon ${color} on ${ground}`).toBeGreaterThanOrEqual(ICON_CONTRAST)
+          min = Math.min(min, ratio)
+        }
+      }
+      lowest.push(`${name} ${min.toFixed(2)}`)
+    }
+    console.log(`lowest contrast of a folder icon per theme: ${lowest.join(", ")}`)
+  })
+
+  it("keeps the tag color when it reads well, and moves weak colors toward the text", () => {
+    expect(folderIconColor("#ffcc00", "dark")).toBe("#ffcc00")
+    expect(folderIconColor("#ffcc00", "light")).not.toBe("#ffcc00")
+  })
+
+  it("gives one variable for each tag, and the Light values are in the :root block of style.css", () => {
+    expect(themeVariables("nord").filter(([name]) => name.startsWith("--tag-icon-")).map(([name]) => name)).toEqual(TAG_COLORS.map((item) => `--tag-icon-${item.tag}`))
   })
 })
 

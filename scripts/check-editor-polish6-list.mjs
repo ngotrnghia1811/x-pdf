@@ -10,7 +10,7 @@ const waitReady = (page) => page.waitForSelector("body[data-ready='1']", { timeo
 
 // The color that a row shows now, as [r, g, b]. WHY a canvas: a browser serializes color-mix in
 // its own way, and a canvas turns each form into plain numbers.
-const pixelOf = (page, selector) =>
+export const pixelOf = (page, selector) =>
   page.evaluate((selector) => {
     const node = document.querySelector(selector)
     if (!node) return null
@@ -22,16 +22,16 @@ const pixelOf = (page, selector) =>
     return [...context.getImageData(0, 0, 1, 1).data]
   }, selector)
 
-const hexOf = (page, variable) => page.evaluate((variable) => getComputedStyle(document.documentElement).getPropertyValue(variable).trim(), variable)
-const rgbOf = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16))
-const mix = (top, ground, share) => top.map((value, i) => Math.round(value * share + ground[i] * (1 - share)))
-const near = (a, b, tolerance = 2) => a !== null && b !== null && b.every((value, i) => Math.abs((a[i] ?? 0) - value) <= tolerance)
+export const hexOf = (page, variable) => page.evaluate((variable) => getComputedStyle(document.documentElement).getPropertyValue(variable).trim(), variable)
+export const rgbOf = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16))
+export const mix = (top, ground, share) => top.map((value, i) => Math.round(value * share + ground[i] * (1 - share)))
+export const near = (a, b, tolerance = 2) => a !== null && b !== null && b.every((value, i) => Math.abs((a[i] ?? 0) - value) <= tolerance)
 const channel = (value) => {
   const v = value / 255
   return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
 }
 const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-const ratio = (a, b) => {
+export const ratio = (a, b) => {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (light + 0.05) / (dark + 0.05)
 }
@@ -129,9 +129,10 @@ export async function checkListLook(name, parent, shot, kit, makeContext) {
       }
       const plainFolder = await pixelOf(page, group("Tint plain"))
       const plainFile = await pixelOf(page, file("tint-plain"))
-      // A plain row has no background of its own (alpha 0), so the list ground shows.
-      const plainOk = plainFile !== null && plainFile[3] === 0
-      expect(failed.length === 0 && plainOk, `${name}: P6-19 ${label}: a tagged row has the tint of its first tag color, a plain row has none`, JSON.stringify({ failed, seen, plainFile, surface, share }))
+      // WHY the red tint: "tint-plain" lies inside the open red folder, so it shows the tint of that
+      // block (unit 4.11, Q-A 2:10.2 line 4). A plain row outside a block is in the steps P11-8 to P11-11.
+      const plainOk = near(plainFile, mix(rgbOf(TAGS.red), surface, share))
+      expect(failed.length === 0 && plainOk, `${name}: P6-19 ${label}: a tagged row has the tint of its first tag color, a plain PDF in the open tagged folder has the tint of the block`, JSON.stringify({ failed, seen, plainFile, surface, share }))
       // The folder "Tint plain" is selected now, so its ground is the selected gray.
       expect(near(plainFolder, selectedGray), `${name}: P6-20 ${label}: a selected folder shows the selected gray`, JSON.stringify({ plainFolder, selectedGray }))
 

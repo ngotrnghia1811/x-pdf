@@ -1,3 +1,5 @@
+import { TAG_COLORS } from "../library/tags"
+
 // The themes of the app frame (Q-A 13.4 line 5). Pure code: the unit tests
 // run the table and the contrast rule with no page.
 //
@@ -260,7 +262,10 @@ export function cssVariable(key: keyof ThemeColors): string {
 // The variables of a theme, ready for the root element.
 export function themeVariables(name: ThemeName): [string, string][] {
   const colors = THEMES[name]
-  return (Object.keys(colors) as (keyof ThemeColors)[]).filter((key) => key !== "scheme").map((key) => [cssVariable(key), colors[key]])
+  const own = (Object.keys(colors) as (keyof ThemeColors)[]).filter((key) => key !== "scheme").map((key): [string, string] => [cssVariable(key), colors[key]])
+  // The icon color of a tagged folder, one for each tag (unit 4.11, Q-A 2:10.2 line 6).
+  const icons = TAG_COLORS.map((item): [string, string] => [`--tag-icon-${item.tag}`, folderIconColor(item.color, name)])
+  return [...own, ...icons]
 }
 
 // ---- Contrast (WCAG 2) ---------------------------------------------------
@@ -299,6 +304,26 @@ export function mixColors(top: string, ground: string, share: number): string {
 export function tintGround(tagColor: string, theme: ThemeName): string {
   const colors = THEMES[theme]
   return mixColors(tagColor, colors.surface, Number.parseInt(colors.tintMix, 10) / 100)
+}
+
+// ---- The icon of a tagged folder (unit 4.11, Q-A 2:10.2 line 6) -------------
+
+// A graphic needs 3 to 1 against its ground (WCAG 1.4.11).
+export const ICON_CONTRAST = 3
+// WHY: the folder icon is drawn at 85 percent opacity (icons.ts), so it reads weaker than its color.
+export const ICON_OPACITY = 0.85
+
+// The icon color of a folder whose first tag has `tagColor`, in a theme. It is the tag color. A tag
+// color that reads too weak on the tinted row or on the selected row (yellow, for example) moves
+// toward the text color in steps of 5 percent, until the icon, as drawn, reads at 3 to 1 on both grounds.
+export function folderIconColor(tagColor: string, theme: ThemeName): string {
+  const colors = THEMES[theme]
+  const grounds = [tintGround(tagColor, theme), colors.selected]
+  for (let share = 0; share <= 1.0001; share += 0.05) {
+    const color = mixColors(colors.text, tagColor, Math.min(share, 1))
+    if (grounds.every((ground) => contrast(mixColors(color, ground, ICON_OPACITY), ground) >= ICON_CONTRAST)) return color
+  }
+  return colors.text
 }
 
 // The pairs of text and ground that the app draws. Each one must read at 4.5
