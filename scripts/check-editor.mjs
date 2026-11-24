@@ -297,11 +297,15 @@ const pdfDark = (page, n) =>
 // - A byte fetch of /files/<sha256> fails when it runs while step 12 or the
 //   picture step stops the hub. The fetch runs in the background, so the race
 //   is random. check-sync.mjs accepts the same browser lines.
+// - The page asks for /service-worker.js at start and when it comes to the front (unit 4.12
+//   part B, the update check of the build badge). The request fails while step 12 stops the
+//   hub. The page ignores the failure. WebKit prints it to the console.
 const isExpectedNetworkLog = (text, url) =>
   (/^Failed to load resource: the server responded with a status of 404/.test(text) && /\/files\/[0-9a-f]{64}$/.test(url)) ||
   (/^Failed to load resource: (the network connection was lost|Could not connect to the server)/.test(text) && /\/files\/[0-9a-f]{64}$/.test(url)) ||
   /^WebSocket connection to 'wss:\/\/[^']+\/sync\/[^']+' failed/.test(text) ||
-  (/\/log$/.test(url) && /Failed to load resource|Fetch API cannot load|Load failed/.test(text))
+  (/\/log$/.test(url) && /Failed to load resource|Fetch API cannot load|Load failed/.test(text)) ||
+  (/\/service-worker\.js\b/.test(`${url} ${text}`) && /Failed to load resource|Fetch API cannot load|Load failed/.test(text))
 
 const waitRendered = (page) => page.waitForSelector('.page[data-page="1"][data-rendered="1"]', { timeout: 20_000 })
 
