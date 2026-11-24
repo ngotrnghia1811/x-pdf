@@ -1379,7 +1379,8 @@ async function checkBrowser(name, launcher, launchOptions) {
     }
     // `X_PDF_CHECK_ONLY=visual-issues` runs the whole of unit 4.11: the visual issue tool here, then the
     // pen taps (pen-bars) and the tint (tint) below. The tool makes its own contexts, like the diagram steps.
-    if (process.env.X_PDF_CHECK_ONLY === "visual-issues") {
+    // `X_PDF_CHECK_ONLY=issue-picture` runs only the ink in the picture (P12, unit 4.12 part D).
+    if (process.env.X_PDF_CHECK_ONLY === "visual-issues" || process.env.X_PDF_CHECK_ONLY === "issue-picture") {
       await checkVisualIssues(name, browser, {
         expect,
         base: BASE,
@@ -1399,6 +1400,7 @@ async function checkBrowser(name, launcher, launchOptions) {
           },
         },
       })
+      if (process.env.X_PDF_CHECK_ONLY === "issue-picture") return
     }
     const context = await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 820, height: 1180 } })
     await context.addInitScript(READ_PIXELS)

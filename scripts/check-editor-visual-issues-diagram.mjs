@@ -5,6 +5,7 @@ import { fakeOpenChamber, makeMac, openApp, openDiagram, sceneOf, startBridge, s
 import { boardScene } from "./check-editor-diagram-tools.mjs"
 import { alive, client, hands, clientPath, pickTool, view } from "./check-editor-diagram-tools-kit.mjs"
 import { makeTapper } from "./check-editor-pen-bars.mjs"
+import { checkIssuePictureDiagram } from "./check-editor-issue-picture.mjs"
 import { INIT, ROUND, SIZES, centerOf, coveredControls, dragWith, editorCanvas, layerState, pictureDifference, pictureOf, rectOf, referenceShot, reportsOnHub, sleep, toastText, waitFor } from "./check-editor-visual-issues-kit.mjs"
 
 // The diagram steps of unit 4.11 (Q-A 2:10.2 line 1 and 2, Q-A 2:10.3 line 1 to 3):
@@ -134,6 +135,9 @@ export async function checkVisualIssuesDiagram(name, browser, ctx, problems, sho
         await waitFor(() => reportsOnHub(hubData).length === count + 1, 10_000)
         const stored = reportsOnHub(hubData).at(-1)?.report
         expect(toast === "Issue sent. Thank you." && stored?.screen === "Diagram view" && stored.comment === comment && stored.window.width === size.width, `${name}: P11-39 a report from the diagram view names the screen "Diagram view" (${sizeText})`, JSON.stringify({ toast, screen: stored?.screen }))
+
+        // P12-9 to P12-11: pen ink in the picture of a diagram (unit 4.12 part D).
+        await checkIssuePictureDiagram(name, page, ctx, sizeText)
 
         // P11-41: a pen tap with NO click runs the buttons of the floating bar of a diagram.
         {

@@ -699,6 +699,16 @@ A visual issue is a screen problem that you report with a picture and a comment 
   - The limit is 4 MB. The page shrinks the picture to 3/4, 1/2 and 1/3 until it fits.
   - `capture-area.ts` passes `imagePlaceholder` and `onImageErrorHandler`. WHY: one image that does not load must not stop the capture.
   - `capture-area.ts` moves the children of each scrolled box back by its scroll offset. WHY: html-to-image draws each box at scroll 0. The code is a copy of the openlab fix.
+  - The picture shows the PDF page, the ink and the diagram (unit 4.12 part D, Q-A 2:12.6). The cause of the fault was found in WebKit: the picture had a plain white page with no text and no ink.
+    - html-to-image copies each canvas into an `<img>` with a data address inside an SVG. WebKit loads and decodes these inner pictures AFTER the first draw of the SVG into a canvas. A draw at once shows no canvas. A draw 300 ms later shows all of them. Chromium shows them at once.
+    - `capture-settle.ts` draws the picture again every 150 ms until it stays the same for 450 ms. The longest wait is 4 s. The test is a hash of a 160 x 120 px copy.
+    - `capture-canvases.ts` counts the canvas copies and keeps the capture alive when `toDataURL` throws. A canvas that gives `data:,` (for example a canvas over the memory of an iPad) is painted straight from the live canvas onto the picture. WHY: the picture must hold the ink even when a copy fails. The painted canvas lies over the parts above it on the screen, in this rare case only.
+    - If a canvas cannot be read, it stays out of the picture. The editor still opens and the report still goes.
+  - Each capture writes ONE line of kind `issue-capture` to the client log (`logs/client.log` in the hub data folder). WHY: a script cannot run Safari on the iPad, so a fault there is read from the log.
+    - Fields: `area=<w>x<h> canvases=<copied> empty=<empty copies> repaired=<painted again> svg=<bytes of the SVG> bytes=<bytes of the PNG> draws=<draws> settled=<yes or no> ms=<time>`.
+    - `canvases` counts the canvases with pixels that html-to-image copied. A canvas of 0 x 0 px is not counted. `empty` counts the copies that came out empty.
+    - A plain white picture has a PNG of a few kB. A picture with the page and the ink has tens of kB. So `bytes` tells the two apart.
+    - A failed capture writes the line too, with `failed=<message>`. The 200 lines per hour cap of the client log stays.
 - The editor shows the picture, a red pen with an even width (the round-pen line of the ink), "Undo", "Clear" and a comment of 1 to 5,000 characters. The buttons are "Cancel" and "Send issue".
   - The red strokes merge into the PNG that is sent.
   - A sent report shows the toast "Issue sent. Thank you."
@@ -753,7 +763,8 @@ A visual issue is a screen problem that you report with a picture and a comment 
 ### Checks of the tool
 
 - `packages/hub/tests/visual-issues.test.ts` tests the routes and the store (see "Checks").
-- `X_PDF_CHECK_ONLY=visual-issues scripts/dev/cleanenv.sh pnpm check:editor` runs the browser steps P11-13 to P11-45 (see "Checks").
+- `X_PDF_CHECK_ONLY=visual-issues scripts/dev/cleanenv.sh pnpm check:editor` runs the browser steps P11-13 to P11-45 and P12-1 to P12-11 (see "Checks").
+- `X_PDF_CHECK_ONLY=issue-picture scripts/dev/cleanenv.sh pnpm check:editor` runs only the PDF steps P12-1 to P12-8. Add `X_PDF_CHECK_BROWSER=webkit` for one browser.
 
 ## The pen test
 
@@ -893,6 +904,9 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `packages/editor/tests/issue-queue.test.ts`: the outbox (send, wait, never lost, never sent twice, a refused report stays).
     - `packages/editor/tests/issue-panel.test.ts`: the panel of the Settings tab (the 5 s cache, a hub that is off, notes, resolve and the picture cache).
     - `packages/hub/tests/visual-issues.test.ts`: the routes and the store. It needs `X_PDF_DATA_DIR` with a temp folder. `packages/hub/tests/temp-data-dir.ts` fails the test when the variable is missing or names the real hub folder.
+  - The unit 4.12 tests (`packages/editor/tests/issue-capture.test.ts`) cover the picture of a visual issue (part D):
+    - `drawSettled` with a fake clock: it ends after 450 ms of quiet, it goes on while the picture changes, and it stops at 4 s. `hashBytes` tells one changed byte.
+    - `watchCopies`: it counts the copies and the empty copies, keeps the canvases that failed, turns a throw into an empty copy, and puts `toDataURL` back. `clipTo` cuts a box at the clip boxes.
   - The unit 4.12 tests (`packages/editor/tests/shape-resize.test.ts`) cover the resize after hold to shape:
     - The frame of a detected line, box and oval makes the same points again.
     - The dead zone of 4 screen px, the latch, the scale around the center, the ratio and the angle of a turned box and oval, the least size, and the corners of the live shape against the dense points of the saved shape.
@@ -1105,6 +1119,16 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - Each step ends with one undo, so the next steps find the same scene.
       - Old code (2ed2490): 10 steps fail in each browser, SR-1a, SR-1b, SR-2b, SR-3a, SR-3b, SR-4a, SR-4b, SR-5, SR-6 and SR-8a. The diagram steps 11c to 11g fail in each browser. The other steps pass because they check what did not change.
       - Pictures use `editor-<browser>-shape-resize-<NN>-<name>`: 01 snapped square, 02 grown, 03 shrunk, 04 saved, 05 circle grown, 06 oval shrunk, 07 line snapped, 08 line end moved, 09 and 10 the second device. The diagram pictures are `editor-<browser>-diagram-tools-05b-resize-box-live`, `05c-resize-line-live` and `05d-resize-after-shake`.
+    - Unit 4.12 part D runs P12-1 to P12-11 in both browsers (`scripts/check-editor-issue-picture.mjs`, Q-A 2:12.6). It is part of `X_PDF_CHECK_ONLY=visual-issues`. `X_PDF_CHECK_ONLY=issue-picture` runs the PDF steps alone.
+      - WHY it exists: the steps P11-20 and P11-29 took the area at the bottom right of page 1, which has no text and no ink. A plain white picture passed them (mean difference under 12 of 255).
+      - The steps P12-1 to P12-8 run at 1024 x 736 and 1590 x 1160 on a PDF with 40 pages. They scroll to page 3, draw a pen line, a highlighter stroke and a pen box that snaps, and take the picture of the page area.
+        - P12-1 and P12-2: the page holds 3 strokes and a box. The screenshot of the area has ink pixels (saturated) and text pixels (dark, no color) to count.
+        - P12-3 and P12-4: the picture holds at least 60 percent of the ink pixels and of the text pixels of the screenshot. P12-5: the size of the picture is the size of the area, and it takes under 30 s.
+        - P12-6: the capture writes ONE `issue-capture` line with the area, the canvases, the empty copies, the bytes and the time. The check reads the line in the page, as the diagram steps read the `pen-tap` lines.
+        - P12-7 and P12-8: a patched `toDataURL` gives `data:,` (P12-7) or throws (P12-8) for the page, ink and highlight canvases. The picture still holds the ink and the text. The log line counts the empty copies and the canvases that were painted again. The report goes to the hub, and its picture is over 20,000 bytes.
+      - The steps P12-9 to P12-11 run in a diagram (`checkIssuePictureDiagram`, called from `check-editor-visual-issues-diagram.mjs`). They draw two pen lines and a pen box that snaps, count the pixels of the pen color, take the picture, and check the log line. Undo takes the ink away.
+      - Old code (2ed2490): the picture of desktop WebKit has 0 ink pixels and 0 text pixels in a PDF (P12-3 and P12-4, both sizes) and in a diagram (P12-10, both sizes). P12-6 and P12-11 fail in both browsers (no log line). P12-7 fails in both browsers (no ink). P12-8 stops: the editor does not open ("The picture failed: canvas refused").
+      - Pictures use `editor-<browser>-visual-issues-<NN>-<name>`: 20 the picture of page 3 (the canvas of the editor), 21 the screen, 22 the picture with empty or throwing copies, 23 the picture of a diagram.
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -1329,6 +1353,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-pen-bars.mjs`: the steps P11-0 to P11-6 of unit 4.11 (pen taps with no click on the bars of a PDF). `makeTapper` counts the taps.
 - `scripts/check-editor-tint.mjs`: the steps P11-7 to P11-12 of unit 4.11 (the block tint and the folder icon).
 - `scripts/check-editor-shape-resize.mjs`: the steps SR-1 to SR-8 of unit 4.12 (the resize after hold to shape on a PDF). `check-editor-shape-resize-diagram.mjs` has the diagram steps 11c to 11h. The diagram tools check calls it.
+- `scripts/check-editor-issue-picture.mjs`: the steps P12-1 to P12-11 of unit 4.12 part D (the ink and the text in the picture of a visual issue). `checkVisualIssues` calls it for the PDF. The diagram steps run from `check-editor-visual-issues-diagram.mjs`.
 - `scripts/check-editor-visual-issues.mjs`: the steps P11-13 to P11-40 of unit 4.11 on the file list and the PDF view. `check-editor-visual-issues-kit.mjs` has its helpers. `check-editor-visual-issues-diagram.mjs` has the diagram steps P11-34b to P11-45.
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.
 - `packages/editor/tests/hand-items.ts`: element builders for the unit tests of the diagram tools.
@@ -1350,7 +1375,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/issues/`: the visual issue tool (unit 4.11).
   - `issue-model.ts`, `selection.ts`, `pen-sketch.ts`, `issue-queue.ts`: the sizes and words, the drag rules, the red pen strokes and the outbox rule. Pure code.
   - `issue-store.ts`: the IndexedDB outbox. `issue-api.ts`: the calls to the hub routes.
-  - `capture-area.ts`: the picture with html-to-image, loaded at the first tap. `issue-editor.ts`: the editor dialog. `issue-toast.ts`: the toast.
+  - `capture-area.ts`: the picture with html-to-image, loaded at the first tap, and the `issue-capture` log line. `capture-settle.ts`: the draw that waits until the picture stops changing (pure). `capture-canvases.ts`: the count of the canvas copies, the paint of an empty copy from the live canvas, and `clipTo` (the count and `clipTo` are pure). `issue-editor.ts`: the editor dialog. `issue-toast.ts`: the toast.
   - `reporter.ts`: the round button, the dim layer and the flow. `issues-section.ts`: the panel and the Settings tab.
 - `packages/editor/src/settings/`: the Settings window and its sections. `settings-filter.ts` is the search rule. Pure code. `toolbar-section.ts`: the section Toolbar.
   - `toolbar-drag.ts`: mouse and long-press touch moves within the Toolbar parts or between them.
