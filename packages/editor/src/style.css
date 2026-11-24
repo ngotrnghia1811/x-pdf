@@ -2260,6 +2260,35 @@ button,
 .bar-right { margin-left: auto; justify-content: flex-end; }
 .bar-right .sync-status { flex: 0 0 auto; }
 
+/* The build commit at the right end of each top bar (unit 4.12 part B, Q-A 2:14.3). Small and gray.
+   It is no button. It turns orange when a newer build waits. */
+.build-badge {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 0 0.5rem;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* A badge that wraps to a row of its own in the PDF bar sits at the right end. */
+.build-badge[data-row="own"] { margin-left: auto; }
+/* WHY not --warning: that color is amber or yellow in most themes. The user asked for orange.
+   WHY not light-dark(): the build tool rewrites it and the color is lost. The rule picks
+   a dark orange for the light themes and a light orange for the dark themes. */
+:root { --update-ink: #a63f00; }
+:root[data-theme="dark"],
+:root[data-theme="solarized-dark"],
+:root[data-theme="nord"],
+:root[data-theme="high-contrast"] { --update-ink: #ff9f4a; }
+.build-badge[data-update="ready"] {
+  color: var(--update-ink);
+  font-weight: 600;
+}
+
 .toolbar-part-title { margin: 1rem 0 0.25rem; font-size: 1rem; }
 .toolbar-part-rows { min-height: 2.75rem; background: var(--surface); }
 .toolbar-line { gap: 0; padding: 0; flex-wrap: nowrap; }

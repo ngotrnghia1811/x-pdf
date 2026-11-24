@@ -1,5 +1,7 @@
 import "./style.css"
 import { loadToolbarOrder, saveToolbarOrder, loadFloatingPrefs, saveFloatingPrefs } from "./app/prefs"
+import { setBuildUpdate, startBuildBadge } from "./app/build-badge"
+import { watchUpdate } from "./app/build-update"
 import { clientLog, startClientLog } from "./app/client-log-setup"
 import { installPenTap } from "./input/pen-tap-dom"
 import { IssueApi } from "./issues/issue-api"
@@ -118,10 +120,23 @@ async function serviceWorkerBuilds(): Promise<string[]> {
 
 async function boot(): Promise<void> {
   const mac = host()
+  startBuildBadge(message)
   // WHY only in a build: the dev server of Vite has no service worker file.
-  // WHY not in the Mac app: the app has its files on its own disk.
+  // WHY not in the Mac app: the app has its files on its own disk. So the Mac app never shows "update ready".
   if (!mac && import.meta.env.PROD && "serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch((error: unknown) => message(`Offline use is off: ${errorText(error)}`))
+    navigator.serviceWorker
+      .register("/service-worker.js", { scope: "/" })
+      .then((registration) => {
+        // WHY only a mark: a waiting build must never reload the page or drop a stroke (Q-A 2:14.3).
+        // The badge turns orange, and the user closes x-pdf fully and opens it again.
+        const watch = watchUpdate(navigator.serviceWorker, registration, setBuildUpdate)
+        watch.check()
+        // WHY: a Home Screen app stays open for days. A look when it comes back finds a new build soon.
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") watch.check()
+        })
+      })
+      .catch((error: unknown) => message(`Offline use is off: ${errorText(error)}`))
   }
   if (!mac) await askPersist()
   const config = mac ? await mac.config() : null

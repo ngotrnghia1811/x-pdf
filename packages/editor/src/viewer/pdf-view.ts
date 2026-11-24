@@ -1,3 +1,4 @@
+import { makeBuildBadge } from "../app/build-badge"
 import { icon } from "../app/icons"
 import type { PinStore } from "../app/pins"
 import { saveToolPrefs, type ToolPrefs, type ViewState } from "../app/prefs"
@@ -175,6 +176,8 @@ export class PdfView implements ViewInputHost {
         pins: options.pins,
         status: options.statusElement,
         settings: options.settingsButton,
+        // WHY: the iPad user must see which build runs (Q-A 2:12.1, Q-A 2:14.3). Only the top bar has it.
+        badge: makeBuildBadge(),
       },
       {
         picture: () => this.pictures.pick(),

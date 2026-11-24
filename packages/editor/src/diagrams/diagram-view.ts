@@ -1,3 +1,4 @@
+import { makeBuildBadge, watchBuildBadge } from "../app/build-badge"
 import { clientLog } from "../app/client-log-setup"
 import { testHooks } from "../app/test-hooks"
 import { FingerTaps, MULTI_TAP_GAP_MS } from "../input/finger-taps"
@@ -85,7 +86,10 @@ export class DiagramView {
     this.saveButton.type = "button"
     this.saveButton.dataset["action"] = "diagram-save"
     this.saveButton.addEventListener("click", () => void this.saveNow())
-    bar.append(back, this.title, this.status, this.saveButton)
+    // WHY at the right end: the iPad user must see which build runs (Q-A 2:12.1, Q-A 2:14.3).
+    const badge = makeBuildBadge()
+    bar.append(back, this.title, this.status, this.saveButton, badge)
+    watchBuildBadge(badge, bar)
 
     this.clash = el("div", "diagram-clash")
     this.clash.hidden = true

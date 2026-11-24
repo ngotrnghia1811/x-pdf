@@ -44,6 +44,7 @@ import { checkShapeResize } from "./check-editor-shape-resize.mjs"
 import { offlineContext } from "./check-editor-polish6.mjs"
 import { checkDiagrams } from "./check-editor-diagrams.mjs"
 import { checkDiagramTools } from "./check-editor-diagram-tools.mjs"
+import { checkBuildBadge, checkBuildBadgeDiagram, checkBuildBadgeFake } from "./check-editor-build-badge.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -1402,6 +1403,7 @@ async function checkBrowser(name, launcher, launchOptions) {
       })
       if (process.env.X_PDF_CHECK_ONLY === "issue-picture") return
     }
+
     const context = await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 820, height: 1180 } })
     await context.addInitScript(READ_PIXELS)
     const page = await context.newPage()
@@ -1507,6 +1509,25 @@ async function checkBrowser(name, launcher, launchOptions) {
     if (process.env.X_PDF_CHECK_ONLY === "shape-resize") {
       await checkShapeResize(name, page, shot, kit)
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
+    // `X_PDF_CHECK_ONLY=build-badge` runs the build commit on the top bar of unit 4.12 part B alone.
+    // The list, PDF and real worker steps run on this page. The fake worker steps and the diagram
+    // steps make their own contexts. WHY after the page steps: they add a PDF and a fake Mac to the
+    // hub, and step 1 of the page needs an empty list. The full check runs the fake worker steps only.
+    if (process.env.X_PDF_CHECK_ONLY === "build-badge") {
+      await checkBuildBadge(name, page, shot, kit, { distDir: DIST_DIR })
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      const badgeContext = {
+        expect,
+        base: BASE,
+        hubHttp: `http://127.0.0.1:${HTTP_PORT}`,
+        hubWs: `ws://127.0.0.1:${HTTP_PORT}/sync`,
+        shotFile: (label) => path.join(LOG_DIR, `editor-${name}-${label}.png`),
+        kit,
+      }
+      await checkBuildBadgeFake(name, browser, badgeContext)
+      await checkBuildBadgeDiagram(name, browser, badgeContext)
       return
     }
 
@@ -2041,6 +2062,13 @@ async function checkBrowser(name, launcher, launchOptions) {
     // ---- Unit 4.12 --------------------------------------------------------------
 
     await checkShapeResize(name, page, shot, kit)
+    await checkBuildBadge(name, page, shot, kit, { distDir: DIST_DIR })
+    await checkBuildBadgeFake(name, browser, {
+      expect,
+      base: BASE,
+      shotFile: (label) => path.join(LOG_DIR, `editor-${name}-${label}.png`),
+      kit,
+    })
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
@@ -2052,7 +2080,7 @@ async function checkBrowser(name, launcher, launchOptions) {
 }
 
 // The helpers that the steps of the other check files use.
-const kit = { readPixelsScript: READ_PIXELS, expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, rowMenu, touchDragRow, mouseDragRow, tapSlider, logDir: LOG_DIR, hubDataDir: () => dataDir }
+const kit = { readPixelsScript: READ_PIXELS, expect, skip: (label, why) => report("SKIP", label, why), drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, rowMenu, touchDragRow, mouseDragRow, tapSlider, logDir: LOG_DIR, hubDataDir: () => dataDir }
 
 // ---- Main ------------------------------------------------------------------------
 

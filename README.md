@@ -79,6 +79,22 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The part hides while the search box has text or a color filter is on. It also takes no space when the list is empty.
     - The Trash is a part at the bottom of the same list, not a separate view. The Recent part stays at the top when the Trash is open.
   - New PDFs go to the selected group. On a Mac you can also drag a PDF onto the window.
+- Build version on the top bar (unit 4.12 part B, Q-A 2:12.1, Q-A 2:14.3):
+  - A small gray text at the right end of the top bar shows the commit of the build, for example `414cbbd`.
+    - It shows on the file list, in a PDF and in a diagram, on the Macs and on the iPads.
+    - It is a plain text, not a button. A tap on it shows its sentence in a toast and does nothing else.
+    - The folded bar of a PDF and the floating bar have no version text.
+  - When a newer build waits on the iPad, the text turns orange and reads `414cbbd, update ready`.
+    - Close x-pdf fully and open it again. The new build loads at the next open.
+    - The page never reloads by itself, and it never drops a stroke. The old build keeps running until you close it.
+    - The page looks for a new build when it opens and each time it comes back to the front.
+    - The Mac app has no service worker. It gets a new build with each install, so it shows only the commit.
+  - The text never pushes a button off the bar.
+    - In the PDF bar the text is the last item. A full row sends it to a row of its own at the right end. No button changes its row.
+    - In the file list bar and the diagram bar the text hides when it does not fit. No button moves.
+    - On a row with room the buttons of the right group move left by the width of the text.
+  - The code is `app/build-badge.ts` (the element, its fit and its toast) and `app/build-update.ts` (pure: the text and the watch of the service worker registration).
+    - A first visit has no older worker. The first worker passes through "waiting" for a moment, and the watch ignores it.
 - PDF view:
   - The stylus draws on the iPads. One or two fingers scroll. Two fingers zoom when their distance changes by 8 percent or more. Touches do nothing while the pen is down (Q-A 17.6).
     - When one finger lifts, the zoom ends and the other finger scrolls. A pinch never starts a fling (Q-A 25.5).
@@ -365,6 +381,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 ### What works offline
 
 - A service worker keeps the files of the page. The page opens with no server after one visit.
+  - A new build waits in the background. It has no `skipWaiting`, so an open page keeps the files of its own build. See "Build version on the top bar".
 - IndexedDB keeps the PDFs, the file list and the ink. You can open and edit every PDF with no server.
 - The page asks Safari to keep the data for good. Settings, Storage shows the result and the used and free storage.
   - The Noto Sans font is part of the offline app cache.
@@ -1119,6 +1136,15 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - Each step ends with one undo, so the next steps find the same scene.
       - Old code (2ed2490): 10 steps fail in each browser, SR-1a, SR-1b, SR-2b, SR-3a, SR-3b, SR-4a, SR-4b, SR-5, SR-6 and SR-8a. The diagram steps 11c to 11g fail in each browser. The other steps pass because they check what did not change.
       - Pictures use `editor-<browser>-shape-resize-<NN>-<name>`: 01 snapped square, 02 grown, 03 shrunk, 04 saved, 05 circle grown, 06 oval shrunk, 07 line snapped, 08 line end moved, 09 and 10 the second device. The diagram pictures are `editor-<browser>-diagram-tools-05b-resize-box-live`, `05c-resize-line-live` and `05d-resize-after-shake`.
+    - Unit 4.12 part B runs B1 to B5 in both browsers (`scripts/check-editor-build-badge.mjs`, Q-A 2:14.3). Run alone with `X_PDF_CHECK_ONLY=build-badge scripts/dev/cleanenv.sh pnpm check:editor`. The full check runs the list, PDF and fake worker steps. The diagram steps run only with `X_PDF_CHECK_ONLY=build-badge`.
+      - B1 (list, PDF, diagram, at 1024 x 736 and 1590 x 1160): the badge shows the commit of `git rev-parse --short HEAD`, small and gray, at the right end, as the last item of the bar. It is a `span` with no button role, tab stop or action. No bar button is cut, moved to another row or outside the window.
+        - The check builds from a tree with changes, so the text is `<commit> with changes`. That text is longer than the real one. It makes the fit harder.
+      - B3: a tap on the badge shows the sentence "Build ..." in the toast and changes nothing else. B4: the folded bar has no badge and the unfolded bar has it again.
+      - B5: a real service worker. The step changes the bytes of `dist/service-worker.js`, asks the browser to update, and puts the file back. The new worker waits, the badge is orange and reads `<commit>, update ready`, and the page does not reload (a marker in the page stays). It runs in WebKit and in Chromium.
+      - B2 (fake worker, every browser): an init script gives `navigator.serviceWorker` a fake registration, so the page code of `main.ts` and `watchUpdate` run for real. No update at start is gray. A new worker that installs, or one that waits at start, is orange. The first worker of a first visit is never orange. A return to the front calls `update()`.
+      - The label of the orange text is `Build <commit>, update ready. Close x-pdf fully and open it again.` The text is orange (red above green above blue by at least 80).
+      - Old code (414cbbd): every step fails, because no badge exists.
+      - Pictures use `editor-<browser>-build-badge-<NN>-<name>`: 01 list, 02 PDF, 03 and 04 orange with the real worker, 05 to 07 orange with the fake worker, 08 and 09 diagram.
     - Unit 4.12 part D runs P12-1 to P12-11 in both browsers (`scripts/check-editor-issue-picture.mjs`, Q-A 2:12.6). It is part of `X_PDF_CHECK_ONLY=visual-issues`. `X_PDF_CHECK_ONLY=issue-picture` runs the PDF steps alone.
       - WHY it exists: the steps P11-20 and P11-29 took the area at the bottom right of page 1, which has no text and no ink. A plain white picture passed them (mean difference under 12 of 255).
       - The steps P12-1 to P12-8 run at 1024 x 736 and 1590 x 1160 on a PDF with 40 pages. They scroll to page 3, draw a pen line, a highlighter stroke and a pen box that snaps, and take the picture of the page area.
@@ -1352,6 +1378,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point. `penTap` sends no click when `click` is false (unit 4.11).
 - `scripts/check-editor-pen-bars.mjs`: the steps P11-0 to P11-6 of unit 4.11 (pen taps with no click on the bars of a PDF). `makeTapper` counts the taps.
 - `scripts/check-editor-tint.mjs`: the steps P11-7 to P11-12 of unit 4.11 (the block tint and the folder icon).
+- `packages/editor/src/app/build-badge.ts`: the build commit on the top bar (the element, its fit and its toast). `build-update.ts` is the pure part: the text and the watch of the service worker registration (unit 4.12 part B).
+- `scripts/check-editor-build-badge.mjs`: the steps B1 to B5 of unit 4.12 part B (the build commit on the list bar, the PDF bar and the diagram bar, and the orange `update ready`).
 - `scripts/check-editor-shape-resize.mjs`: the steps SR-1 to SR-8 of unit 4.12 (the resize after hold to shape on a PDF). `check-editor-shape-resize-diagram.mjs` has the diagram steps 11c to 11h. The diagram tools check calls it.
 - `scripts/check-editor-issue-picture.mjs`: the steps P12-1 to P12-11 of unit 4.12 part D (the ink and the text in the picture of a visual issue). `checkVisualIssues` calls it for the PDF. The diagram steps run from `check-editor-visual-issues-diagram.mjs`.
 - `scripts/check-editor-visual-issues.mjs`: the steps P11-13 to P11-40 of unit 4.11 on the file list and the PDF view. `check-editor-visual-issues-kit.mjs` has its helpers. `check-editor-visual-issues-diagram.mjs` has the diagram steps P11-34b to P11-45.

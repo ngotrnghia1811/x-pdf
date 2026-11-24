@@ -1,3 +1,4 @@
+import { makeBuildBadge, watchBuildBadge } from "../app/build-badge"
 import { icon } from "../app/icons"
 import { loadOpenGroups, loadRecent, loadRecentFolded, saveOpenGroups, saveRecent, saveRecentFolded } from "../app/prefs"
 import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
@@ -73,6 +74,7 @@ export class FileList {
   private readonly tree: HTMLElement
   private readonly rows: HTMLElement
   private readonly header: HTMLElement
+  private readonly badge: HTMLElement
   private readonly targetLine: HTMLElement
   private readonly importNote: HTMLElement
   private readonly search: HTMLInputElement
@@ -134,7 +136,11 @@ export class FileList {
       add.hidden = true
       header.append(plus, add)
     } else header.append(add, notebook)
-    header.append(newGroup, settingsButton(() => actions.openSettings()))
+    // WHY at the right end: the iPad user must see which build runs (Q-A 2:12.1, Q-A 2:14.3).
+    // The sync status comes later (showStatus) and moves the badge behind itself.
+    this.badge = makeBuildBadge()
+    header.append(newGroup, settingsButton(() => actions.openSettings()), this.badge)
+    watchBuildBadge(this.badge, header)
     this.header = header
 
     const find = el("div", "find-bar")
@@ -219,7 +225,8 @@ export class FileList {
 
   // Shows the sync status at the end of the top bar.
   showStatus(element: HTMLElement): void {
-    this.header.append(element)
+    // The badge stays the last item of the bar (Q-A 2:14.3 line 1).
+    this.header.append(element, this.badge)
   }
 
   // The selected group, or null for the top level.

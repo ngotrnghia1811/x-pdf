@@ -1,3 +1,4 @@
+import { requestFit, watchBuildBadge } from "../app/build-badge"
 import { icon, type IconName } from "../app/icons"
 import { addPin, removePin, type PinResult, type PinStore } from "../app/pins"
 import { colorName } from "../app/presets"
@@ -63,6 +64,9 @@ export interface ToolbarConfig {
   // True when no tool of the bar is on, so no tool button shows as pressed.
   // The diagram view starts idle and Excalidraw has its own tool (Q-A 2:3.3).
   idle?: boolean
+  // The build commit (unit 4.12 part B, Q-A 2:14.3). Only the top bar of a PDF gets it.
+  // It sits at the right end of the right group and hides before any button moves.
+  badge?: HTMLElement
 }
 
 function button(name: string, className: string, iconName: IconName | null): HTMLButtonElement {
@@ -107,6 +111,7 @@ export class Toolbar {
   private floating: readonly ToolbarButtonId[] | undefined
   private readonly context: BarContext | undefined
   private idle: boolean
+  private readonly badge: HTMLElement | undefined
   private sizePopup: HTMLElement | null = null
   private stopSizePopup: (() => void) | null = null
 
@@ -125,6 +130,8 @@ export class Toolbar {
     this.idle = config.idle ?? false
     const bar = document.createElement("header")
     bar.className = this.floating ? "floating-tools" : "view-bar"
+    this.badge = this.floating ? undefined : config.badge
+    if (this.badge) watchBuildBadge(this.badge, bar)
     const put = (part: BarPart, el: HTMLElement): HTMLElement => {
       this.parts.set(part, [...(this.parts.get(part) ?? []), el])
       bar.append(el)
@@ -564,7 +571,13 @@ export class Toolbar {
         for (const id of this.order[part]) append(group, id)
         groups.push(group)
       }
+      // WHY the last item of the bar: it is at the right end at every width, and it is the item
+      // that wraps to a row of its own when the row is full. So no button changes its row.
+      // It is no part of the order that Settings, Toolbar sets (Q-A 2:14.3 line 1).
+      if (this.badge) groups.push(this.badge)
     }
     this.element.replaceChildren(...groups)
+    // WHY: the new groups can change the rows. The fit shows or hides the badge again.
+    if (this.badge) requestFit(this.badge)
   }
 }

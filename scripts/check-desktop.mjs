@@ -515,6 +515,23 @@ async function main() {
   // 1b. Unit 4.11: the round button "Report a visual issue" works under the policy of the app.
   await checkDesktopVisualIssues(A, { expect, shot })
 
+  // 1c. Unit 4.12 part B (Q-A 2:14.3): the Mac app shows the build commit at the right end of the top bar.
+  // It never shows "update ready", because the Mac app has no service worker. It gets a new build with each install.
+  const badge1c = await a.evaluate(() => {
+    const bar = document.querySelector(".list-bar")
+    const badge = bar?.querySelector(".build-badge")
+    if (!bar || !badge) return null
+    const box = badge.getBoundingClientRect()
+    const barBox = bar.getBoundingClientRect()
+    return { text: badge.textContent, update: badge.dataset.update ?? null, shown: badge.offsetParent !== null, last: badge.parentElement?.lastElementChild === badge, gap: barBox.right - box.right }
+  })
+  const head1c = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf-8" }).trim()
+  expect(
+    Boolean(badge1c) && badge1c.shown && badge1c.last && badge1c.update === null && badge1c.text.startsWith(head1c) && badge1c.gap <= 40,
+    "1c the Mac app shows the build commit at the right end of the list bar, with no update mark",
+    JSON.stringify(badge1c),
+  )
+
   // 2. A PDF copied into a subfolder shows in A, and the hub gets its bytes.
   mkdirSync(path.join(A.folder, "Inbox"))
   copyFileSync(samples.inbox, path.join(A.folder, "Inbox", "Report.pdf"))
