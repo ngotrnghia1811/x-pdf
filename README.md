@@ -1168,7 +1168,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
       - B5: a real service worker. The step changes the bytes of `dist/service-worker.js`, asks the browser to update, and puts the file back. The new worker waits, the badge is orange and reads `<commit>, update ready`, and the page does not reload (a marker in the page stays). It runs in WebKit and in Chromium.
       - B2 (fake worker, every browser): an init script gives `navigator.serviceWorker` a fake registration, so the page code of `main.ts` and `watchUpdate` run for real. No update at start is gray. A new worker that installs, or one that waits at start, is orange. The first worker of a first visit is never orange. A return to the front calls `update()`.
       - The label of the orange text is `Build <commit>, update ready. Close x-pdf fully and open it again.` The text is orange (red above green above blue by at least 80).
-      - Three older steps know the badge since the first full run (unit 4.12):
+      - The first full run of unit 4.12 showed three faults in the checks. Each is fixed:
         - B1 taps Back first when a PDF is open, because the full check runs it after the steps that leave a PDF open.
         - P4-8 (`check-editor-polish4.mjs`) waits two frames after a resize. It expects the Right part to end where the badge starts when both share a row. WHY: the badge ends the bar, so the Right part moves left by the width of the badge.
         - The console check of `check-editor.mjs` accepts a failed request of `/service-worker.js`. WHY: the update check runs while step 12 stops the hub, and WebKit prints that to the console.
