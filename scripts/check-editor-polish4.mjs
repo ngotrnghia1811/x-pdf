@@ -217,10 +217,18 @@ export async function checkPolish4(name, page, shot, kit) {
   if (await isShown(page, '.tool-panel')) await page.click('[data-action="tool-panel"]')
   for (const size of [{ width: 768, height: 1024 }, { width: 1180, height: 820 }]) {
     await page.setViewportSize(size)
+    // WHY two frames: the build badge fits its row one frame after a resize (unit 4.12 part B). A scan before it sees the row of the old size.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const scan = await page.evaluate(SCAN, { root: ".view-bar", touch: true })
     const rowCount = await page.evaluate(() => new Set([...document.querySelectorAll('.view-bar button')].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().top))).size)
     const right = await page.locator('.bar-right').boundingBox()
-    expect(scan.pairs.length === 0 && rowCount <= 2 && Math.abs(right.x + right.width - size.width) < 16, `${name}: P4-8 default toolbar has no overlap in at most 2 rows at ${size.width} px, with the Right part at the end`, JSON.stringify({ scan, rowCount, right }))
+    // WHY the badge: it is the last item of the bar (unit 4.12 part B, Q-A 2:14.3). On a row that it shares with the Right part, the Right part ends where the badge starts. On a row of its own the Right part ends at the window edge.
+    const badge = await page.evaluate(() => {
+      const el = document.querySelector(".view-bar .build-badge")
+      return el && !el.hidden ? { left: el.getBoundingClientRect().left, own: el.dataset.row === "own" } : null
+    })
+    const end = badge && !badge.own ? badge.left : size.width
+    expect(scan.pairs.length === 0 && rowCount <= 2 && Math.abs(right.x + right.width - end) < 16, `${name}: P4-8 default toolbar has no overlap in at most 2 rows at ${size.width} px, with the Right part at the end`, JSON.stringify({ scan, rowCount, right }))
     if (size.width === 768) await shot(page, "polish4-toolbar-768")
   }
   // A long PDF result list mounts only the rows near the scroll position.

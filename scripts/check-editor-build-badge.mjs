@@ -247,6 +247,8 @@ export async function checkBuildBadge(name, page, shot, kit, options = {}) {
   const head = await gitHead()
 
   // B-1. The list bar at both sizes.
+  // WHY the back tap: the full check runs this after the steps that leave a PDF open.
+  if (!(await page.locator(".list-bar").first().isVisible())) await page.click('.view-bar [data-action="back"]')
   await page.waitForSelector(".list-bar", { state: "visible" })
   for (const size of SIZES) {
     await page.setViewportSize({ width: size.width, height: size.height })
