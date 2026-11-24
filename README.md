@@ -186,6 +186,31 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
       - It works with the pen, the highlighter line and the mouse. It works in a diagram too (see "Diagrams").
       - The code is `ink/shape-resize.ts` (pure) and `LiveStroke.reshape`. A move before the snap costs no new work.
     - If no shape fits, nothing changes. The detector refuses writing, zigzags, scribbles, spirals and half circles. A missed shape costs less than a false shape.
+    - Why a hold did not snap (unit 4.12 part C, Q-A 2:12.4 "also sometime the snapping does not work?", Q-A 2:14.4): x-pdf writes one line in the hub log for each hold that does not snap. A diagram writes the same lines.
+      - The line has the kind `shape-miss`. For example `shape-miss pen size=158x158 rule=box-error value=12% limit=6.5% also=oval-error:14.1%/6%`.
+        - The hub log is `~/Library/Application Support/x-pdf/hub/logs/client.log`. The client log keeps its cap of 200 lines for each hour.
+      - `pen` or `highlighter` is the tool. `size` is the width and the height of the stroke in screen px.
+      - `rule` names the rule that refused the stroke. `value` is the number that the stroke had. `limit` is the number that the rule allows.
+        - Many rules can refuse one stroke. The line shows the rule that came nearest to a pass: the smallest value divided by its limit, or the limit divided by the value for a rule with a lowest limit.
+        - `also` shows the nearest oval rule when a box rule shows, and the nearest box rule when an oval rule shows. WHY: the stroke can be a box or an oval, and the rule to change depends on which one you meant.
+        - A rule with no number (`box-degenerate`, `oval-fit`, `no-scale`) shows `rule=<id>` only.
+      - A pen that moves after a pause writes `rule=hold-moved value=<moved>px limit=4px paused=<ms>ms shape=<kind or none>`.
+        - The pen was still for 300 ms or more, then it moved more than 4 px. The 4 px move starts the hold timer again, so the stroke does not snap.
+        - `shape` is the kind that the stroke looked like at that moment (`box`, `ellipse`, `line`) or `none`. A line with `shape=none` is a pause in a plain stroke.
+        - It writes once for each stroke. A stroke with no such pause writes nothing, so normal writing does not fill the log.
+      - A hold that snaps writes no line.
+      - No snap limit changed with this unit. After your try, aki-main reads the log and proposes one rule change with the numbers.
+      - The rule ids, with the unit of `value` and `limit`:
+        - `few-points` (points, lowest 3) and `no-scale` (the view has no size).
+        - `path-short` (px, lowest 40): the whole path is shorter than the smallest shape.
+        - `line-short` (px, lowest 40): the two ends are closer than the smallest shape. `line-bow` (percent of the chord, highest 6 or 16 px): a point is too far from the line. `line-path` (times the chord, highest 1.15): the path is much longer than the chord.
+        - `close-gap` (percent of the path, highest 20): the end is far from the start.
+        - `turns-low` and `turns-high` (turns around the center, lowest 0.85 and highest 1.4): a half circle or a spiral.
+        - `box-sides` (points on the side with the fewest, lowest 2). `box-error` (percent, highest 6.5). `box-size` (px, lowest 40). `box-aspect` (percent, lowest 10). `box-degenerate` (the points have no area).
+        - `oval-fit` (no oval fits). `oval-error` (percent, highest 6). `oval-size` (px, lowest 40). `oval-aspect` (percent, lowest 10).
+        - `hold-moved` (px, highest 4).
+      - The highlighter tries only a line, so its lines have `line-` rules. A highlighter loop shows `line-short`.
+      - The code is `ink/shape-miss.ts` (the rules and the text), `explainShape` in `ink/shape-detect.ts` and `ink/shape-log.ts` (the log). `detectShape` and `explainShape` use one code path, so a stroke that snaps never writes a line.
     - A line within 3 degrees of horizontal or vertical snaps to it on the screen. A box or an oval within 3 degrees of the axes snaps too. A turned box stays turned.
     - The highlighter makes only a straight line. A highlighter circle stays as drawn. Use it to mark one line of text.
     - The mouse on a Mac works the same way, with the button held still. There is no shape tool.
@@ -508,7 +533,7 @@ The file list shows the oc2 project diagrams of the Macs. You view and edit them
     - A pen shape goes whole in both modes when the rub touches its outline. A rub inside an empty box leaves the box.
     - A scribble over hand lines removes them and itself, with the rule of a PDF (`ink/scribble-erase.ts`, `scribbledIds`). A scribble over nothing stays as a hand line.
     - WHY NEVER, then one change: the eraser updates the scene while you rub, then it goes back and applies the result at pen up. So one Undo brings back every hand line of the rub.
-  - Hold to shape: a hold at the end of a line makes a normal Excalidraw element (a `line` of two points, a `rectangle` or an `ellipse`, `hand-shape.ts`). Keep the pen down after the snap and move it: the shape grows, shrinks or follows the pen like on a PDF (unit 4.12, `ink/shape-resize.ts`). The layer shows it live and the lift writes one element. After the lift you can move and resize it with the handles. It carries the mark `customData.xPdfPenShape`, so the x-pdf eraser can remove it. A shape from before this mark (2026-11-22) has no mark: delete it with select and Delete.
+  - Hold to shape: a hold at the end of a line makes a normal Excalidraw element (a `line` of two points, a `rectangle` or an `ellipse`, `hand-shape.ts`). Keep the pen down after the snap and move it: the shape grows, shrinks or follows the pen like on a PDF (unit 4.12, `ink/shape-resize.ts`). The layer shows it live and the lift writes one element. A hold that does not snap writes the same `shape-miss` lines as on a PDF (see "Hold to shape"). After the lift you can move and resize it with the handles. It carries the mark `customData.xPdfPenShape`, so the x-pdf eraser can remove it. A shape from before this mark (2026-11-22) has no mark: delete it with select and Delete.
   - Lasso: a loop picks every element that it touches, with the "any part" rule of a PDF (`hand-lasso.ts`). A box is picked by its outline. Then the Excalidraw selection tool is on, and its handles move, resize and delete the picked parts.
   - Undo and redo cover every tool line, because each result is one Excalidraw history step.
 - Save:
@@ -1143,8 +1168,19 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
       - B5: a real service worker. The step changes the bytes of `dist/service-worker.js`, asks the browser to update, and puts the file back. The new worker waits, the badge is orange and reads `<commit>, update ready`, and the page does not reload (a marker in the page stays). It runs in WebKit and in Chromium.
       - B2 (fake worker, every browser): an init script gives `navigator.serviceWorker` a fake registration, so the page code of `main.ts` and `watchUpdate` run for real. No update at start is gray. A new worker that installs, or one that waits at start, is orange. The first worker of a first visit is never orange. A return to the front calls `update()`.
       - The label of the orange text is `Build <commit>, update ready. Close x-pdf fully and open it again.` The text is orange (red above green above blue by at least 80).
-      - Old code (414cbbd): every step fails, because no badge exists.
+      - Old code (414cbbd): the first B1 step of the list and of the PDF fails at both sizes. The run then stops at B3, because no badge exists to tap. So the later steps did not run on old code.
       - Pictures use `editor-<browser>-build-badge-<NN>-<name>`: 01 list, 02 PDF, 03 and 04 orange with the real worker, 05 to 07 orange with the fake worker, 08 and 09 diagram.
+    - Unit 4.12 part C runs SM-1 to SM-6 on a PDF and DM-1 to DM-5 in a diagram, in both browsers (`scripts/check-editor-shape-miss.mjs`, `check-editor-shape-resize-diagram.mjs`, Q-A 2:14.4). The PDF steps run at the end of `X_PDF_CHECK_ONLY=shape-resize`. The diagram steps run in `X_PDF_CHECK_ONLY=diagram-tools`.
+      - The check patches `fetch` in the page and keeps the lines that the client log sends. The log sends every 5 s, so each step waits up to 16 s for its lines and then 6.5 s more, to be sure that no extra line comes.
+      - Five strokes: a box with sides that bow out by 19 percent, three quarters of a circle, a good square with a pause of 400 ms and a move of 14 px, a good square with a hold of 650 ms, and a highlighter loop.
+      - SM-1 and DM-1: the bent box writes `rule=box-error`, a value over the limit of 6.5, the size of the stroke and `also=oval-error:...`. SM-2 and DM-2: the open loop writes `rule=close-gap` with a value over 20.
+      - SM-3 and DM-3: the pen that moves after a pause writes `rule=hold-moved` with a move over 4, a pause between 300 and 900 ms and `shape=box`. The stroke stays a plain stroke.
+      - SM-4 and DM-4: the good square still snaps to one box, and the check counts exactly 4 lines for the 5 strokes. SM-5 and DM-5: the highlighter loop writes a line with the tool `highlighter` and a `line-` rule.
+      - SM-6: the 4 lines are in the hub log file `client.log` (the check reads the part of the file that came after the steps started).
+      - The unit tests are `packages/editor/tests/shape-miss.test.ts` (each rule, the nearest rule, the text) and `hold-break.test.ts` (the pause and the break).
+        - `detectShape` gives the same answer as before: a one-time comparison of 414cbbd and this build used 20000 random strokes, each at 3 scales and with 2 tools. It compared 120000 results (18193 were shapes) and found no difference. The comparison is not in the repository.
+      - Old code (414cbbd): in Chromium SM-1, SM-2, SM-3 (the line), SM-5, the count and SM-6 fail (no line comes). DM-1, DM-2, DM-3, DM-5 and the count fail. The steps that check what did not change pass: the stroke that the pen moved stays plain, the good square still snaps.
+      - Pictures: `editor-<browser>-shape-miss-01-pdf-strokes` and `editor-<browser>-diagram-tools-05e-miss-strokes`.
     - Unit 4.12 part D runs P12-1 to P12-11 in both browsers (`scripts/check-editor-issue-picture.mjs`, Q-A 2:12.6). It is part of `X_PDF_CHECK_ONLY=visual-issues`. `X_PDF_CHECK_ONLY=issue-picture` runs the PDF steps alone.
       - WHY it exists: the steps P11-20 and P11-29 took the area at the bottom right of page 1, which has no text and no ink. A plain white picture passed them (mean difference under 12 of 255).
       - The steps P12-1 to P12-8 run at 1024 x 736 and 1590 x 1160 on a PDF with 40 pages. They scroll to page 3, draw a pen line, a highlighter stroke and a pen box that snaps, and take the picture of the page area.
@@ -1262,8 +1298,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `themes.ts`: the seven themes, `resolveTheme`, the contrast rule, and the tint and folder line of the list (`tintMix`, `folderLine`, `mixColors`, `tintGround`) and the folder icon colors (`folderIconColor`, unit 4.11). `theme-apply.ts` applies colors and follows device mode.
   - `floating-prefs.ts`: per-device floating controls and pure placement. `viewer/floating-toolbar.ts` reuses the toolbar controls.
 - `packages/editor/src/ink/`: the stroke format, point encoding, center line, eraser and undo per device. Pure code.
-  - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
-  - `shape-resize.ts`: the resize after hold to shape (unit 4.12). `resizedFrame` scales a box or an oval about its center and moves the end of a line. `ShapeResize` holds the 4 px dead zone and the latch. Pure code. It uses the `frame` that `shape-detect.ts` gives.
+  - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake. It tells the caller once for each stroke when a move over 4 px ends a pause of 300 ms or more (unit 4.12 part C).
+  - `shape-miss.ts`: the rule ids, the numbers and the text of the `shape-miss` log line (unit 4.12 part C). Pure code. `explainShape` in `shape-detect.ts` collects the misses. `shape-log.ts` writes the line to the client log. The PDF view and the diagram hand tools call it.
+- `shape-resize.ts`: the resize after hold to shape (unit 4.12). `resizedFrame` scales a box or an oval about its center and moves the end of a line. `ShapeResize` holds the 4 px dead zone and the latch. Pure code. It uses the `frame` that `shape-detect.ts` gives.
   - `scribble-detect.ts`: tells a scribble from the points of a stroke and gives the area that it covers (unit 4.6). The thresholds are named constants with a WHY comment. Pure code. It uses `convexHull` of `shape-detect.ts`.
   - `scribble-erase.ts`: the strokes and highlights that a scribble deletes, and `eraseByScribble`, which deletes them in one undo step. Pure code except for the ink document.
   - `stroke-line.ts`: shared center-line commands, light causal curves, exact shape corners and the 2 screen pixel lift rule.
@@ -1380,6 +1417,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-tint.mjs`: the steps P11-7 to P11-12 of unit 4.11 (the block tint and the folder icon).
 - `packages/editor/src/app/build-badge.ts`: the build commit on the top bar (the element, its fit and its toast). `build-update.ts` is the pure part: the text and the watch of the service worker registration (unit 4.12 part B).
 - `scripts/check-editor-build-badge.mjs`: the steps B1 to B5 of unit 4.12 part B (the build commit on the list bar, the PDF bar and the diagram bar, and the orange `update ready`).
+- `scripts/check-editor-shape-miss.mjs`: the steps SM-1 to SM-6 of unit 4.12 part C (the `shape-miss` lines of the hub log for a PDF). `check-editor-shape-miss-kit.mjs` has the helpers: the `fetch` patch, the bent square, the open loop and the line parser. The diagram steps DM-1 to DM-5 are in `check-editor-shape-resize-diagram.mjs`.
 - `scripts/check-editor-shape-resize.mjs`: the steps SR-1 to SR-8 of unit 4.12 (the resize after hold to shape on a PDF). `check-editor-shape-resize-diagram.mjs` has the diagram steps 11c to 11h. The diagram tools check calls it.
 - `scripts/check-editor-issue-picture.mjs`: the steps P12-1 to P12-11 of unit 4.12 part D (the ink and the text in the picture of a visual issue). `checkVisualIssues` calls it for the PDF. The diagram steps run from `check-editor-visual-issues-diagram.mjs`.
 - `scripts/check-editor-visual-issues.mjs`: the steps P11-13 to P11-40 of unit 4.11 on the file list and the PDF view. `check-editor-visual-issues-kit.mjs` has its helpers. `check-editor-visual-issues-diagram.mjs` has the diagram steps P11-34b to P11-45.

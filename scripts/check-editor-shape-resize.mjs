@@ -11,6 +11,7 @@
 
 import { roughBox, roughEllipse, roughLine } from "./check-editor-lasso.mjs"
 import { openToolPdf } from "./check-editor-textbox.mjs"
+import { checkShapeMiss } from "./check-editor-shape-miss.mjs"
 
 // The iPad mini 5 in landscape (Q-A 2:12.3, the sizes of the check of unit 4.11).
 const VIEWPORT = { width: 1024, height: 736 }
@@ -379,4 +380,7 @@ export async function checkShapeResize(name, page, shot, kit) {
   } finally {
     await second.close()
   }
+
+  // ---- SM Why a hold does not snap: the lines of the hub log (part C, Q-A 2:14.4) --------------------
+  await checkShapeMiss(name, page, shot, kit, { penDown, penMove, penUp, run, onPage, open, tool, waitStrokes, shapesOf, pageId: p1 })
 }

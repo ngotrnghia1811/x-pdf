@@ -5,6 +5,7 @@
 
 import { probe, sleep } from "./check-editor-diagrams.mjs"
 import { alive, byId, client, clientPath, pickTool, release, settle, view } from "./check-editor-diagram-tools-kit.mjs"
+import { bentSquare, goodSquare, installMissCatcher, openArc, parseMiss, waitMiss } from "./check-editor-shape-miss-kit.mjs"
 
 const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance
 // A path with extra points between the corners, so the pen sends many points.
@@ -208,4 +209,77 @@ export async function checkShapeResizeDiagram(ctx) {
   await shot(a, "05d-resize-after-shake")
   await probe(a, "d.undo()")
   await settle(a, 300)
+}
+
+// Steps DM-1 to DM-5 of unit 4.12 part C (Q-A 2:14.4): a hold that does not snap writes one
+// "shape-miss" line in a diagram too, with the same rules as on a PDF. The strokes are in scene
+// units. The size in the line is in screen px, so it is the scene size times the zoom.
+export async function checkShapeMissDiagram(ctx) {
+  const { a, name, expect, shot } = ctx
+  const pen = { pointerType: "pen", pointerId: 7 }
+  const S = 110
+  await installMissCatcher(a)
+  const known = new Set((await alive(a)).map((e) => e.id))
+  const v = await view(a)
+  const clientOf = (points) => clientPath(v, points)
+  const toScreen = (n) => n * v.zoom
+
+  // DM-1 A box with sides that bow out by 19 percent: refused by the box rule.
+  await pickTool(a, "pen")
+  await down(a, clientOf(bentSquare(60, -200, S, 0.19 * S, 6)), pen)
+  await sleep(900)
+  await release(a)
+  await settle(a, 200)
+
+  // DM-2 Three quarters of a circle: refused by the gap rule.
+  await down(a, clientOf(openArc(420, -145, S / 2, 0.75)), pen)
+  await sleep(900)
+  await release(a)
+  await settle(a, 200)
+
+  // DM-3 A good square, a pause of 380 ms (less than the hold of 500 ms), then a move of 14 px.
+  await down(a, clientOf(goodSquare(60, -40, S, 6)), pen)
+  await sleep(380)
+  const [px, py] = clientOf([goodSquare(60, -40, S, 6).at(-1)])[0]
+  await moveOn(a, [[px + 5, py], [px + 10, py], [px + 14, py]], pen)
+  await release(a)
+  await settle(a, 200)
+
+  // DM-4 The same square with a hold of 900 ms snaps and writes no line.
+  await down(a, clientOf(goodSquare(250, -40, S, 6)), pen)
+  await sleep(900)
+  await release(a)
+  await settle(a, 300)
+  const rectangles = (await fresh(a, known, "rectangle")).length
+
+  // DM-5 A highlighter loop: only a line is a shape for the highlighter.
+  await pickTool(a, "highlighter")
+  await down(a, clientOf(openArc(480, -40 + S / 2, S / 2, 1.04)), pen)
+  await sleep(900)
+  await release(a)
+  await settle(a, 200)
+  await shot(a, "05e-miss-strokes")
+
+  const texts = await waitMiss(a, 4, { extra: 6_500 })
+  const lines = texts.map(parseMiss)
+  const detail = texts.map((text) => text.split(" | ")[0]).join(" || ") || "no line"
+  const rules = lines.map((line) => line.rule)
+
+  const one = lines.find((line) => line.rule === "box-error")
+  expect(one && one.tool === "pen" && near(one.w, toScreen(S), 4) && near(one.h, toScreen(S), 4) && near(one.limit, 6.5, 0.01) && one.value > one.limit, `${name}: DM-1 a box with bent sides in a diagram writes a line with the box rule, the value over its limit of 6.5 and the size in screen px`, detail)
+  const two = lines.find((line) => line.rule === "close-gap")
+  expect(two && two.tool === "pen" && near(two.limit, 20, 0.01) && two.value > 20, `${name}: DM-2 an open loop in a diagram writes a line with the close-gap rule`, detail)
+  const three = lines.find((line) => line.rule === "hold-moved")
+  expect(three && three.limit === 4 && three.value > 4 && three.value < 20 && three.paused >= 300 && three.paused < 900 && three.shape === "box", `${name}: DM-3 a pen that moves after a pause in a diagram writes a hold-moved line with the move, the pause and the shape that it broke`, detail)
+  expect(rectangles === 1, `${name}: DM-4 a good square with a hold of 900 ms still snaps to one rectangle in a diagram`, `${rectangles} rectangles`)
+  const five = lines.find((line) => line.tool === "highlighter")
+  expect(five && /^line-/.test(five.rule), `${name}: DM-5 a highlighter loop in a diagram writes a line with the tool "highlighter" and a line rule`, detail)
+  expect(lines.length === 4 && [...rules].sort().join(",") === ["box-error", "close-gap", "hold-moved", five?.rule].sort().join(","), `${name}: DM-4 exactly 4 lines for the 5 strokes: the good square wrote none`, `${lines.length} lines: ${rules.join(", ")}`)
+
+  // Leave the diagram as it was.
+  await pickTool(a, "pen")
+  for (let i = 0; i < 6 && (await alive(a)).some((e) => !known.has(e.id)); i++) {
+    await probe(a, "d.undo()")
+    await settle(a, 300)
+  }
 }

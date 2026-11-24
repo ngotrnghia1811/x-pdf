@@ -5,13 +5,13 @@ import { saveToolPrefs, type ToolPrefs, type ViewState } from "../app/prefs"
 import { SIZE_RANGES } from "../app/sizes"
 import type { ToolbarButtonId } from "../app/toolbar-buttons"
 import type { EraserSweep } from "../ink/eraser"
-import { HoldDetector } from "../ink/hold-detector"
+import { HOLD_MS, HOLD_SLOP_PX, HoldDetector, realClock } from "../ink/hold-detector"
 import { GROW_AFTER_MS, HoldGrow } from "../ink/hold-grow"
 import type { InkDoc } from "../ink/ink-doc"
 import { LiveStroke } from "../ink/live-stroke"
 import type { FlatPoints } from "../ink/point-codec"
 import { eraseByScribble } from "../ink/scribble-erase"
-import { detectShape } from "../ink/shape-detect"
+import { logHoldMoved, shapeOrLogMiss } from "../ink/shape-log"
 import { ShapeResize } from "../ink/shape-resize"
 import { makeStroke, randomId, type ShapeKind } from "../ink/stroke-model"
 import type { OutlineItem } from "../pages/outline-map"
@@ -118,7 +118,9 @@ export class PdfView implements ViewInputHost {
   private readonly floating: FloatingToolbar
   private readonly live = new LiveStroke()
   // Hold to shape: the pen held still at the end of a stroke (unit 2.2).
-  private readonly hold = new HoldDetector(() => this.shapeLiveStroke())
+  // WHY the break callback: a pen that moves after a pause breaks the hold, and the stroke
+  // does not snap. The log line tells that apart from a stroke that is no shape (Q-A 2:14.4).
+  private readonly hold = new HoldDetector(() => this.shapeLiveStroke(), realClock, HOLD_MS, HOLD_SLOP_PX, (paused, moved) => this.holdBroke(paused, moved))
   // Resize after hold to shape: set at the snap, until the lift (unit 4.12).
   private resize: ShapeResize | null = null
   // Hold to grow (unit 3.1): the free highlighter grows while the pen rests.
@@ -651,7 +653,7 @@ export class PdfView implements ViewInputHost {
   private shapeLiveStroke(): void {
     const info = this.live.info
     if (!info || this.live.shape) return
-    const found = detectShape(this.live.points, this.column.layout.scale, info.tool)
+    const found = shapeOrLogMiss(this.live.points, this.column.layout.scale, info.tool)
     if (!found) return
     // WHY the last point: it is where the pen is now. The resize measures from there.
     const n = this.live.points.length
@@ -660,6 +662,11 @@ export class PdfView implements ViewInputHost {
     this.resize = found.frame ? new ShapeResize(found.frame, anchor) : null
     this.clearLocal()
     this.scheduleLivePaint()
+  }
+
+  private holdBroke(pausedMs: number, movedPx: number): void {
+    const info = this.live.info
+    if (info && !this.live.shape) logHoldMoved(this.live.points, this.column.layout.scale, info.tool, pausedMs, movedPx)
   }
 
   // The pen moved after the snap: the shape follows it (unit 4.12, Q-A 2:12.4). The page of

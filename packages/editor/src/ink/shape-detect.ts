@@ -1,4 +1,5 @@
 import type { FlatPoints } from "./point-codec"
+import { maxMiss, minMiss, plainMiss, type ShapeMiss } from "./shape-miss"
 import type { InkTool, ShapeKind } from "./stroke-model"
 
 // Hold to shape (unit 2.2): decides if a stroke is a line, a box, or a circle
@@ -140,17 +141,30 @@ export function densePoints(from: Pt, to: Pt, spacing = SHAPE_SPACING): FlatPoin
   return out
 }
 
-function fitLine(list: readonly Pt[], minLength: number, scale: number): DetectedShape | null {
+// `misses` is null in detectShape and an array in explainShape. A rule that refuses the
+// stroke adds its number to the array. It never changes the result (Q-A 2:14.4 line 2).
+function fitLine(list: readonly Pt[], minLength: number, scale: number, misses: ShapeMiss[] | null): DetectedShape | null {
   const first = list[0] as Pt
   const last = list[list.length - 1] as Pt
   const chord = Math.hypot(last.x - first.x, last.y - first.y)
-  if (chord < minLength) return null
+  if (chord < minLength) {
+    misses?.push(minMiss("line-short", chord * scale, MIN_SHAPE_PX, "px"))
+    return null
+  }
   const ux = (last.x - first.x) / chord
   const uy = (last.y - first.y) / chord
   let deviation = 0
   for (const p of list) deviation = Math.max(deviation, Math.abs((p.x - first.x) * uy - (p.y - first.y) * ux))
-  if (deviation > Math.min(LINE_MAX_DEVIATION * chord, LINE_MAX_DEVIATION_PX / scale)) return null
-  if (pathLength(list) > LINE_MAX_PATH_RATIO * chord) return null
+  const maxDeviation = Math.min(LINE_MAX_DEVIATION * chord, LINE_MAX_DEVIATION_PX / scale)
+  const path = pathLength(list)
+  const ratio = path / chord
+  const bowed = deviation > maxDeviation
+  // WHY this form: it is the exact test of the first build, so the same strokes snap.
+  const long = path > LINE_MAX_PATH_RATIO * chord
+  // The numbers are shares of the chord, so that a short line and a long line compare.
+  if (bowed) misses?.push(maxMiss("line-bow", (deviation / chord) * 100, (maxDeviation / chord) * 100, "%"))
+  if (long) misses?.push(maxMiss("line-path", ratio, LINE_MAX_PATH_RATIO, "x"))
+  if (bowed || long) return null
   // The snap turns the line around its middle, so it stays where it was drawn.
   const angle = snapAngle(Math.atan2(last.y - first.y, last.x - first.x))
   const mx = (first.x + last.x) / 2
@@ -277,8 +291,10 @@ export function normalizeAxes(hx: number, hy: number, angle: number): { hx: numb
 
 interface Fit {
   error: number
-  // The points are on all four sides (a box) or around the oval.
+  // The points are on all four sides of the box.
   ok: boolean
+  // The number of points on the side with the fewest points.
+  fewest: number
 }
 
 function boxFit(list: readonly Pt[], rect: Rect, quarter: number): Fit {
@@ -299,7 +315,7 @@ function boxFit(list: readonly Pt[], rect: Rect, quarter: number): Fit {
     const side = dx >= dy ? (u >= 0 ? 0 : 1) : v >= 0 ? 2 : 3
     sides[side] = (sides[side] as number) + 1
   }
-  return { error: Math.sqrt(sum / list.length) / quarter, ok: sides.every((count) => count >= MIN_POINTS_PER_SIDE) }
+  return { error: Math.sqrt(sum / list.length) / quarter, ok: sides.every((count) => count >= MIN_POINTS_PER_SIDE), fewest: Math.min(...sides) }
 }
 
 export function boxPoints(rect: Rect, first: Pt, clockwise: boolean, spacing = SHAPE_SPACING): FlatPoints {
@@ -426,53 +442,98 @@ export function ellipsePoints(e: Ellipse, first: Pt, clockwise: boolean): FlatPo
 // a shape. `scale` is the CSS px for each page unit. The highlighter makes
 // only a straight line (Q-A 14.4 line 6).
 export function detectShape(points: FlatPoints, scale: number, tool: InkTool): DetectedShape | null {
-  if (points.length < 6 || !(scale > 0)) return null
+  return decide(points, scale, tool, null)
+}
+
+// The same decision, with the reason when the stroke is not a shape (unit 4.12 part C).
+// WHY one code path: the shape and the reason must never disagree. `misses` lists every
+// rule that refused the stroke, each with its value and its limit (shape-miss.ts).
+export function explainShape(points: FlatPoints, scale: number, tool: InkTool): { shape: DetectedShape | null; misses: ShapeMiss[] } {
+  const misses: ShapeMiss[] = []
+  const shape = decide(points, scale, tool, misses)
+  return { shape, misses: shape ? [] : misses }
+}
+
+function decide(points: FlatPoints, scale: number, tool: InkTool, misses: ShapeMiss[] | null): DetectedShape | null {
+  if (points.length < 6) {
+    misses?.push(minMiss("few-points", Math.floor(points.length / 2), 3, "pts"))
+    return null
+  }
+  if (!(scale > 0)) {
+    misses?.push(plainMiss("no-scale"))
+    return null
+  }
   const raw = toPoints(points)
   const minLength = MIN_SHAPE_PX / scale
   const total = pathLength(raw)
-  if (total < minLength) return null
+  if (total < minLength) {
+    misses?.push(minMiss("path-short", total * scale, MIN_SHAPE_PX, "px"))
+    return null
+  }
   const list = resample(raw, SAMPLES)
   const first = list[0] as Pt
   const last = list[list.length - 1] as Pt
-  const line = fitLine(list, minLength, scale)
+  const line = fitLine(list, minLength, scale, misses)
   if (line) return line
   if (tool === "highlighter") return null
 
   const length = pathLength(list)
-  if (Math.hypot(last.x - first.x, last.y - first.y) > CLOSE_GAP_RATIO * length) return null
+  const gap = Math.hypot(last.x - first.x, last.y - first.y)
+  if (gap > CLOSE_GAP_RATIO * length) {
+    misses?.push(maxMiss("close-gap", (gap / length) * 100, CLOSE_GAP_RATIO * 100, "%"))
+    return null
+  }
   const center = centroid(list)
   const signedTurns = turnsAround(list, center)
   const turns = Math.abs(signedTurns)
-  if (turns < MIN_TURNS || turns > MAX_TURNS) return null
+  if (turns < MIN_TURNS || turns > MAX_TURNS) {
+    misses?.push(turns < MIN_TURNS ? minMiss("turns-low", turns, MIN_TURNS, "turns") : maxMiss("turns-high", turns, MAX_TURNS, "turns"))
+    return null
+  }
   const clockwise = signedTurns > 0
   const quarter = length / 4
 
   let box: { shape: DetectedShape; error: number } | null = null
   const rect = minAreaRect(list)
+  if (!rect) misses?.push(plainMiss("box-degenerate"))
   if (rect) {
     const axes = normalizeAxes(rect.hx, rect.hy, rect.angle)
     const long = Math.max(axes.hx, axes.hy) * 2
     const short = Math.min(axes.hx, axes.hy) * 2
     const fit = boxFit(list, rect, quarter)
-    if (fit.ok && fit.error <= BOX_MAX_ERROR && short >= minLength && short >= MIN_ASPECT * long) {
+    const sized = short >= minLength
+    const flat = short >= MIN_ASPECT * long
+    if (fit.ok && fit.error <= BOX_MAX_ERROR && sized && flat) {
       const clean: Rect = { cx: rect.cx, cy: rect.cy, hx: axes.hx, hy: axes.hy, angle: snapAngle(axes.angle) }
       box = { shape: { kind: "box", points: boxPoints(clean, first, clockwise), frame: { kind: "box", rect: clean, first, clockwise } }, error: fit.error }
+    } else if (misses) {
+      if (!fit.ok) misses.push(minMiss("box-sides", fit.fewest, MIN_POINTS_PER_SIDE, "pts"))
+      if (!(fit.error <= BOX_MAX_ERROR)) misses.push(maxMiss("box-error", fit.error * 100, BOX_MAX_ERROR * 100, "%"))
+      if (!sized) misses.push(minMiss("box-size", short * scale, MIN_SHAPE_PX, "px"))
+      if (!flat) misses.push(minMiss("box-aspect", (short / long) * 100, MIN_ASPECT * 100, "%"))
     }
   }
   let oval: { shape: DetectedShape; error: number } | null = null
   const ellipse = fitEllipse(list)
+  if (!ellipse) misses?.push(plainMiss("oval-fit"))
   if (ellipse) {
     const axes = normalizeAxes(ellipse.a, ellipse.b, ellipse.angle)
     const long = Math.max(axes.hx, axes.hy) * 2
     const short = Math.min(axes.hx, axes.hy) * 2
     const error = ellipseError(list, ellipse, quarter)
-    if (error <= ELLIPSE_MAX_ERROR && short >= minLength && short >= MIN_ASPECT * long) {
+    const sized = short >= minLength
+    const flat = short >= MIN_ASPECT * long
+    if (error <= ELLIPSE_MAX_ERROR && sized && flat) {
       const round = Math.abs(axes.hx - axes.hy) / Math.max(axes.hx, axes.hy) < CIRCLE_TOLERANCE
       const radius = (axes.hx + axes.hy) / 2
       const clean: Ellipse = round
         ? { cx: ellipse.cx, cy: ellipse.cy, a: radius, b: radius, angle: 0 }
         : { cx: ellipse.cx, cy: ellipse.cy, a: axes.hx, b: axes.hy, angle: snapAngle(axes.angle) }
       oval = { shape: { kind: "ellipse", points: ellipsePoints(clean, first, clockwise), frame: { kind: "ellipse", ellipse: clean, first, clockwise } }, error }
+    } else if (misses) {
+      if (!(error <= ELLIPSE_MAX_ERROR)) misses.push(maxMiss("oval-error", error * 100, ELLIPSE_MAX_ERROR * 100, "%"))
+      if (!sized) misses.push(minMiss("oval-size", short * scale, MIN_SHAPE_PX, "px"))
+      if (!flat) misses.push(minMiss("oval-aspect", (short / long) * 100, MIN_ASPECT * 100, "%"))
     }
   }
   if (box && oval) return box.error <= oval.error ? box.shape : oval.shape

@@ -2,12 +2,13 @@ import { CaptureUpdateAction, restoreElements } from "@excalidraw/excalidraw"
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types"
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types"
 import { SIZE_RANGES } from "../app/sizes"
-import { HoldDetector } from "../ink/hold-detector"
+import { HOLD_MS, HOLD_SLOP_PX, HoldDetector, realClock } from "../ink/hold-detector"
 import { GROW_AFTER_MS, HoldGrow } from "../ink/hold-grow"
 import { loopLength, MIN_LOOP_LENGTH } from "../ink/lasso-select"
 import type { FlatPoints } from "../ink/point-codec"
 import { detectScribble } from "../ink/scribble-detect"
-import { detectShape, type DetectedShape } from "../ink/shape-detect"
+import type { DetectedShape } from "../ink/shape-detect"
+import { logHoldMoved, shapeOrLogMiss } from "../ink/shape-log"
 import { ShapeResize } from "../ink/shape-resize"
 import { keepLiftPoint } from "../ink/stroke-line"
 import { paintLive } from "../viewer/ink-paint"
@@ -225,7 +226,8 @@ export class HandTools {
       points: [x, y],
       shape: null,
       resize: null,
-      hold: new HoldDetector(() => this.shapeLine()),
+      // WHY the break callback: see pdf-view.ts. A diagram writes the same log lines (Q-A 2:14.4).
+      hold: new HoldDetector(() => this.shapeLine(), realClock, HOLD_MS, HOLD_SLOP_PX, (paused, moved) => this.holdBroke(paused, moved)),
       grow: null,
       growTimer: 0,
       growFrame: 0,
@@ -407,13 +409,18 @@ export class HandTools {
   private shapeLine(): void {
     const live = this.live
     if (!live || live.shape) return
-    const found = detectShape(live.points, this.view().zoom, live.tool)
+    const found = shapeOrLogMiss(live.points, this.view().zoom, live.tool)
     if (!found) return
     const n = live.points.length
     live.resize = found.frame ? new ShapeResize(found.frame, { x: live.points[n - 2] as number, y: live.points[n - 1] as number }) : null
     live.shape = found
     this.stopGrowTimers(live)
     this.schedule()
+  }
+
+  private holdBroke(pausedMs: number, movedPx: number): void {
+    const live = this.live
+    if (live && !live.shape) logHoldMoved(live.points, this.view().zoom, live.tool, pausedMs, movedPx)
   }
 
   private growStep(live: Live): void {
