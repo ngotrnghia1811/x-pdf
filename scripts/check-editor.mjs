@@ -40,6 +40,7 @@ import { checkPolish6 } from "./check-editor-polish6.mjs"
 import { checkPenBars } from "./check-editor-pen-bars.mjs"
 import { checkTintBlock } from "./check-editor-tint.mjs"
 import { checkVisualIssues } from "./check-editor-visual-issues.mjs"
+import { checkShapeResize } from "./check-editor-shape-resize.mjs"
 import { offlineContext } from "./check-editor-polish6.mjs"
 import { checkDiagrams } from "./check-editor-diagrams.mjs"
 import { checkDiagramTools } from "./check-editor-diagram-tools.mjs"
@@ -1499,6 +1500,13 @@ async function checkBrowser(name, launcher, launchOptions) {
       expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
       return
     }
+    // `X_PDF_CHECK_ONLY=shape-resize` runs the resize after hold to shape of unit 4.12 alone.
+    // The steps in a diagram run with `X_PDF_CHECK_ONLY=diagram-tools`.
+    if (process.env.X_PDF_CHECK_ONLY === "shape-resize") {
+      await checkShapeResize(name, page, shot, kit)
+      expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
+      return
+    }
 
     // 2. The group Work and the subgroup 2026.
     await page.click('[data-action="new-group"]')
@@ -2028,6 +2036,10 @@ async function checkBrowser(name, launcher, launchOptions) {
     await checkPenBars(name, page, shot, kit)
     await checkTintBlock(name, page, shot, kit, offlineContext)
 
+    // ---- Unit 4.12 --------------------------------------------------------------
+
+    await checkShapeResize(name, page, shot, kit)
+
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
     // The first lines of a Playwright error name the call and its selector.
@@ -2038,7 +2050,7 @@ async function checkBrowser(name, launcher, launchOptions) {
 }
 
 // The helpers that the steps of the other check files use.
-const kit = { expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, rowMenu, touchDragRow, mouseDragRow, tapSlider, logDir: LOG_DIR, hubDataDir: () => dataDir }
+const kit = { readPixelsScript: READ_PIXELS, expect, drag, dragPage, inkOf, pdfNonWhite, pageIds, thumbIds, strokesOf, pageData, positionLabel, goToNumber, ensureSide, thumbMenu, answerAsk, isShown, toolbarRows, waitPageRendered, mouseDragThumb, rowMenu, touchDragRow, mouseDragRow, tapSlider, logDir: LOG_DIR, hubDataDir: () => dataDir }
 
 // ---- Main ------------------------------------------------------------------------
 

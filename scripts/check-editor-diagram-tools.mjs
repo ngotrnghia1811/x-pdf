@@ -12,6 +12,7 @@ import os from "node:os"
 import path from "node:path"
 import { canvasBox, fakeOpenChamber, fingerDoubleTap, goBack, makeMac, openApp, openDiagram, pinch, probe, sceneOf, sleep, startBridge, stroke, until, waitStage, writePorts } from "./check-editor-diagrams.mjs"
 import { checkDiagramBars } from "./check-editor-diagram-bars.mjs"
+import { checkShapeResizeDiagram } from "./check-editor-shape-resize-diagram.mjs"
 import { MEASURE_SCRIPT, alive, byId, client, clientPath, everything, excalidrawTool, hands, ipadContacts, measure, overlaps, textBoxOpen, pickPin, pickTool, pinColors, pixelAt, pressDown, release, selected, settle, sizeEnd, sizeValue, strokeHold, view } from "./check-editor-diagram-tools-kit.mjs"
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
@@ -271,6 +272,9 @@ export async function checkDiagramTools(name, browser, ctx) {
     await probe(a, "d.undo()")
     await settle(a, 300)
     expect((await byId(a, rects[0].id)).isDeleted === false && (await byId(a, lines[0].id)).isDeleted === false, `${name}: 11b undo brings back the erased pen shapes`)
+
+    // 11c to 11h. The resize after hold to shape (unit 4.12, Q-A 2:12.4 line 3).
+    await checkShapeResizeDiagram({ a, name, expect, shot })
 
     // 12. Lasso: a loop selects the parts that it touches, and Excalidraw has its selection tool after it.
     await pickTool(a, "lasso")

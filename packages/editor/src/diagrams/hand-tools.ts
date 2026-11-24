@@ -8,6 +8,7 @@ import { loopLength, MIN_LOOP_LENGTH } from "../ink/lasso-select"
 import type { FlatPoints } from "../ink/point-codec"
 import { detectScribble } from "../ink/scribble-detect"
 import { detectShape, type DetectedShape } from "../ink/shape-detect"
+import { ShapeResize } from "../ink/shape-resize"
 import { keepLiftPoint } from "../ink/stroke-line"
 import { paintLive } from "../viewer/ink-paint"
 import { toLayer, toScene, type SceneView } from "./diagram-coords"
@@ -68,6 +69,8 @@ interface Live {
   width: number
   points: FlatPoints
   shape: DetectedShape | null
+  // Resize after hold to shape, set at the snap (unit 4.12).
+  resize: ShapeResize | null
   hold: HoldDetector
   grow: HoldGrow | null
   growTimer: number
@@ -221,6 +224,7 @@ export class HandTools {
       width: hand.width,
       points: [x, y],
       shape: null,
+      resize: null,
       hold: new HoldDetector(() => this.shapeLine()),
       grow: null,
       growTimer: 0,
@@ -261,8 +265,13 @@ export class HandTools {
   }
 
   private addPoint(live: Live, x: number, y: number, e: PointerEvent): void {
-    // WHY: a clean shape is final. More pen movement does not change it (as on a PDF).
-    if (live.shape) return
+    // After the snap the pen resizes the shape until the lift, as on a PDF (unit 4.12). The
+    // dead zone and the least size are in screen px, so the scale is the zoom of the scene.
+    if (live.shape) {
+      const points = live.resize?.move(x, y, this.view().zoom)
+      if (points) live.shape = { ...live.shape, points }
+      return
+    }
     const n = live.points.length
     if (live.points[n - 2] === x && live.points[n - 1] === y) return
     live.points.push(x, y)
@@ -400,6 +409,8 @@ export class HandTools {
     if (!live || live.shape) return
     const found = detectShape(live.points, this.view().zoom, live.tool)
     if (!found) return
+    const n = live.points.length
+    live.resize = found.frame ? new ShapeResize(found.frame, { x: live.points[n - 2] as number, y: live.points[n - 1] as number }) : null
     live.shape = found
     this.stopGrowTimers(live)
     this.schedule()

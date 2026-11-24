@@ -155,7 +155,20 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - Its pixels count in the canvas budget. Whole-page pictures yield resolution to keep the visible part sharp.
     - Fit width, a page leaving the view and closing the PDF free the detail layer.
   - Hold to shape: draw a line, a box, a circle or an oval, then hold the pen still for 0.5 s at the end.
-    - The stroke turns into a clean shape at once, while the pen is still down. Lift the pen to keep it. More movement after the shape does not change it.
+    - The stroke turns into a clean shape at once, while the pen is still down. Lift the pen to keep it.
+    - Resize (unit 4.12, Q-A 2:12.4): keep the pen down after the snap and move it. The shape follows the pen until the lift.
+      - A box, a circle or an oval grows or shrinks around its center. The ratio of its sides and its angle stay, so a square stays a square and a circle stays a circle.
+        - The size follows the distance of the pen from the center. The pen at the place of the snap gives the first size.
+        - The shape never turns. WHY: you did not pick "Also turn it" (Q-A 2:12.4 line 1).
+      - A line keeps its start. The other end follows the pen. A line within 3 degrees of horizontal or vertical still snaps to it.
+      - The shape changes only after the pen moves more than 4 screen px from the place of the snap. A shaky hand changes nothing.
+        - After that the shape follows the pen at all times. The pen back at the place of the snap gives the first size again.
+      - The shortest side of the shape is at least 12 screen px. WHY: a scale of 0 would write a dot.
+      - The width of the line stays the same.
+      - One Undo removes the whole shape, not each step of the resize.
+      - The other screens show the new size live. Each move sends the shape again in the live message with `reset`. The live shape has only the corners of a box and the two ends of a line. The saved stroke has the dense points of every shape.
+      - It works with the pen, the highlighter line and the mouse. It works in a diagram too (see "Diagrams").
+      - The code is `ink/shape-resize.ts` (pure) and `LiveStroke.reshape`. A move before the snap costs no new work.
     - If no shape fits, nothing changes. The detector refuses writing, zigzags, scribbles, spirals and half circles. A missed shape costs less than a false shape.
     - A line within 3 degrees of horizontal or vertical snaps to it on the screen. A box or an oval within 3 degrees of the axes snaps too. A turned box stays turned.
     - The highlighter makes only a straight line. A highlighter circle stays as drawn. Use it to mark one line of text.
@@ -378,7 +391,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
   - While you draw, the other devices with the same PDF open show the stroke at once.
   - The live stroke is not saved. The stroke enters the ink of the PDF when the pen lifts.
   - A live stroke goes away when the saved stroke arrives, when the sender cancels, or after 2 s with no new points.
-  - Hold to shape (unit 2.2): the live message can carry `shape` and `reset`. A message with `reset` replaces all points of the live stroke with the clean shape. A device that cannot read the field skips it.
+  - Hold to shape (unit 2.2): the live message can carry `shape` and `reset`. A message with `reset` replaces all points of the live stroke with the clean shape. A device that cannot read the field skips it. A resize after the snap (unit 4.12) sends a new `reset` message for each frame with the new points.
   - A lasso move, resize, Color, Duplicate and Delete write at pen up in one transaction. The other devices show no change during the drag.
   - Two devices that move the same stroke while offline keep both copies. If one device erases a stroke while the other moves it, the moved stroke stays.
 - Each device keeps a full copy:
@@ -478,7 +491,7 @@ The file list shows the oc2 project diagrams of the Macs. You view and edit them
     - A pen shape goes whole in both modes when the rub touches its outline. A rub inside an empty box leaves the box.
     - A scribble over hand lines removes them and itself, with the rule of a PDF (`ink/scribble-erase.ts`, `scribbledIds`). A scribble over nothing stays as a hand line.
     - WHY NEVER, then one change: the eraser updates the scene while you rub, then it goes back and applies the result at pen up. So one Undo brings back every hand line of the rub.
-  - Hold to shape: a hold at the end of a line makes a normal Excalidraw element (a `line` of two points, a `rectangle` or an `ellipse`, `hand-shape.ts`). You can move and resize it. It carries the mark `customData.xPdfPenShape`, so the x-pdf eraser can remove it. A shape from before this mark (2026-11-22) has no mark: delete it with select and Delete.
+  - Hold to shape: a hold at the end of a line makes a normal Excalidraw element (a `line` of two points, a `rectangle` or an `ellipse`, `hand-shape.ts`). Keep the pen down after the snap and move it: the shape grows, shrinks or follows the pen like on a PDF (unit 4.12, `ink/shape-resize.ts`). The layer shows it live and the lift writes one element. After the lift you can move and resize it with the handles. It carries the mark `customData.xPdfPenShape`, so the x-pdf eraser can remove it. A shape from before this mark (2026-11-22) has no mark: delete it with select and Delete.
   - Lasso: a loop picks every element that it touches, with the "any part" rule of a PDF (`hand-lasso.ts`). A box is picked by its outline. Then the Excalidraw selection tool is on, and its handles move, resize and delete the picked parts.
   - Undo and redo cover every tool line, because each result is one Excalidraw history step.
 - Save:
@@ -880,6 +893,11 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - `packages/editor/tests/issue-queue.test.ts`: the outbox (send, wait, never lost, never sent twice, a refused report stays).
     - `packages/editor/tests/issue-panel.test.ts`: the panel of the Settings tab (the 5 s cache, a hub that is off, notes, resolve and the picture cache).
     - `packages/hub/tests/visual-issues.test.ts`: the routes and the store. It needs `X_PDF_DATA_DIR` with a temp folder. `packages/hub/tests/temp-data-dir.ts` fails the test when the variable is missing or names the real hub folder.
+  - The unit 4.12 tests (`packages/editor/tests/shape-resize.test.ts`) cover the resize after hold to shape:
+    - The frame of a detected line, box and oval makes the same points again.
+    - The dead zone of 4 screen px, the latch, the scale around the center, the ratio and the angle of a turned box and oval, the least size, and the corners of the live shape against the dense points of the saved shape.
+    - The line: the start stays, the end follows the pen without a jump, the snap at 2.5 and 5 degrees, and the least length.
+    - A scale of 0, a negative scale, a point that is not a number, and `LiveStroke.reshape`.
   - The ink copy tests cover the folder rule (`folder-ink-copy.test.ts` and `packages/desktop/tests/folder-agent.test.ts`), the schedule of Keep ink copies (`copy-queue.test.ts`, `ink-copy-keeper.test.ts`) and the write of a copy (replace, temp file, refused names).
 - `pnpm check:editor` builds the editor, starts the real server on test ports 17048 and 17047, and tests the editor in WebKit and Chromium. It prints `PASS` at the end when no step failed.
   - The steps: groups, Add PDF, pen, highlighter, touch, mouse, the stylus reported as a touch after a color tap, taps, Cmd+Z, eraser, zoom, reload, offline and Trash.
@@ -1072,6 +1090,21 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - With the pen tap guard off, P11-41 to P11-43 fail.
       - The tool is new, so P11-13 and up have no old code to fail on.
       - Pictures use `editor-<browser>-visual-issues-<NN>-<name>`: 01 to 03 pen taps, 04 to 06 tint and folder icons, 07 round button on the list, 08 selection (dim and drag), 09 editor, 10 toast, 11 and 15 Settings tab, 12 and 13 PDF, 14 offline toast, 16 to 19 diagram. The sizes end the name where there are two.
+    - Unit 4.12 part A runs SR-1 to SR-8 in both browsers (`scripts/check-editor-shape-resize.mjs`, Q-A 2:12.4). Run alone with `X_PDF_CHECK_ONLY=shape-resize scripts/dev/cleanenv.sh pnpm check:editor`. The full check runs it too.
+      - The window is 1024 x 736. A pen holds 650 ms after a rough shape, stays down, and moves. The check reads the live canvas `canvas.live-ink` for the live size and the saved stroke for the final size.
+      - SR-1a to SR-1d: a square grows to 1.5 times and shrinks to 0.5 times around the same center and stays a square. The lift saves one box. One undo takes it away.
+      - SR-2a to SR-2c: a move of 3 px changes nothing. A move of 12 px grows the shape. With the pen back at the snap the shape has its first size.
+      - SR-3a to SR-3c: a circle stays a circle. An oval at 20 degrees keeps its ratio. Both are saved as ellipse strokes.
+      - SR-4a to SR-4c: the start of a line stays and the end follows the pen. A line within 3 degrees is flat. A line that the pen turns away from flat follows the pen. The lift saves a line stroke.
+      - SR-5 and SR-6: the highlighter line and the mouse resize the same way.
+      - SR-7a to SR-7c: the lasso selects the resized box, the eraser cuts it, and one undo brings it back.
+      - SR-8a to SR-8c: a second browser context on the same hub shows the snapped box and then the grown box while the pen is down. After the lift it shows the saved shape and no live shape. An undo on the first device takes the shape away on the second.
+      - Steps 11c to 11h of the diagram tools check (`scripts/check-editor-shape-resize-diagram.mjs`, run with `X_PDF_CHECK_ONLY=diagram-tools`) do the same in a diagram, at 820 x 1180.
+        - 11c a box grows 1.5 times around its center with its proportions, and the live layer shows the grown box before the lift. 11d a circle shrinks and stays a circle.
+        - 11e a line keeps its start, and the end follows the pen and snaps flat. 11f the end follows a pen that moves up. 11g the mouse works. 11h a shake under 4 px changes nothing.
+        - Each step ends with one undo, so the next steps find the same scene.
+      - Old code (2ed2490): 10 steps fail in each browser, SR-1a, SR-1b, SR-2b, SR-3a, SR-3b, SR-4a, SR-4b, SR-5, SR-6 and SR-8a. The diagram steps 11c to 11g fail in each browser. The other steps pass because they check what did not change.
+      - Pictures use `editor-<browser>-shape-resize-<NN>-<name>`: 01 snapped square, 02 grown, 03 shrunk, 04 saved, 05 circle grown, 06 oval shrunk, 07 line snapped, 08 line end moved, 09 and 10 the second device. The diagram pictures are `editor-<browser>-diagram-tools-05b-resize-box-live`, `05c-resize-line-live` and `05d-resize-after-shake`.
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -1180,6 +1213,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `floating-prefs.ts`: per-device floating controls and pure placement. `viewer/floating-toolbar.ts` reuses the toolbar controls.
 - `packages/editor/src/ink/`: the stroke format, point encoding, center line, eraser and undo per device. Pure code.
   - `shape-detect.ts`: tells a line, a box or an oval from the points of a stroke, and refuses writing (unit 2.2). The thresholds are named constants with a WHY comment. `hold-detector.ts`: the 0.5 s hold timer, with a clock that tests can fake.
+  - `shape-resize.ts`: the resize after hold to shape (unit 4.12). `resizedFrame` scales a box or an oval about its center and moves the end of a line. `ShapeResize` holds the 4 px dead zone and the latch. Pure code. It uses the `frame` that `shape-detect.ts` gives.
   - `scribble-detect.ts`: tells a scribble from the points of a stroke and gives the area that it covers (unit 4.6). The thresholds are named constants with a WHY comment. Pure code. It uses `convexHull` of `shape-detect.ts`.
   - `scribble-erase.ts`: the strokes and highlights that a scribble deletes, and `eraseByScribble`, which deletes them in one undo step. Pure code except for the ink document.
   - `stroke-line.ts`: shared center-line commands, light causal curves, exact shape corners and the 2 screen pixel lift rule.
@@ -1294,6 +1328,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-pen-tap.mjs`: `penTap` and `penDrag`. They send the events of a stylus, with or without a stylus Touch, to the element at a point. `penTap` sends no click when `click` is false (unit 4.11).
 - `scripts/check-editor-pen-bars.mjs`: the steps P11-0 to P11-6 of unit 4.11 (pen taps with no click on the bars of a PDF). `makeTapper` counts the taps.
 - `scripts/check-editor-tint.mjs`: the steps P11-7 to P11-12 of unit 4.11 (the block tint and the folder icon).
+- `scripts/check-editor-shape-resize.mjs`: the steps SR-1 to SR-8 of unit 4.12 (the resize after hold to shape on a PDF). `check-editor-shape-resize-diagram.mjs` has the diagram steps 11c to 11h. The diagram tools check calls it.
 - `scripts/check-editor-visual-issues.mjs`: the steps P11-13 to P11-40 of unit 4.11 on the file list and the PDF view. `check-editor-visual-issues-kit.mjs` has its helpers. `check-editor-visual-issues-diagram.mjs` has the diagram steps P11-34b to P11-45.
 - `packages/editor/src/viewer/bar-copy.ts`: the copy of the sync status and the cog button for a second toolbar. The PDF view and the diagram view use it.
 - `packages/editor/tests/hand-items.ts`: element builders for the unit tests of the diagram tools.

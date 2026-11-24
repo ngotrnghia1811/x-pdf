@@ -34,7 +34,7 @@ const turnAround = (cx, cy, degrees) => {
 }
 
 // A rough line from a to b.
-function roughLine(seed, a, b, count = 40) {
+export function roughLine(seed, a, b, count = 40) {
   const rand = generator(seed)
   const noise = handNoise(rand, count)
   return Array.from({ length: count + 1 }, (_, i) => {
@@ -45,7 +45,7 @@ function roughLine(seed, a, b, count = 40) {
 
 // A rough box from its top left corner, the way people draw it: four sides in
 // one go, with the end a little past the start.
-function roughBox(seed, cx, cy, w, h, turn = 0, perSide = 16) {
+export function roughBox(seed, cx, cy, w, h, turn = 0, perSide = 16) {
   const rand = generator(seed)
   const corners = [
     [cx - w / 2, cy - h / 2],
@@ -70,7 +70,7 @@ function roughBox(seed, cx, cy, w, h, turn = 0, perSide = 16) {
 }
 
 // A rough circle or oval, a little more than one turn.
-function roughEllipse(seed, cx, cy, rx, ry, turn = 0, count = 64) {
+export function roughEllipse(seed, cx, cy, rx, ry, turn = 0, count = 64) {
   const rand = generator(seed)
   const noise = handNoise(rand, count)
   const rotate = turnAround(cx, cy, turn)

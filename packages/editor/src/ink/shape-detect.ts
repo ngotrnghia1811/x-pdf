@@ -62,9 +62,22 @@ export interface Pt {
   y: number
 }
 
+// The numbers that made a clean shape. A resize after the snap makes the shape again
+// from them at another size (unit 4.12, ink/shape-resize.ts).
+// WHY the numbers and not the points: a box or an oval at another size needs its exact
+// angle, its center and its start corner. Reading them back from the points gives a
+// small angle error (about 0.2 degrees for an oval of 244 points), and the angle must
+// stay (Q-A 2:12.4 line 1).
+export type ShapeFrame =
+  | { kind: "line"; from: Pt; to: Pt }
+  | { kind: "box"; rect: Rect; first: Pt; clockwise: boolean }
+  | { kind: "ellipse"; ellipse: Ellipse; first: Pt; clockwise: boolean }
+
 export interface DetectedShape {
   kind: ShapeKind
   points: FlatPoints
+  // Set by detectShape. A shape that a test or another tool builds can leave it out.
+  frame?: ShapeFrame
 }
 
 // ---- Small helpers -------------------------------------------------------------
@@ -117,9 +130,11 @@ export function snapAngle(angle: number): number {
 
 // ---- The line -------------------------------------------------------------------
 
-function densePoints(from: Pt, to: Pt): FlatPoints {
+// `spacing` is the gap of the points in page units. A resize in progress passes Infinity,
+// which gives the two ends only (see shape-resize.ts).
+export function densePoints(from: Pt, to: Pt, spacing = SHAPE_SPACING): FlatPoints {
   const length = Math.hypot(to.x - from.x, to.y - from.y)
-  const steps = Math.max(1, Math.ceil(length / SHAPE_SPACING))
+  const steps = Math.max(1, Math.ceil(length / spacing))
   const out: FlatPoints = []
   for (let i = 0; i <= steps; i++) out.push(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps)
   return out
@@ -143,7 +158,9 @@ function fitLine(list: readonly Pt[], minLength: number, scale: number): Detecte
   const half = chord / 2
   const dx = Math.cos(angle) * half
   const dy = Math.sin(angle) * half
-  return { kind: "line", points: densePoints({ x: mx - dx, y: my - dy }, { x: mx + dx, y: my + dy }) }
+  const from = { x: mx - dx, y: my - dy }
+  const to = { x: mx + dx, y: my + dy }
+  return { kind: "line", points: densePoints(from, to), frame: { kind: "line", from, to } }
 }
 
 // ---- Turns around the center ------------------------------------------------------
@@ -285,7 +302,7 @@ function boxFit(list: readonly Pt[], rect: Rect, quarter: number): Fit {
   return { error: Math.sqrt(sum / list.length) / quarter, ok: sides.every((count) => count >= MIN_POINTS_PER_SIDE) }
 }
 
-function boxPoints(rect: Rect, first: Pt, clockwise: boolean): FlatPoints {
+export function boxPoints(rect: Rect, first: Pt, clockwise: boolean, spacing = SHAPE_SPACING): FlatPoints {
   const cos = Math.cos(rect.angle)
   const sin = Math.sin(rect.angle)
   const at = (u: number, v: number): Pt => ({ x: rect.cx + u * cos - v * sin, y: rect.cy + u * sin + v * cos })
@@ -306,7 +323,7 @@ function boxPoints(rect: Rect, first: Pt, clockwise: boolean): FlatPoints {
   for (let i = 0; i < 4; i++) {
     const a = corners[(start + i) % 4] as Pt
     const b = corners[(start + i + 1) % 4] as Pt
-    const edge = densePoints(a, b)
+    const edge = densePoints(a, b, spacing)
     // The next edge starts with the end of this one.
     out.push(...(i === 0 ? edge : edge.slice(2)))
   }
@@ -315,7 +332,7 @@ function boxPoints(rect: Rect, first: Pt, clockwise: boolean): FlatPoints {
 
 // ---- The oval -------------------------------------------------------------------------
 
-interface Ellipse {
+export interface Ellipse {
   cx: number
   cy: number
   a: number // half axis along the angle
@@ -383,7 +400,7 @@ function ellipseError(list: readonly Pt[], e: Ellipse, quarter: number): number 
   return Math.sqrt(sum / list.length) / quarter
 }
 
-function ellipsePoints(e: Ellipse, first: Pt, clockwise: boolean): FlatPoints {
+export function ellipsePoints(e: Ellipse, first: Pt, clockwise: boolean): FlatPoints {
   const cos = Math.cos(e.angle)
   const sin = Math.sin(e.angle)
   const x = first.x - e.cx
@@ -439,7 +456,7 @@ export function detectShape(points: FlatPoints, scale: number, tool: InkTool): D
     const fit = boxFit(list, rect, quarter)
     if (fit.ok && fit.error <= BOX_MAX_ERROR && short >= minLength && short >= MIN_ASPECT * long) {
       const clean: Rect = { cx: rect.cx, cy: rect.cy, hx: axes.hx, hy: axes.hy, angle: snapAngle(axes.angle) }
-      box = { shape: { kind: "box", points: boxPoints(clean, first, clockwise) }, error: fit.error }
+      box = { shape: { kind: "box", points: boxPoints(clean, first, clockwise), frame: { kind: "box", rect: clean, first, clockwise } }, error: fit.error }
     }
   }
   let oval: { shape: DetectedShape; error: number } | null = null
@@ -455,7 +472,7 @@ export function detectShape(points: FlatPoints, scale: number, tool: InkTool): D
       const clean: Ellipse = round
         ? { cx: ellipse.cx, cy: ellipse.cy, a: radius, b: radius, angle: 0 }
         : { cx: ellipse.cx, cy: ellipse.cy, a: axes.hx, b: axes.hy, angle: snapAngle(axes.angle) }
-      oval = { shape: { kind: "ellipse", points: ellipsePoints(clean, first, clockwise) }, error }
+      oval = { shape: { kind: "ellipse", points: ellipsePoints(clean, first, clockwise), frame: { kind: "ellipse", ellipse: clean, first, clockwise } }, error }
     }
   }
   if (box && oval) return box.error <= oval.error ? box.shape : oval.shape

@@ -18,7 +18,8 @@ export interface LiveStrokeStart {
 export interface LiveStrokeListener {
   start(info: LiveStrokeStart): void
   points(added: FlatPoints): void
-  // Hold to shape replaced all the points with a clean shape (unit 2.2).
+  // Hold to shape replaced all the points with a clean shape (unit 2.2). A resize after
+  // the snap calls it again with the new points (unit 4.12).
   reset(points: FlatPoints, shape: ShapeKind): void
   // Hold to grow changed the width of the stroke in progress (unit 3.1).
   width?(width: number): void
@@ -30,7 +31,7 @@ export class LiveStroke {
   info: LiveStrokeStart | null = null
   readonly points: FlatPoints = []
   // The clean shape after hold to shape, else null. The stroke then takes no
-  // more points.
+  // more points. Only reshape() changes its points (unit 4.12).
   shape: ShapeKind | null = null
   private readonly listeners = new Set<LiveStrokeListener>()
 
@@ -84,6 +85,15 @@ export class LiveStroke {
     this.points.push(...points)
     this.shape = shape
     for (const l of this.listeners) l.reset(points, shape)
+  }
+
+  // Resize after hold to shape (unit 4.12): the clean shape gets other points of the same
+  // kind. The listeners get the same reset as at the snap, so the other screens show it live.
+  reshape(points: FlatPoints): void {
+    if (!this.info || !this.shape || points.length === 0) return
+    this.points.length = 0
+    this.points.push(...points)
+    for (const l of this.listeners) l.reset(points, this.shape)
   }
 
   // Ends the stroke and returns it, or null when no stroke was in progress.

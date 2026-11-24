@@ -11,6 +11,7 @@ import { LiveStroke } from "../ink/live-stroke"
 import type { FlatPoints } from "../ink/point-codec"
 import { eraseByScribble } from "../ink/scribble-erase"
 import { detectShape } from "../ink/shape-detect"
+import { ShapeResize } from "../ink/shape-resize"
 import { makeStroke, randomId, type ShapeKind } from "../ink/stroke-model"
 import type { OutlineItem } from "../pages/outline-map"
 import type { PageList } from "../pages/page-list"
@@ -117,6 +118,8 @@ export class PdfView implements ViewInputHost {
   private readonly live = new LiveStroke()
   // Hold to shape: the pen held still at the end of a stroke (unit 2.2).
   private readonly hold = new HoldDetector(() => this.shapeLiveStroke())
+  // Resize after hold to shape: set at the snap, until the lift (unit 4.12).
+  private resize: ShapeResize | null = null
   // Hold to grow (unit 3.1): the free highlighter grows while the pen rests.
   private readonly grow = new HoldGrow()
   private growTimer = 0
@@ -543,6 +546,7 @@ export class PdfView implements ViewInputHost {
     this.clearLocal()
     this.live.start({ id: randomId(), page: point.key, tool: prefs.tool, color: pick.color, width: pick.width })
     this.live.add([point.x, point.y])
+    this.resize = null
     this.hold.start(event.clientX, event.clientY)
     if (prefs.tool === "highlighter") this.startGrow(event, pick.width)
     this.scheduleLivePaint()
@@ -618,8 +622,9 @@ export class PdfView implements ViewInputHost {
       return
     }
     const info = this.live.info
-    // WHY: a clean shape is final. More pen movement does not change it.
-    if (!info || this.live.shape) return
+    if (!info) return
+    // After the snap, the pen resizes the shape until the lift (unit 4.12). It adds no points.
+    if (this.live.shape) return this.resizeShape(info.page, events[events.length - 1])
     // WHY: another device can delete the page during a stroke. The stroke
     // then keeps its points, and the ink array keeps the stroke.
     const index = this.column.indexOfKey(info.page)
@@ -645,8 +650,24 @@ export class PdfView implements ViewInputHost {
     if (!info || this.live.shape) return
     const found = detectShape(this.live.points, this.column.layout.scale, info.tool)
     if (!found) return
+    // WHY the last point: it is where the pen is now. The resize measures from there.
+    const n = this.live.points.length
+    const anchor = { x: this.live.points[n - 2] as number, y: this.live.points[n - 1] as number }
     this.live.replace(found.points, found.kind)
+    this.resize = found.frame ? new ShapeResize(found.frame, anchor) : null
     this.clearLocal()
+    this.scheduleLivePaint()
+  }
+
+  // The pen moved after the snap: the shape follows it (unit 4.12, Q-A 2:12.4). The page of
+  // the stroke is fixed, so a pen over another page still resizes the shape on its own page.
+  private resizeShape(page: string, event: PointerEvent | undefined): void {
+    const index = this.column.indexOfKey(page)
+    const point = event && this.resize && index >= 0 ? this.column.pagePoint(event.clientX, event.clientY, index) : null
+    if (!point || !this.resize) return
+    const points = this.resize.move(point.x, point.y, this.column.layout.scale)
+    if (!points) return
+    this.live.reshape(points)
     this.scheduleLivePaint()
   }
 
@@ -660,6 +681,11 @@ export class PdfView implements ViewInputHost {
       this.options.ink.endStep()
       return
     }
+    // The saved shape has the dense points of every shape. WHY: the live shape has the
+    // corners only, to keep the live message small (ink/shape-resize.ts).
+    const resized = this.resize?.finalPoints()
+    if (resized) this.live.reshape(resized)
+    this.resize = null
     const info = this.live.info
     if (info && event && !this.live.shape) {
       const index = this.column.indexOfKey(info.page)
@@ -692,6 +718,7 @@ export class PdfView implements ViewInputHost {
 
   drawCancel(): void {
     this.hold.stop()
+    this.resize = null
     this.stopGrow()
     this.lasso.cancel()
     this.tools.cancel()
