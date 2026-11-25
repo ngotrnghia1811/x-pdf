@@ -34,8 +34,9 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 ### Use the editor
 
 - File list:
-  - Groups come first, then PDFs, each A to Z by name. Trash is at the bottom.
-  - Each level of nested groups moves the rows right by one step, with a thin guide line.
+  - Groups come first, then PDFs. Each list is A to Z by name until you move a row in it (see "Drag to move"). Trash is at the bottom.
+  - Each level of nested groups moves the rows right by one step of 44 px (unit 4.13, Q-A 2:15.2, Q-A 2:16.5). A thin guide line runs in the middle of each step. This holds in the Diagrams part too.
+    - A long name gets its "..." a little earlier, most on the iPad mini 5.
   - A PDF row shows a small picture of page 1, the page count and the date of the last change.
     - Each device makes its own pictures, one at a time, visible rows first. They do not sync.
     - The date is the time of the last ink change, or the time when the PDF came in. Each device writes it at most once a minute per PDF.
@@ -50,20 +51,34 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The Mac app does not copy them to the Finder tags.
     - A tagged row has a light tint of its first tag color, on a group and on a PDF, closed or open, also in Recent and in a found list (Q-A 2:8.5). The dots stay.
       - The first tag is the first in the order of the colors (red, orange, yellow, green, blue, purple, gray).
-      - A selected row shows the selected color over the tint. A diagram folder has no tag, so it has no tint.
+      - A selected row shows the selected color over the tint. A Mac folder and a project folder of the Diagrams part have tags too (see "Color tags on the Diagrams folders").
       - Each theme has a `tintMix` share (15 or 18 percent). The text and the muted text read at 4.5 to 1 on the tint of every tag color in every theme (`themes.test.ts`).
       - An open tagged folder tints one block: its own row and every row inside it (unit 4.11, Q-A 2:10.2 line 4). A closed folder tints only its own row.
         - A row inside with its own tag shows its own tint. A tagged open subfolder starts its own block with its own color (`blockTag` in `tags.ts`).
         - The selected color stays on top. Recent and a found list show only the own tint of a row, never a block.
       - A tagged folder icon takes the first tag color of its folder, in every theme (Q-A 2:10.2 line 6). An untagged folder icon stays blue. In High contrast it is white.
         - A tag color that reads under 3:1 on the tint moves toward the text color in steps of 5 percent (`folderIconColor` in `themes.ts`). The icon then reads at 3:1 on the tint and on the selected color (`themes.test.ts`).
+  - Color tags on the Diagrams folders (unit 4.13, Q-A 2:15.2, Q-A 2:16.5 line 1):
+    - A Mac folder and a project folder of the Diagrams part have the "..." menu with one item, Color tags. It opens the same 7 colors.
+    - The tint block and the folder icon color follow the rules above. An open tagged Mac folder tints its project folders and its diagram rows. A tagged project folder starts its own block.
+    - The tags sync to every device, as a plain list in the map `folders` of the room `diagrams` (see "How sync works"). The oc2 diagram files stay unchanged.
+    - A diagram row has no menu and no tag of its own.
   - A folder row has 0.5rem more space above and a darker line below it (Q-A 2:8.7 line 2). This holds for a group, and for a Mac folder and a project folder of the Diagrams part. A PDF row keeps its 56 px.
     - The size is in rem, so the UI scale of Settings scales it. Each theme has a `folderLine` color that is darker than its row line and calmer than its panel line.
   - Search: type in the search box to find PDFs by name. Case and accents do not count. Each match shows its group path.
   - Tap a color dot under the search box to show only the items with that color. Tap it again to show all. Search and color work together.
-  - Drag to move: on an iPad, press and hold a row, then drag it onto a group. On a Mac, drag with the mouse.
+  - Drag to move: on an iPad, press and hold a row, then drag it. On a Mac, drag with the mouse. This works for a group and for a PDF (unit 4.13, Q-A 2:15.2, Q-A 2:16.5 line 2).
+    - Drop on the middle of a group to put the item inside it, as before.
+    - Drop on a line between two rows to put the item at that place. A blue drop line with a dot shows the place while you drag.
+      - The line sits in the gap between two rows. A group has a line above and a line below. A PDF row has a line above (upper half) and below (lower half).
+      - Where one gap fits several levels, the pointer decides. Move it left for a higher level and right for a deeper level. A line in another group moves the item into that group.
+      - A line shows only next to rows of the same kind. A group goes between groups and a PDF goes between PDFs. To put an item in an empty group, drop on the middle of the group.
+      - No line shows where the item would stay in the same place, or where a group would go into its own subgroup.
     - Drop on "Top level" at the top of the list to take the item out of all groups.
     - A group cannot move into itself or into its own subgroup.
+    - The order syncs to every device. The names of the folders and files on the Mac disk do not change, because Finder has no order (see "The PDF folder").
+    - Until you move a row in a level, that level keeps the order A to Z. After the first move in a level, a new group or PDF in that level goes at the end.
+    - Recent keeps its own order (last opened). The Diagrams part keeps its own order. Rows of a found list drop only inside a group.
   - Delete moves a PDF to Trash. Trash has Restore and Empty Trash.
   - Recent: a part above the groups with the last 8 PDFs and diagrams that this device opened, newest first (Q-A 18.4, Q-A 2:8.7).
     - Each row looks like a normal row (picture, name, pages, date) and also shows its group path. Tap the heading to fold the part.
@@ -428,6 +443,14 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 
 - Each device connects to the hub over a WebSocket on the page address (`wss://my-mac.local:17028/sync/<room>`).
   - The room `library` holds the file list. The room `ink-<file id>` holds the ink of one PDF.
+  - The order of the rows in a level (unit 4.13, Q-A 2:16.5 line 2):
+    - Each group and each PDF in the library has one plain field `order` with the level (`in`, the id of the parent group or an empty string) and a key (`key`, a short string that sorts between its neighbors).
+    - WHY a plain value and not a nested Y.Array: two devices that move at the same time then never lose or double a row. Each row has its own value (Q-A 2:16.5).
+    - A key counts only while the row is still in the level that `in` names. After a move to another level, the row has no key there and goes to the end.
+    - A level sorts by key, then by id when two keys are equal. A row with no key comes after the rows with a key, in name order.
+    - The first move in a level gives a key to every row of that list. Later, a move writes one key between its two neighbors. It writes new keys for the whole list only when the neighbor keys do not rise.
+    - The list of groups and the list of PDFs of a level have their own keys. Groups stay above PDFs.
+    - `sortLevel(items, mode)` in `library/level-order.ts` takes a mode. The only mode today is `manual`. WHY: a later sort button can choose a mode with no change of the data.
   - The hub keeps each room in `rooms/` of its data folder. A restart of the hub keeps every room.
 - The live stroke:
   - While you draw, the other devices with the same PDF open show the stroke at once.
@@ -554,10 +577,13 @@ The file list shows the oc2 project diagrams of the Macs. You view and edit them
   - A save needs the Mac app of the owning Mac and an OpenChamber server of its workspace. Until both run, the row shows "Not saved yet" and the reason.
   - A device keeps the unsaved edit of an open diagram in IndexedDB 0.4 s after each change. A crash or a closed page loses nothing.
 - How it works:
-  - The room `diagrams` of the hub holds three maps, all with plain values.
+  - The room `diagrams` of the hub holds four maps, all with plain values.
     - `entries`: one entry for each diagram. The key is `<mac>|<project path>|<slug>`. The fields are the Mac name, project, title, version, time, `drawn`, `sha` (the scene) and `pic` (the PNG).
     - `requests`: one save request from a device. The fields are the entry key, the base version, `sha`, `pic`, the device, the time and `keep` (true for "Keep mine").
     - `results`: the answer of the bridge for one request: `saved`, `conflict` (with the current version), `waiting` or `failed`, with a reason.
+    - `folders` (unit 4.13): the color tags of the folders of the Diagrams part. The key is `mac:<mac>` or `project:<mac>|<project path>`. The value is the plain list of tag colors. An empty list deletes the key.
+      - WHY a new map: a diagram folder is no file. x-pdf never writes an oc2 diagram file for a tag (Q-A 2:1.5).
+      - The hub and the bridge ignore this map. A tag of a Mac or a project that is gone stays in the map and shows nowhere.
   - The scene (JSON) and the PNG go to the hub at `/files/<sha256>`, outside Yjs, like a PDF.
     - The hub cleanup keeps each hash that an `entries` or `requests` field names (`packages/hub/src/diagram-retention.ts`).
   - A device keeps scenes, pictures and unsaved edits in its own IndexedDB `x-pdf-diagrams`. It uses the room copy `x-pdf-diagrams-room` for the maps.
@@ -617,6 +643,8 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
   - Save new bytes into a PDF with another app: x-pdf uses the new bytes. The ink stays on the same page numbers.
 - What a change in x-pdf does in the folder (from this Mac or from any other device):
   - Add, rename and move a PDF or a group: the file or the folder changes the same way.
+  - A change of order inside one level writes nothing in the folder (unit 4.13, Q-A 2:16.5 line 2). WHY: Finder has no order. The files and folders keep their names. The unit tests `folder-order.test.ts` prove it.
+    - A drop on a line in another group is a move. The file or the folder goes to that subfolder as for any move.
   - Delete a group: its PDFs and subgroups move to the folder above it. An empty folder goes.
   - Trash a PDF: its file goes to the macOS Trash. Restore writes the file again.
   - Empty Trash changes nothing in the folder.
@@ -1195,6 +1223,17 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
       - The steps P12-9 to P12-11 run in a diagram (`checkIssuePictureDiagram`, called from `check-editor-visual-issues-diagram.mjs`). They draw two pen lines and a pen box that snaps, count the pixels of the pen color, take the picture, and check the log line. Undo takes the ink away.
       - Old code (2ed2490): the picture of desktop WebKit has 0 ink pixels and 0 text pixels in a PDF (P12-3 and P12-4, both sizes) and in a diagram (P12-10, both sizes). P12-6 and P12-11 fail in both browsers (no log line). P12-7 fails in both browsers (no ink). P12-8 stops: the editor does not open ("The picture failed: canvas refused").
       - Pictures use `editor-<browser>-visual-issues-<NN>-<name>`: 20 the picture of page 3 (the canvas of the editor), 21 the screen, 22 the picture with empty or throwing copies, 23 the picture of a diagram.
+    - Unit 4.13 runs LO-0 to LO-18 in both browsers at 1024 x 736 and 1590 x 1160 (`scripts/check-editor-list-order.mjs`, Q-A 2:15.2, Q-A 2:16.5). Run alone with `X_PDF_CHECK_ONLY=list-order scripts/dev/cleanenv.sh pnpm check:editor`. The full check runs it at the end of the steps.
+      - The steps start a fake Mac with two projects and the real bridge, and open two devices A and B through the hub. A touch uses a finger (touch pointer) or a stylus (pointer type `pen`) and the floating bar is on.
+      - LO-1 to LO-4 (line 1): the menu of a Mac folder has 7 colors, a red tag tints the Mac folder, the project folders and the diagram rows (pixel test), a blue tag on a project folder starts its own block, the icon colors follow, device B shows the tags, a reload keeps them, and a second tap takes them off.
+      - LO-5 and LO-6 (line 3): a level steps 44 px and the guide line is in the middle of the step, in the file list and in the Diagrams part. A level that nobody moved keeps the order A to Z.
+      - LO-7 to LO-14 (line 2): a finger drags a folder between two folders, a pen drags a folder to the end, the mouse drags a folder to the top, a pen drags a PDF between two PDFs, a finger drops a PDF on a line in another group, and a mouse drops a PDF on the middle of a group.
+        - Each drag reads the drop line while the pointer is down. The line must sit at the gap (within 6 px) and at the depth of the pointer.
+        - Device B shows the same order. A reload keeps it. LO-9: a new folder in an ordered level goes at the end.
+      - LO-15: two devices move a folder at the same time. Every folder stays once and both devices show the same order. LO-17: a group cannot go into its own subgroup by a line. LO-14: every PDF shows once. LO-18: no page error and no console problem.
+      - On the old code (50ca402) LO-1 stops, because a Mac folder has no menu. With the tag steps skipped, LO-5 and the 44 px step of LO-6 fail with 22 px. The drag steps cannot read the structure, because the old rows have no `data-parent`.
+      - Pictures use `editor-<browser>-list-order-<NN>-<name>-<width>x<height>`: 01 and 02 the tags of the Diagrams folders (device A and B), 03 the drop line of a folder drag with a finger, 04 after two moves at once, 05 the drop line of a PDF drag with a pen, 06 the drop line in another group, 07 after a drop on the middle of a group.
+    - Unit 4.13 unit tests: `order-key.test.ts` (the key between two keys), `level-order.test.ts` (the sort of a level and the new keys), `library-order.test.ts` (place, can place, a move that changes the level, two devices that move at once, equal keys), `drop-target.test.ts` (the line or the middle from the pointer place), `diagram-folder-tags.test.ts` (the map `folders`) and `folder-order.test.ts` (an order change writes nothing in the folder).
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -1293,6 +1332,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/main.ts`: the editor page. It starts storage and switches between the file list and the PDF view.
 - `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, Trash) and the name rules. Pure code.
   - `tags.ts`: the 7 color tags and the first color of a row (`tintColor`, unit 4.10), and the block rule of an open folder (`rowTint`, `blockTag`, unit 4.11). `change-stamp.ts`: writes the date of the last change at most once a minute.
+  - `order-key.ts`: the key between two keys (`orderBetween`, `orderSeries`, unit 4.13). `level-order.ts`: the sort of a level (`sortLevel` with a mode) and the new keys of a move (`placeKeys`). `library-model.ts` holds `canPlace` and `placeItem`.
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
   - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
@@ -1367,7 +1407,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts, the tint of a row and the folder icon color.
   - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
   - `recent.ts`: the Recent list (unit 4.1): add, move to the top, the cap of 8, remove, and the ids to show. A diagram is the id "diagram:" and its key (unit 4.10). Pure code. `prefs.ts` keeps it in localStorage.
-  - `list-drag.ts`: drag to move. `thumbs.ts`: the first-page pictures, one at a time.
+  - `list-drag.ts`: drag to move, with the drop line. `drop-target.ts`: pure code that turns a pointer place into "inside a group" or "a line before a row". `drop-aim.ts`: reads the rows in the page and gives the place of the line. `tag-menu.ts`: the menu of the 7 color tags, for a group, a PDF and a Diagrams folder. `thumbs.ts`: the first-page pictures, one at a time.
   - `markdown-menu.ts`: the bridge check and the optional menu entry. `markdown-import.ts`: import status, duplicate blocking and delivery.
 - `packages/editor/src/storage/`: IndexedDB for the PDF bytes (by SHA-256), the Yjs documents and the first-page pictures, and the storage facts.
   - `write-guard.ts`: the dirty and retry rule of a store that refused a write (unit 4.10). Pure code. `store-guard.ts`: watches the transactions of one `y-indexeddb` store and writes its full state again. `yjs-stores.ts` uses both.
@@ -1378,7 +1418,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `live-share.ts`: sends and receives the live stroke through Yjs awareness.
   - `sync-status.ts`: the Synced, Syncing and Offline status.
 - `packages/editor/src/diagrams/`: the oc2 diagrams in the editor (unit 4.8). Pure code except where it says.
-  - `diagram-model.ts`: the types, the validators, the key `<mac>|<path>|<slug>`, the scene hash, the size limits and the grouping Mac, project, diagram.
+  - `diagram-model.ts`: the types, the validators, the key `<mac>|<path>|<slug>`, the scene hash, the size limits and the grouping Mac, project, diagram. It also holds the map `folders` for the tags of the folders (unit 4.13).
   - `save-state.ts`: the state of an edit (editing, queued, sent, clash, failed), Keep mine and the row note.
   - `diagram-store.ts`: IndexedDB `x-pdf-diagrams` for scenes, pictures and unsaved edits. `hub-files.ts`: upload and download of bytes by SHA-256.
   - `diagram-sync.ts`: the link to the room `diagrams`, the scene downloads, the save queue and the answers. It reads and writes Yjs and IndexedDB.
@@ -1412,6 +1452,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
 - `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9 and the steps 20 to 22 of unit 4.10. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
 - `scripts/check-editor-polish6-list.mjs`: the steps P6-19 to P6-25 of unit 4.10 (the tint of a tagged row and the space of a folder row). `check-editor-polish6.mjs` calls it.
+- `scripts/check-editor-list-order.mjs`: the steps LO-0 to LO-18 of unit 4.13 (tags on Diagrams folders, the drop line, the order and the 44 px step). `check-editor.mjs` calls it.
 - `scripts/check-editor-polish6-zoom.mjs`: the steps P6-26 to P6-29 of unit 4.10 (the Fit return and the glide rule). `check-editor-polish6.mjs` calls it.
 - `scripts/check-editor-zoom-kit.mjs`: helpers of the zoom steps (`placeOf`, `pageStep`, `wheelZoom`, `touchPan`).
 - `scripts/check-editor-diagram-recent.mjs`: the steps 19a to 19i of unit 4.10 (the diagrams in Recent, and the space of the Diagrams folders). The diagrams check calls it with its fake Macs.
