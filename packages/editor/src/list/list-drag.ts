@@ -1,4 +1,5 @@
 import type { ItemKind } from "../library/library-model"
+import { aimAtLine, type Aim } from "./drop-aim"
 import { el } from "./row-parts"
 
 // Drag to move in the file list (Q-A 8.4 line 4).
@@ -6,8 +7,10 @@ import { el } from "./row-parts"
 // - Finger and stylus: press and hold a row for 0.5 s, then drag it. A
 //   finger that moves before that scrolls the list as usual.
 // - Mouse: a drag that moves more than a few pixels.
-// - A drop on a group row moves the item into that group. A drop on "Top
+// - A drop on the middle of a group row moves the item into that group. A drop on "Top
 //   level" takes it out of all groups.
+// - A drop on a line between two rows puts the item at that place of a level (unit 4.13,
+//   Q-A 2:15.2, Q-A 2:16.5). The line shows where. drop-target.ts decides which one.
 //
 // WHY pointer events and not the HTML drag events: iPad Safari starts an HTML
 // drag of a row with its own long press and look, and a mouse drag in the
@@ -37,6 +40,9 @@ export interface DragHost {
   root: HTMLElement
   canMove(item: DragItem, target: string | null): boolean
   move(item: DragItem, target: string | null): void
+  // A place in a level: before the row `beforeId` of the same kind, or at the end when null.
+  canPlace(item: DragItem, parentId: string | null, beforeId: string | null): boolean
+  place(item: DragItem, parentId: string | null, beforeId: string | null): void
   // A drag starts or ends. The list shows or hides the "Top level" target.
   dragging(on: boolean): void
 }
@@ -56,7 +62,10 @@ interface Drag {
   item: DragItem
   ghost: HTMLElement
   row: HTMLElement
-  target: HTMLElement | null
+  // The line that shows the place of a drop between two rows.
+  line: HTMLElement
+  // Where a drop would go now.
+  aim: Aim | null
 }
 
 function itemOf(row: HTMLElement): DragItem | null {
@@ -143,15 +152,15 @@ export class DragMove {
     const drag = this.drag
     if (!drag || e.pointerId !== drag.pointerId) return
     this.place(drag, e.clientX, e.clientY)
-    const target = drag.target
+    const aim = drag.aim
     this.end()
     // WHY a short time: the click comes right after the pointerup, or not
     // at all when the pointer ends on another element.
     this.eatClick = true
     window.setTimeout(() => (this.eatClick = false), 400)
-    if (!target) return
-    const id = target.dataset["drop"] ?? ""
-    this.host.move(drag.item, id === "" ? null : id)
+    if (!aim) return
+    if (aim.type === "line") this.host.place(drag.item, aim.parentId, aim.beforeId)
+    else this.host.move(drag.item, aim.groupId)
   }
 
   private onCancel(e: PointerEvent): void {
@@ -169,7 +178,12 @@ export class DragMove {
     const ghost = el("div", "drag-ghost", press.item.name)
     document.body.append(ghost)
     press.row.classList.add("dragging")
-    this.drag = { pointerId: press.pointerId, item: press.item, ghost, row: press.row, target: null }
+    const line = el("div", "drop-line")
+    line.hidden = true
+    // WHY inside the list: the line scrolls with the rows. The list draws its rows in a child, so a
+    // new draw of the rows during a drag keeps the line.
+    this.host.root.append(line)
+    this.drag = { pointerId: press.pointerId, item: press.item, ghost, row: press.row, line, aim: null }
     this.host.dragging(true)
     this.place(this.drag, x, y)
   }
@@ -180,14 +194,39 @@ export class DragMove {
     const box = this.host.root.getBoundingClientRect()
     if (y < box.top + EDGE_PX) this.host.root.scrollTop -= EDGE_STEP_PX
     else if (y > box.bottom - EDGE_PX) this.host.root.scrollTop += EDGE_STEP_PX
+    this.show(drag, this.aim(drag.item, x, y))
+  }
+
+  // Where a drop at the pointer would go. The middle of a group row, a group row of a found list and
+  // the "Top level" target drop into a group. The rows of the tree also give a line between two rows.
+  private aim(item: DragItem, x: number, y: number): Aim | null {
     const under = document.elementFromPoint(x, y)
     const found = under instanceof Element ? under.closest<HTMLElement>("[data-drop]") : null
-    const id = found?.dataset["drop"]
-    const target = found && id !== undefined && this.host.canMove(drag.item, id === "" ? null : id) ? found : null
-    if (target === drag.target) return
-    drag.target?.classList.remove("drop")
-    target?.classList.add("drop")
-    drag.target = target
+    // WHY data-parent: a row of the tree has it, and the place of the pointer on that row decides
+    // between "into" and a line. Other targets keep the rule of before unit 4.13.
+    if (found && found.dataset["parent"] === undefined) {
+      const id = found.dataset["drop"]
+      if (id === undefined) return null
+      const group = id === "" ? null : id
+      return this.host.canMove(item, group) ? { type: "into", element: found, groupId: group } : null
+    }
+    return aimAtLine(this.host.root, item.kind, x, y, {
+      canPlace: (parentId, beforeId) => this.host.canPlace(item, parentId, beforeId),
+      canMoveInto: (groupId) => this.host.canMove(item, groupId),
+    })
+  }
+
+  private show(drag: Drag, aim: Aim | null): void {
+    const before = drag.aim
+    if (before?.type === "into" && !(aim?.type === "into" && aim.element === before.element)) before.element.classList.remove("drop")
+    if (aim?.type === "into" && !(before?.type === "into" && before.element === aim.element)) aim.element.classList.add("drop")
+    if (aim?.type === "line") {
+      drag.line.hidden = false
+      drag.line.style.top = `${aim.top}px`
+      drag.line.style.left = `${aim.left}px`
+      drag.line.style.width = `${aim.width}px`
+    } else drag.line.hidden = true
+    drag.aim = aim
   }
 
   private end(): void {
@@ -195,7 +234,8 @@ export class DragMove {
     if (!drag) return
     this.drag = null
     drag.ghost.remove()
-    drag.target?.classList.remove("drop")
+    drag.line.remove()
+    if (drag.aim?.type === "into") drag.aim.element.classList.remove("drop")
     drag.row.classList.remove("dragging")
     this.host.dragging(false)
   }

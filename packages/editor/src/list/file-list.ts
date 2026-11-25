@@ -193,6 +193,8 @@ export class FileList {
       root: this.tree,
       canMove: (item, target) => library.canMove(item.kind, item.id, target),
       move: (item, target) => this.moveItem(item, target),
+      canPlace: (item, parentId, beforeId) => library.canPlace(item.kind, item.id, parentId, beforeId),
+      place: (item, parentId, beforeId) => this.placeItem(item, parentId, beforeId),
       dragging: (on) => (this.topTarget.hidden = !on),
     })
     library.doc.on("update", () => this.render())
@@ -288,12 +290,19 @@ export class FileList {
 
   // `inherited` is the tag of the nearest open tagged folder above this level. An open tagged folder
   // tints one block: its own row and every row inside it (unit 4.11, Q-A 2:10.2 lines 4 and 5).
-  private appendLevel(out: HTMLElement[], groups: GroupNode[], files: FileInfo[], depth: number, inherited: TagColor | null): void {
-    for (const group of groups) {
-      out.push(this.groupRow(group, depth, inherited))
-      if (this.openGroups.has(group.id)) this.appendLevel(out, group.groups, group.files, depth + 1, blockTag(group.tags, inherited))
+  // `parentId` is the group that holds this level, null at the top. Each row keeps it in data-parent, and
+  // the depth in data-depth. WHY: the drop line of a drag reads them (drop-aim.ts, unit 4.13).
+  private appendLevel(out: HTMLElement[], groups: GroupNode[], files: FileInfo[], depth: number, inherited: TagColor | null, parentId: string | null = null): void {
+    const mark = (row: HTMLElement): HTMLElement => {
+      row.dataset["parent"] = parentId ?? ""
+      row.dataset["depth"] = String(depth)
+      return row
     }
-    for (const file of files) out.push(this.fileRow(file, depth, null, false, inherited))
+    for (const group of groups) {
+      out.push(mark(this.groupRow(group, depth, inherited)))
+      if (this.openGroups.has(group.id)) this.appendLevel(out, group.groups, group.files, depth + 1, blockTag(group.tags, inherited), group.id)
+    }
+    for (const file of files) out.push(mark(this.fileRow(file, depth, null, false, inherited)))
   }
 
   // ---- Rows ---------------------------------------------------------------
@@ -531,6 +540,20 @@ export class FileList {
     if (!result.ok) return this.actions.message(result.reason)
     if (target !== null) {
       this.openGroups.add(target)
+      saveOpenGroups(this.openGroups)
+      this.render()
+    }
+  }
+
+  // A drop of a drag on a line between two rows (unit 4.13, Q-A 2:16.5). A place in another group moves
+  // the item, so the folder link moves the file or folder on the disk. A place in the same group only
+  // changes the order, and the folder link writes nothing for that.
+  private placeItem(item: DragItem, parentId: string | null, beforeId: string | null): void {
+    const result = this.library.placeItem(item.kind, item.id, parentId, beforeId)
+    if (!result.ok) return this.actions.message(result.reason)
+    // WHY open the group: the item goes into it, and the person sees where it is.
+    if (parentId !== null && !this.openGroups.has(parentId)) {
+      this.openGroups.add(parentId)
       saveOpenGroups(this.openGroups)
       this.render()
     }

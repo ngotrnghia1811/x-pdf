@@ -160,6 +160,8 @@ button,
 
 .tree {
   flex: 1;
+  /* WHY relative: the drop line of a drag sits inside the list and scrolls with the rows. */
+  position: relative;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding-bottom: env(safe-area-inset-bottom);
@@ -423,6 +425,29 @@ button,
 
 .top-target.drop {
   background: var(--drop);
+}
+
+/* The line between two rows that shows the place of a drop (unit 4.13, Q-A 2:15.2).
+   WHY a thick line with a dot: it must show on a tinted row and under a finger. */
+.drop-line {
+  position: absolute;
+  z-index: 3;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.drop-line::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .drag-ghost {
