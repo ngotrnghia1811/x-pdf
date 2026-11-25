@@ -140,6 +140,31 @@ describe("search engine", () => {
     engine.destroy()
   })
 
+  it("reads a preferred page first (the file list opens a PDF at a match, unit 4.13)", async () => {
+    const reads: string[] = []
+    const texts: Record<string, string[]> = {}
+    for (let n = 1; n <= 12; n++) texts[`own:${n}`] = [n === 9 ? "needle" : "hay"]
+    const engine = new SearchEngine(source(texts, reads), () => undefined)
+    engine.setPages(Array.from({ length: 12 }, (_, i) => own(i + 1)))
+    engine.prefer("p9")
+    engine.setQuery("needle")
+    await settle(engine)
+    expect(reads[0]).toBe("own:9")
+    // The other pages follow in view order, and every page is read once.
+    expect(reads.slice(1)).toEqual(["own:1", "own:2", "own:3", "own:4", "own:5", "own:6", "own:7", "own:8", "own:10", "own:11", "own:12"])
+    expect(engine.matchesOf("p9").length).toBe(1)
+  })
+
+  it("reads in view order when no page is preferred", async () => {
+    const reads: string[] = []
+    const engine = new SearchEngine(source({ "own:1": ["a"], "own:2": ["a"], "own:3": ["a"] }, reads), () => undefined)
+    engine.setPages([own(1), own(2), own(3)])
+    engine.prefer("missing")
+    engine.setQuery("a")
+    await settle(engine)
+    expect(reads).toEqual(["own:1", "own:2", "own:3"])
+  })
+
   it("searches in the order of the page list, and skips template pages", async () => {
     const reads: string[] = []
     const engine = new SearchEngine(source({ "own:1": ["foo"], "own:2": ["foo"], [`${"c".repeat(64)}:1`]: ["foo"] }, reads), () => undefined)

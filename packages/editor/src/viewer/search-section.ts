@@ -146,6 +146,15 @@ export class SearchSection {
     this.field.select()
   }
 
+  // Puts a word in the field with no focus and no search. The caller searches.
+  // WHY no focus: the file list opens a PDF at a match (unit 4.13). On an iPad a focus
+  // would open the keyboard over the page.
+  setQuery(text: string): void {
+    window.clearTimeout(this.timer)
+    this.timer = 0
+    this.field.value = text
+  }
+
   showRows(rows: readonly SearchRow[], current: number): void { this.results.show(rows, current - 1) }
 
   destroy(): void { window.clearTimeout(this.timer); this.results.destroy() }

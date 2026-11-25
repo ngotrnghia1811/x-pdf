@@ -52,6 +52,8 @@ export class SearchController {
   private mode: SearchMode = loadSearchMode()
   private open = false
   private query = ""
+  // The page that a tap in the file list asked for, until its match is current.
+  private goal: string | null = null
   private seenCursor = 0
   private currentBox: CurrentBox | null = null
   // The last comment marks that the view got. WHY: the view builds its icons again for a change.
@@ -135,11 +137,11 @@ export class SearchController {
 
   // The switch changed. The engine that goes off drops its query, and the
   // engine that comes on takes the text of the field.
-  private setMode(mode: SearchMode): void {
+  private setMode(mode: SearchMode, save = true): void {
     if (mode === this.mode) return
     const off = this.active
     this.mode = mode
-    saveSearchMode(mode)
+    if (save) saveSearchMode(mode)
     this.section.setMode(mode)
     off.setQuery("")
     this.drawn.clear()
@@ -147,6 +149,35 @@ export class SearchController {
     this.active.setQuery(this.query)
     // WHY: an empty query makes no change in the engine. The view still must follow the switch.
     this.changed()
+  }
+
+  // The file list opened this PDF at a line of the content search (unit 4.13, Q-A 2:18.2
+  // line 3). Searches the word in the PDF text and makes the match on the page `goal` the
+  // current one, as soon as the text of that page is read.
+  // - WHY the PDF text and no save: the person tapped a line of PDF text. The switch keeps the
+  //   choice that the person made for this device.
+  // - WHY a goal: the engine reads the pages in a row. The first match of the PDF can sit on
+  //   an earlier page. The view must stay on the page of the tapped line.
+  show(query: string, goal: string | null): void {
+    this.goal = goal
+    this.setMode("pdf", false)
+    this.query = query
+    this.section.setQuery(query)
+    this.engine.prefer(goal)
+    this.engine.setQuery(query)
+    this.settleGoal()
+  }
+
+  private settleGoal(): void {
+    const goal = this.goal
+    if (goal === null || this.mode !== "pdf") return
+    if (this.engine.matchesOf(goal).length > 0) {
+      this.goal = null
+      this.engine.select(goal, 0)
+    } else if (!this.engine.state().reading) {
+      // The page has no match (the text changed). The view stays on this page.
+      this.goal = null
+    }
   }
 
   private state(): SearchState {
@@ -166,8 +197,10 @@ export class SearchController {
     const version = this.active.cursorVersion
     if (version !== this.seenCursor) {
       this.seenCursor = version
-      this.showCurrent()
+      // WHY: while the goal page waits for its text, the first match of another page must not scroll the view.
+      if (this.goal === null) this.showCurrent()
     }
+    this.settleGoal()
   }
 
   private rows(): SearchRow[] {

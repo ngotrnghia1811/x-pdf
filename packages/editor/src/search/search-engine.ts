@@ -59,6 +59,7 @@ export class SearchEngine {
   private cursor: CurrentMatch | null = null
   private cursorVersionValue = 0
   private running = false
+  private preferred: string | null = null
   private dead = false
   private timer: ReturnType<typeof setTimeout> | null = null
 
@@ -94,6 +95,13 @@ export class SearchEngine {
     if (this.blocked.size === 0) return
     this.blocked.clear()
     this.start()
+  }
+
+  // Reads the text of this page before the other pages (unit 4.13, Q-A 2:18.2 line 3).
+  // WHY: the file list opens the PDF at the page of a match. The marks of that page must
+  // show at once, also in a PDF of many pages.
+  prefer(pageId: string | null): void {
+    this.preferred = pageId
   }
 
   destroy(): void {
@@ -199,6 +207,8 @@ export class SearchEngine {
           return !this.texts.has(key) && !this.blocked.has(key)
         })
         if (todo.length === 0) return
+        const first = this.preferred === null ? -1 : todo.findIndex((entry) => entry.id === this.preferred)
+        if (first > 0) todo.unshift(...todo.splice(first, 1))
         // WHY the same text for the same PDF page: a joined page can repeat a page.
         for (const entry of todo.slice(0, BATCH_PAGES)) {
           const key = textKey(entry) as string

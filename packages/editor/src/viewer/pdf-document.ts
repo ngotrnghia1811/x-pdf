@@ -2,6 +2,7 @@ import * as pdfjs from "pdfjs-dist"
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist"
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { testHooks } from "../app/test-hooks"
+import { pageString } from "../content-search/text-record"
 import type { OutlineItem } from "../pages/outline-map"
 import type { Matrix } from "../pages/rotation"
 import type { TextItemLite } from "../search/page-text"
@@ -185,6 +186,44 @@ export async function firstPagePicture(bytes: Uint8Array, width: number, height:
   } finally {
     canvas.width = 0
     canvas.height = 0
+    await task.destroy()
+  }
+}
+
+// The printed text of each page of a PDF, for the content search of the file list (unit 4.13,
+// Q-A 2:18.3 line 3). `bytes` must be a buffer that the caller does not use again.
+// WHY not openPdf: it loads every page for a view. This reads the text only. It never renders
+// a page and makes no canvas, because the M1 iPad logged a canvas memory over its limit
+// before. It frees each page after its read and the document at the end.
+// A page that pdf.js cannot read gives an empty text, so one broken page keeps the rest.
+// `pause` runs after each few pages, so that the list and the pen stay free.
+const PAGES_PER_PAUSE = 3
+
+export async function readPdfText(bytes: Uint8Array, pause?: () => Promise<void>): Promise<string[]> {
+  const task = pdfjs.getDocument({ data: bytes, ...DATA_FOLDERS })
+  try {
+    const doc = await task.promise
+    const texts: string[] = []
+    for (let n = 1; n <= doc.numPages; n++) {
+      try {
+        const page = await doc.getPage(n)
+        try {
+          const content = await page.getTextContent()
+          const items: TextItemLite[] = []
+          for (const item of content.items) {
+            if ("str" in item) items.push({ str: item.str, hasEOL: item.hasEOL, transform: item.transform, width: item.width })
+          }
+          texts.push(pageString(items))
+        } finally {
+          page.cleanup()
+        }
+      } catch {
+        texts.push("")
+      }
+      if (pause && n % PAGES_PER_PAUSE === 0) await pause()
+    }
+    return texts
+  } finally {
     await task.destroy()
   }
 }

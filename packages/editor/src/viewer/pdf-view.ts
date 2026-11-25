@@ -446,6 +446,17 @@ export class PdfView implements ViewInputHost {
     if (entry) this.column.goTo(entry.id)
   }
 
+  // The file list opened this PDF at a line of the content search (unit 4.13, Q-A 2:18.2
+  // line 3). `number` is the place of the page in the view, from 1. Opens the tool panel with
+  // the word, marks it on the page and shows that page.
+  showSearch(query: string, number: number): void {
+    if (!this.viewState.toolPanel) this.setViewState(this.fitPanels({ ...this.viewState, toolPanel: true, ...(this.narrow.matches ? { sidePanel: false } : {}) }))
+    const entries = this.column.entries()
+    const entry = entries[Math.max(1, Math.min(entries.length, number)) - 1]
+    this.search.show(query, entry?.id ?? null)
+    if (entry) this.column.goTo(entry.id)
+  }
+
   // WHY one panel at a time on a narrow screen: both would lie over the page.
   private fitPanels(state: ViewState): ViewState {
     return this.narrow.matches && state.sidePanel && state.toolPanel ? { ...state, toolPanel: false } : state
