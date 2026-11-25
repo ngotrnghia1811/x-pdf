@@ -28,6 +28,20 @@ import { turn } from "./rotation"
 
 const A4: PageSize = { width: 595, height: 842 }
 
+// The five maps of the page list as plain maps.
+// WHY a function: the content search of the file list (unit 4.13) reads the page list of a
+// file that is not open. It builds the same pages with `buildPages`, with no PageList and no
+// undo manager.
+export function rawPageMaps(doc: Y.Doc): RawPageMaps {
+  return {
+    info: new Map(doc.getMap("pages-info").entries()),
+    order: new Map(doc.getMap("pages-order").entries()),
+    rotation: new Map(doc.getMap("pages-rotation").entries()),
+    deleted: new Map(doc.getMap("pages-deleted").entries()),
+    bookmarks: new Map(doc.getMap("pages-bookmarks").entries()),
+  }
+}
+
 export interface NewJoinedPage {
   n: number
   width: number
@@ -68,16 +82,7 @@ export class PageList {
 
   // The visible pages in view order.
   entries(): PageEntry[] {
-    if (!this.cache) {
-      const raw: RawPageMaps = {
-        info: new Map(this.info.entries()),
-        order: new Map(this.order.entries()),
-        rotation: new Map(this.rotation.entries()),
-        deleted: new Map(this.deleted.entries()),
-        bookmarks: new Map(this.bookmarks.entries()),
-      }
-      this.cache = buildPages(this.ownSizes, raw)
-    }
+    if (!this.cache) this.cache = buildPages(this.ownSizes, rawPageMaps(this.ink.doc))
     return this.cache
   }
 

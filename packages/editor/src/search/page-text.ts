@@ -63,7 +63,11 @@ export function foldWithMap(original: string): { folded: string; map: number[] }
   return { folded, map }
 }
 
-export function buildPageText(items: readonly TextItemLite[]): PageText {
+// The text of all items of a page, and the start and the end of each item in it.
+// WHY one function: the search in a PDF and the content search of the file
+// list (unit 4.13) must join the items in the same way, so that both find the
+// same words (Q-A 2:18.3 line 1).
+export function joinItems(items: readonly TextItemLite[]): { original: string; spans: number[] } {
   let original = ""
   const spans: number[] = []
   for (const item of items) {
@@ -74,6 +78,11 @@ export function buildPageText(items: readonly TextItemLite[]): PageText {
     // word of the next line are two words.
     if (item.hasEOL) original += " "
   }
+  return { original, spans }
+}
+
+export function buildPageText(items: readonly TextItemLite[]): PageText {
+  const { original, spans } = joinItems(items)
   const { folded, map } = foldWithMap(original)
   return { folded, map: Uint32Array.from(map), spans: Uint32Array.from(spans) }
 }
@@ -84,7 +93,8 @@ export function foldQuery(query: string): string {
 }
 
 // The non-overlapping matches of a folded query, from the start of the text.
-export function findMatches(text: PageText, folded: string): Match[] {
+// WHY `Pick`: the content search keeps only the folded text of a page.
+export function findMatches(text: Pick<PageText, "folded">, folded: string): Match[] {
   const matches: Match[] = []
   if (folded === "") return matches
   let from = 0
