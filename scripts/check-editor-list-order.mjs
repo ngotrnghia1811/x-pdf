@@ -185,8 +185,19 @@ const lineNow = (page) =>
 async function dragRow(page, kind, fromSelector, aim, inside = null) {
   // WHY: a row within 40 px of an edge of the list starts the autoscroll of the drag (list-drag.ts, EDGE_PX).
   // The rows then move under the line while the check measures it. The full check has a long list, and the
-  // taller search area of unit 4.13 part 3 pushed the PDFs to the bottom edge. So the check centers the row first.
-  await page.evaluate((selector) => document.querySelector(selector)?.scrollIntoView({ block: "center" }), fromSelector)
+  // taller search area of unit 4.13 part 3 pushed the PDFs to the bottom edge. So the check scrolls the middle
+  // between the row and its target to the middle of the list first. `aim` only reads the rows, so it can run twice.
+  const first = await aim()
+  await page.evaluate(
+    ([selector, y]) => {
+      const tree = document.querySelector(".tree")
+      const box = tree.getBoundingClientRect()
+      const row = document.querySelector(selector).getBoundingClientRect()
+      const from = row.top + row.height / 2
+      tree.scrollTop += (from + y) / 2 - (box.top + box.height / 2)
+    },
+    [fromSelector, first[1]],
+  )
   await page.waitForTimeout(100)
   const from = await centerOf(page, fromSelector)
   if (kind === "mouse") {

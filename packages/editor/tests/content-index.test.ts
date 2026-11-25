@@ -44,13 +44,14 @@ interface Rig {
   planReads: string[]
   texts: Map<string, string[]>
   waits: Array<() => void>
+  idles: number
 }
 
 // A rig with a fake clock: a wait of 0 and the job gap resolve at once, the plan delay waits
 // until the test calls `release`.
 function rig(files: ContentFile[], texts: Record<string, string[]>): Rig {
   const store = new FakeStore()
-  const state: Rig = { index: null as never, store, files, bytes: new Set(files.map((f) => f.sha256)), reads: [], planReads: [], texts: new Map(Object.entries(texts)), waits: [] }
+  const state: Rig = { index: null as never, store, files, bytes: new Set(files.map((f) => f.sha256)), reads: [], planReads: [], texts: new Map(Object.entries(texts)), waits: [], idles: 0 }
   const deps: ContentDeps = {
     store,
     files: () => state.files,
@@ -62,6 +63,9 @@ function rig(files: ContentFile[], texts: Record<string, string[]>): Rig {
     readPlan: async (f: PlanFile) => {
       state.planReads.push(f.id)
       return makePlan(f, Array.from({ length: f.pageCount }, (_, i) => entry(i + 1)))
+    },
+    idle: async () => {
+      state.idles += 1
     },
     wait: (ms) => (ms >= PLAN_DELAY_MS ? new Promise<void>((resolve) => state.waits.push(resolve)) : Promise.resolve()),
   }
@@ -87,6 +91,15 @@ describe("content index", () => {
     ])
     expect(r.index.search("gamma", () => true).map((h) => h.lines[0]?.view)).toEqual([2])
     expect(r.index.state()).toMatchObject({ reading: false, done: 2, total: 2, missing: 0, loaded: true })
+  })
+
+  it("waits for a quiet moment before each job", async () => {
+    const r = rig([file("fa", "sa", 1), file("fb", "sb", 1)], { sa: ["alpha"], sb: ["beta"] })
+    await r.index.start()
+    await settle()
+    // Each file has one plan job and one text job, and the loop asks once more before it stops.
+    expect(r.idles).toBeGreaterThanOrEqual(4)
+    expect(r.reads.sort()).toEqual(["sa", "sb"])
   })
 
   it("stores the text and the plan, and a second start reads nothing", async () => {

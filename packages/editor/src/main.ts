@@ -37,6 +37,7 @@ import { FolderLink, type StoredBytes } from "./folder/folder-link"
 import { host, type HostState } from "./host/host-api"
 import { ContentIndex, type ContentFile } from "./content-search/content-index"
 import { contentStore } from "./content-search/content-store"
+import { inputIdle } from "./content-search/input-idle"
 import { readStoredPlan } from "./content-search/stored-plan"
 import { InkDoc } from "./ink/ink-doc"
 import { ChangeStamp } from "./library/change-stamp"
@@ -454,7 +455,15 @@ async function boot(): Promise<void> {
 
   // The text of every PDF for the content search of the list (unit 4.13, Q-A 2:18.3). It reads in the
   // background, one PDF at a time, and waits while a PDF or a diagram is open.
-  const pageGap = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, READ_GAP_MS))
+  // WHY the quiet moment: the reader must not compete with the list, the pen or a check (Q-A 2:18.3 line 3).
+  // It reads only when nobody touched the screen for a second, and not while the page is hidden.
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms))
+  const quiet = inputIdle({ now: () => Date.now(), wait: sleep, hidden: () => document.hidden })
+  for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) window.addEventListener(type, () => quiet.touch(), { capture: true, passive: true })
+  const pageGap = async (): Promise<void> => {
+    await sleep(READ_GAP_MS)
+    await quiet.idle()
+  }
   const index = new ContentIndex({
     store: contentStore,
     files: () => library.allFiles().map(contentFile),
@@ -464,7 +473,8 @@ async function boot(): Promise<void> {
       return bytes ? readPdfText(bytes, pageGap) : null
     },
     readPlan: readStoredPlan,
-    wait: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+    wait: sleep,
+    idle: () => quiet.idle(),
   })
   content = index
   library.doc.on("update", () => void index.update())

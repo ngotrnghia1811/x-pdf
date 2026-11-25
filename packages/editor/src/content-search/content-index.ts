@@ -47,6 +47,8 @@ export interface ContentDeps {
   // The plan of a file: its visible pages. Null when the file has no page list to read.
   readPlan(file: PlanFile): Promise<FilePlan | null>
   wait(ms: number): Promise<void>
+  // Resolves at a quiet moment of the user (input-idle.ts). The reader waits for it before each job.
+  idle?(): Promise<void>
 }
 
 export interface ContentState {
@@ -206,6 +208,9 @@ export class ContentIndex {
     this.running = true
     try {
       while (this.active && !this.stopped) {
+        // WHY: the reader must not compete with the list or the pen (Q-A 2:18.3 line 3).
+        await this.deps.idle?.()
+        if (!this.active || this.stopped) break
         const job = nextJob(this.listed(), this.jobState())
         if (!job) break
         await this.work(job)
