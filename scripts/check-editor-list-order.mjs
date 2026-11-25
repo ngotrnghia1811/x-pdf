@@ -183,6 +183,11 @@ const lineNow = (page) =>
 // One drag in the list. `kind` is "touch" (a finger), "pen" or "mouse". `aim` gives the point after the
 // press, because the "Top level" target shows only when the drag starts. `inside` runs before the lift.
 async function dragRow(page, kind, fromSelector, aim, inside = null) {
+  // WHY: a row within 40 px of an edge of the list starts the autoscroll of the drag (list-drag.ts, EDGE_PX).
+  // The rows then move under the line while the check measures it. The full check has a long list, and the
+  // taller search area of unit 4.13 part 3 pushed the PDFs to the bottom edge. So the check centers the row first.
+  await page.evaluate((selector) => document.querySelector(selector)?.scrollIntoView({ block: "center" }), fromSelector)
+  await page.waitForTimeout(100)
   const from = await centerOf(page, fromSelector)
   if (kind === "mouse") {
     await page.mouse.move(from[0], from[1])

@@ -50,6 +50,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 // The test PDFs. The stored record of a PDF has the SHA-256 of its bytes as its key. WHY: the check finds the
 // record of each test PDF by that key, even when other steps left more PDFs in the hub.
+// WHY rare words (zanzibar, lantern, facade, souffle, crepe, qwerty): the full check leaves other PDFs in the hub,
+// and some of them hold the words cafe and creme. A common word would find those PDFs too.
 const lines = (...text) => ({ lines: text })
 const atlasPages = Array.from({ length: 40 }, (_, index) => {
   const number = index + 1
@@ -66,8 +68,8 @@ const PDFS = [
   entryOf("Atlas 40", atlasPages),
   entryOf("Five 5", [1, 2, 3, 4, 5].map((n) => lines(`Five 5 page ${n}`, `Zanzibar port ${n}`))),
   entryOf("Notes A", [lines("Notes A first page", "Zanzibar note")]),
-  entryOf("Menu card", [lines("Menu card first page", "Résumé du café", "Crème brûlée")]),
-  entryOf("Plain", [lines("Plain first page", "Nothing special here")]),
+  entryOf("Menu card", [lines("Menu card first page", "Façade du Soufflé", "Crêpe Suzette")]),
+  entryOf("Plain", [lines("Plain first page", "Qwerty special here")]),
   entryOf("Scan only", [lines(), lines()]),
 ]
 const MARKET = entryOf("Market", [lines("Market first page", "Zanzibar market", "Zanzibar spice stall", "Zanzibar clove farm")])
@@ -263,16 +265,16 @@ export async function checkListSearch(name, browser, ctx) {
         await until(async () => (await hitsOf(a)).map((hit) => `${hit.name}:${hit.lines[0]?.word}`).join("|") === `Menu card:${word}`, `${text} finds the menu with the bold word ${word}`, 20_000)
         return hitsOf(a)
       }
-      const accent = await findWord("resume", "Résumé")
-      const upper = await findWord("CAFÉ", "café")
-      const burnt = await findWord("brulee", "brûlée")
+      const accent = await findWord("facade", "Façade")
+      const upper = await findWord("SOUFFLÉ", "Soufflé")
+      const burnt = await findWord("crepe", "Crêpe")
       expect(
-        accent[0].lines[0].word === "Résumé" && upper[0].lines[0].word === "café" && burnt[0].lines[0].word === "brûlée",
+        accent[0].lines[0].word === "Façade" && upper[0].lines[0].word === "Soufflé" && burnt[0].lines[0].word === "Crêpe",
         `${name}: LSR-3 case and accents do not count, and the bold word keeps its own letters (${sizeText})`,
         JSON.stringify([accent[0].lines, upper[0].lines, burnt[0].lines]),
       )
       await shot(a, "content-accents")
-      await search(a, "scan")
+      await search(a, "scan only")
       await until(async () => ((await a.textContent(".rows .empty")) ?? "").trim() === "Nothing matches.", "a scanned PDF gives no content match", 10_000)
       await mode(a, "names")
       await a.waitForSelector('.row.found[data-name="Scan only"]', { timeout: 10_000 })
@@ -417,10 +419,12 @@ export async function checkListSearch(name, browser, ctx) {
       expect(skipped, `${name}: LSR-9 a deleted page is not searched, and the other pages keep their numbers (${sizeText})`)
 
       // LSR-10: the text of a PDF in the Trash stays, but the Trash is not searched. Empty Trash removes the text.
+      await search(a, "qwerty")
+      await waitHits(a, ["Plain"], "the PDF is found before it goes to the Trash")
       await search(a, "")
       await rowMenu(a, file("Plain"), "Delete")
       await a.waitForSelector(file("Plain"), { state: "detached" })
-      await search(a, "plain")
+      await search(a, "qwerty")
       await until(async () => ((await a.textContent(".rows .empty")) ?? "").trim() === "Nothing matches.", "a PDF in the Trash is not searched", 10_000)
       await a.waitForTimeout(1_000)
       const inTrash = recordOf(await stored(a), PDFS[4]) !== undefined
