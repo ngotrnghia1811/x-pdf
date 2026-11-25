@@ -40,6 +40,7 @@ import { checkPolish6 } from "./check-editor-polish6.mjs"
 import { checkPenBars } from "./check-editor-pen-bars.mjs"
 import { checkTintBlock } from "./check-editor-tint.mjs"
 import { checkListOrder } from "./check-editor-list-order.mjs"
+import { checkListSearch } from "./check-editor-list-search.mjs"
 import { checkVisualIssues } from "./check-editor-visual-issues.mjs"
 import { checkShapeResize } from "./check-editor-shape-resize.mjs"
 import { offlineContext } from "./check-editor-polish6.mjs"
@@ -1348,7 +1349,7 @@ async function checkUnit21(name, page, shot, context) {
 
 // ---- One browser -----------------------------------------------------------------
 
-// What the list order steps need (unit 4.13): the hub, the shot names and the helpers.
+// What the list order and list search steps need (unit 4.13): the hub, the shot names and the helpers.
 const listOrderContext = (name) => ({
   expect,
   base: BASE,
@@ -1398,6 +1399,11 @@ async function checkBrowser(name, launcher, launchOptions) {
     // The full check runs it at the end (below).
     if (process.env.X_PDF_CHECK_ONLY === "list-order") {
       await checkListOrder(name, browser, listOrderContext(name))
+      return
+    }
+    // `X_PDF_CHECK_ONLY=list-search` runs the content search of the file list (unit 4.13, part 3).
+    if (process.env.X_PDF_CHECK_ONLY === "list-search") {
+      await checkListSearch(name, browser, listOrderContext(name))
       return
     }
     // `X_PDF_CHECK_ONLY=visual-issues` runs the whole of unit 4.11: the visual issue tool here, then the
@@ -2096,6 +2102,7 @@ async function checkBrowser(name, launcher, launchOptions) {
     // WHY last: it adds a fake Mac to the hub, and it makes its own contexts.
 
     await checkListOrder(name, browser, listOrderContext(name))
+    await checkListSearch(name, browser, listOrderContext(name))
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
