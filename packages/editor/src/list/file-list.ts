@@ -1,10 +1,26 @@
 import { makeBuildBadge, watchBuildBadge } from "../app/build-badge"
 import { icon } from "../app/icons"
-import { loadListSort, loadOpenGroups, loadRecent, loadRecentFolded, saveListSort, saveOpenGroups, saveRecent, saveRecentFolded } from "../app/prefs"
+import { queryWords } from "../app/fold-text"
+import {
+  loadListSearchMode,
+  loadListSort,
+  loadOpenGroups,
+  loadRecent,
+  loadRecentFolded,
+  saveListSearchMode,
+  saveListSort,
+  saveOpenGroups,
+  saveRecent,
+  saveRecentFolded,
+  type ListSearchMode,
+} from "../app/prefs"
+import type { ContentFile, ContentState } from "../content-search/content-index"
+import type { ContentHit } from "../content-search/hits"
 import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
 import { CUSTOM_SORT, SORT_KINDS, SORT_LABELS, type SortChoice } from "../library/list-sort"
 import { blockTag, TAG_COLORS, type TagColor } from "../library/tags"
 import { askName, askNotebook, askYes, type NewNotebook } from "./ask-dialog"
+import { contentLineButton, contentStatus, matchesText } from "./content-rows"
 import { changeText, rowTime } from "./date-text"
 import { displayPath, findItems, isFinding, type FoundItem } from "./find"
 import { DragMove, type DragItem } from "./list-drag"
@@ -34,13 +50,29 @@ import type { DiagramEntry } from "../diagrams/diagram-model"
 // PDFs of every level, and stays on this device. Recent, the Diagrams part and a found list keep
 // their own order. A drop on a line while another kind shows switches the list to Custom.
 //
+// Unit 4.13 (Q-A 2:18.2, Q-A 2:18.3): the switch "Names" and "Content" under the search box. In
+// Content, a query shows one row for each PDF whose text has the words, with up to 3 lines around a
+// match. A tap on a line opens the PDF at that page. The color dots still filter. The switch stays
+// on this device. The text index is in content-search/.
+//
 // Unit 4.1 (Q-A 18.4): the Recent part above the groups, with the last 8 PDFs
 // that this device opened (recent.ts). It hides while a search or a color
 // filter shows a flat list. Unit 4.10 (Q-A 2:8.7 line 1): the diagrams that
 // this device opened show in the same list.
 
+// What the list needs of the text index (content-search/content-index.ts).
+export interface ContentSource {
+  search(query: string, accept: (file: ContentFile) => boolean): ContentHit[]
+  state(): ContentState
+  onChange(listener: () => void): void
+}
+
 export interface FileListActions {
   open(fileId: string): void
+  // Opens a PDF at a page with the tool panel search on a word. Unit 4.13.
+  openAt?(fileId: string, query: string, view: number): void
+  // The text index of this device. Without it, the Content switch finds nothing.
+  content?: ContentSource
   addFiles(files: File[], groupId: string | null): void
   emptyTrash(): Promise<void>
   message(text: string): void
@@ -76,6 +108,16 @@ function pagesText(count: number): string {
   return count === 1 ? "1 page" : `${count} pages`
 }
 
+// The wait after the last key, before a content search runs.
+const TYPE_WAIT_MS = 150
+// The wait before the results follow a change of the text index.
+const INDEX_WAIT_MS = 300
+
+// Two equal texts mean the same results.
+function hitsSign(hits: ContentHit[]): string {
+  return hits.map((hit) => `${hit.fileId}:${hit.count}:${hit.lines.map((line) => line.view).join(",")}`).join("|")
+}
+
 export class FileList {
   readonly element: HTMLElement
   private readonly tree: HTMLElement
@@ -89,6 +131,14 @@ export class FileList {
   private readonly topTarget: HTMLElement
   private readonly sortButton: HTMLButtonElement
   private sort = loadListSort()
+  // The switch under the search box and the status line of the text reader (unit 4.13).
+  private listMode: ListSearchMode = loadListSearchMode()
+  private readonly modeButtons = new Map<ListSearchMode, HTMLButtonElement>()
+  private readonly contentStatusLine: HTMLElement
+  private typeTimer = 0
+  private indexTimer = 0
+  // What the content results showed at the last draw, as one text.
+  private shownHits = ""
   private readonly thumbs: ThumbQueue
   private readonly openGroups = loadOpenGroups()
   private recent = loadRecent()
@@ -162,9 +212,30 @@ export class FileList {
     this.search.spellcheck = false
     this.search.addEventListener("input", () => {
       this.query = this.search.value
-      this.render()
+      // WHY the wait: a content search reads the text of every PDF. It runs when the typing pauses.
+      if (this.contentMode()) this.renderSoon()
+      else this.render()
     })
     searchBox.append(icon("search"), this.search)
+    // The switch "Names" and "Content" (Q-A 2:18.2 line 1). It has its own class names, because the
+    // steps of the tool panel search find `.search-mode`, and this list stays in the page.
+    const modes = el("div", "list-modes")
+    modes.setAttribute("role", "group")
+    modes.setAttribute("aria-label", "Search in")
+    for (const [mode, label] of [["names", "Names"], ["content", "Content"]] as const) {
+      const button = el("button", "list-mode", label)
+      button.type = "button"
+      button.dataset["action"] = "list-search-mode"
+      button.dataset["mode"] = mode
+      button.addEventListener("click", () => this.setListMode(mode))
+      this.modeButtons.set(mode, button)
+      modes.append(button)
+    }
+    const searchColumn = el("div", "search-column")
+    searchColumn.append(searchBox, modes)
+    this.contentStatusLine = el("p", "content-status")
+    this.contentStatusLine.setAttribute("role", "status")
+    this.contentStatusLine.hidden = true
     const filter = el("div", "tag-filter")
     filter.setAttribute("role", "group")
     filter.setAttribute("aria-label", "Show only one color")
@@ -193,7 +264,7 @@ export class FileList {
     this.topTarget = el("div", "top-target", "Top level")
     this.topTarget.dataset["drop"] = ""
     this.topTarget.hidden = true
-    find.append(searchBox, filter, this.sortButton, this.topTarget)
+    find.append(searchColumn, filter, this.sortButton, this.topTarget)
 
     this.targetLine = el("p", "target-line")
     this.importNote = el("p", "target-line markdown-note")
@@ -202,7 +273,8 @@ export class FileList {
     this.tree = el("div", "tree")
     this.rows = el("div", "rows")
     this.tree.append(this.rows)
-    root.append(header, find, this.targetLine, this.importNote, this.tree)
+    root.append(header, find, this.contentStatusLine, this.targetLine, this.importNote, this.tree)
+    this.showListMode()
     this.element = root
     this.thumbs = new ThumbQueue({ readBytes: actions.readBytes }, this.tree)
     new DragMove({
@@ -214,6 +286,9 @@ export class FileList {
       dragging: (on) => (this.topTarget.hidden = !on),
     })
     library.doc.on("update", () => this.render())
+    // WHY the wait: the reader ends a PDF about every 100 ms. A list that draws at each end
+    // would flicker and would close an open row menu. The list draws again only in content results.
+    actions.content?.onChange(() => this.indexChanged())
     this.diagramsPart = actions.diagrams ? new DiagramsPart({ ...actions.diagrams, changed: () => this.render() }) : null
     // WHY not while hidden: an open diagram changes its draft often. The route draws the list again on Back.
     // WHY only the part and not render(): render() closes the open row menu. A link status change
@@ -280,10 +355,15 @@ export class FileList {
     this.thumbs.forgetHolders()
     for (const [tag, dot] of this.filterDots) dot.setAttribute("aria-pressed", String(tag === this.color))
     this.showSort()
+    this.showContentStatus()
     const target = this.selectedGroup()
     this.targetLine.textContent = `New PDFs go to: ${target === null ? "the top level" : this.library.groupPath(target).split("/").join(" / ")}`
     const finding = isFinding(this.query, this.color)
     this.element.dataset["finding"] = String(finding)
+    if (finding && this.contentMode()) {
+      this.rows.replaceChildren(...this.contentRows())
+      return
+    }
     if (finding) {
       const found = findItems(this.library, this.query, this.color)
       const nodes = found.map((item) => this.foundRow(item))
@@ -303,6 +383,92 @@ export class FileList {
     if (tree.groups.length === 0 && tree.files.length === 0) nodes.push(el("p", "empty", "No PDFs yet. Tap Add PDF."))
     nodes.push(this.trashSection())
     this.rows.replaceChildren(...nodes)
+  }
+
+  // ---- Content search (unit 4.13) -----------------------------------------
+
+  // True when the list shows content results: the Content switch and at least one word.
+  private contentMode(): boolean {
+    return this.listMode === "content" && queryWords(this.query).length > 0
+  }
+
+  private renderSoon(): void {
+    window.clearTimeout(this.typeTimer)
+    this.typeTimer = window.setTimeout(() => this.render(), TYPE_WAIT_MS)
+  }
+
+  private setListMode(mode: ListSearchMode): void {
+    if (mode === this.listMode) return
+    this.listMode = mode
+    saveListSearchMode(mode)
+    this.showListMode()
+    this.render()
+  }
+
+  // The pressed button and the words of the search box.
+  private showListMode(): void {
+    for (const [mode, button] of this.modeButtons) button.setAttribute("aria-pressed", String(mode === this.listMode))
+    const text = this.listMode === "content" ? "Search PDF content" : "Search PDF names"
+    this.search.placeholder = text
+    this.search.setAttribute("aria-label", text)
+  }
+
+  // The line "Reading the text of N of M PDFs". It shows in Content only.
+  private showContentStatus(): void {
+    const content = this.actions.content
+    const text = this.listMode === "content" && content ? contentStatus(content.state()) : ""
+    this.contentStatusLine.textContent = text
+    this.contentStatusLine.hidden = text === ""
+  }
+
+  // The text index read more text. The list draws content results again only when they changed.
+  private indexChanged(): void {
+    if (this.element.hidden) return
+    this.showContentStatus()
+    if (!this.contentMode() || this.indexTimer !== 0) return
+    this.indexTimer = window.setTimeout(() => {
+      this.indexTimer = 0
+      if (this.element.hidden || !this.contentMode()) return
+      if (hitsSign(this.contentHits()) !== this.shownHits) this.render()
+    }, INDEX_WAIT_MS)
+  }
+
+  private contentHits(): ContentHit[] {
+    const color = this.color
+    return this.actions.content?.search(this.query, (file) => color === null || (this.library.file(file.id)?.tags.includes(color) ?? false)) ?? []
+  }
+
+  private contentRows(): HTMLElement[] {
+    const hits = this.contentHits()
+    this.shownHits = hitsSign(hits)
+    const nodes: HTMLElement[] = []
+    for (const hit of hits) {
+      const file = this.library.file(hit.fileId)
+      if (file) nodes.push(this.contentHit(file, hit))
+    }
+    if (nodes.length === 0) {
+      const reading = this.actions.content?.state().reading ?? false
+      nodes.push(el("p", "empty", reading ? "Nothing matches yet." : "Nothing matches."))
+    }
+    return nodes
+  }
+
+  // One PDF with a match: its row with the group path and the number of matches, then up to 3
+  // lines. A tap on a line opens the PDF at that page.
+  private contentHit(file: FileInfo, hit: ContentHit): HTMLElement {
+    const wrap = el("div", "content-hit")
+    const row = this.fileRow(file, 0, displayPath(this.library, file.groupId))
+    row.querySelector(".row-sub")?.append(el("span", "row-matches", matchesText(hit.count)))
+    const lines = el("div", "content-lines")
+    const word = this.query.trim()
+    for (const line of hit.lines) lines.append(contentLineButton(line, () => this.openAt(file.id, word, line.view)))
+    wrap.append(row, lines)
+    return wrap
+  }
+
+  private openAt(fileId: string, word: string, view: number): void {
+    if (this.actions.openAt) this.actions.openAt(fileId, word, view)
+    else this.actions.open(fileId)
   }
 
   // `inherited` is the tag of the nearest open tagged folder above this level. An open tagged folder

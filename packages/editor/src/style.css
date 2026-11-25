@@ -437,6 +437,109 @@ button,
   color: var(--accent);
 }
 
+/* The switch "Names" and "Content" under the search box (unit 4.13, Q-A 2:18.2 line 1). It looks
+   like the switch of the tool panel search. WHY a 44 px target: a finger and a stylus must hit it.
+   WHY a column: the search box keeps its width and the switch sits under it. */
+.search-column {
+  flex: 1 1 14rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.search-column .search-box {
+  flex: none;
+}
+
+.list-modes {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.list-mode {
+  flex: 1;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.list-mode[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 0.125rem var(--accent);
+}
+
+/* The line "Reading the text of N of M PDFs". */
+.content-status {
+  margin: 0;
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* A PDF with a match in a content search: its row, then up to 3 lines. WHY the left space: the
+   lines start under the name of the PDF, after the first-page picture. */
+.content-hit {
+  border-bottom: 1px solid var(--line);
+}
+
+.row-matches {
+  flex: none;
+  color: var(--text);
+}
+
+.content-lines {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0.75rem 0.5rem 3.75rem;
+}
+
+.content-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.content-line:hover {
+  background: var(--hover);
+}
+
+.content-page {
+  flex: none;
+  min-width: 2.5rem;
+  color: var(--muted);
+}
+
+.content-text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.content-match {
+  font-weight: 700;
+}
+
 /* ---- Drag to move (list/list-drag.ts) ---- */
 
 /* WHY over the find bar: the rows of the tree do not move when a drag

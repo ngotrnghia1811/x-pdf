@@ -35,9 +35,12 @@ import { makeNotebookPdf } from "./export/notebook-pdf"
 import { withStoredFile } from "./export/stored-file"
 import { FolderLink, type StoredBytes } from "./folder/folder-link"
 import { host, type HostState } from "./host/host-api"
+import { ContentIndex, type ContentFile } from "./content-search/content-index"
+import { contentStore } from "./content-search/content-store"
+import { readStoredPlan } from "./content-search/stored-plan"
 import { InkDoc } from "./ink/ink-doc"
 import { ChangeStamp } from "./library/change-stamp"
-import { Library, type FileInfo } from "./library/library-model"
+import { Library, namedBytes, type FileInfo } from "./library/library-model"
 import { pdfBaseName } from "./library/names"
 import { FileList, settingsButton } from "./list/file-list"
 import { MarkdownImport, isMarkdown } from "./list/markdown-import"
@@ -56,7 +59,7 @@ import { DiagramView } from "./diagrams/diagram-view"
 import { HubSync } from "./sync/hub-sync"
 import { LiveShare } from "./sync/live-share"
 import { syncServerUrl } from "./sync/room-link"
-import { countPages, openPdf, type OpenPdf } from "./viewer/pdf-document"
+import { countPages, openPdf, readPdfText, type OpenPdf } from "./viewer/pdf-document"
 import { PdfPool } from "./viewer/pdf-pool"
 import { PdfView } from "./viewer/pdf-view"
 import { makeResilientPdf } from "./viewer/resilient-pdf"
@@ -83,6 +86,21 @@ function message(text: string): void {
 messageBox.addEventListener("click", () => (messageBox.hidden = true))
 
 const FOLDER_START_WAIT_MS = 5000
+// The pause of the text reader after a few pages, so that the list and the pen stay free.
+const READ_GAP_MS = 24
+
+// The facts of a file that the text index needs.
+function contentFile(file: FileInfo): ContentFile {
+  return {
+    id: file.id,
+    sha256: file.sha256,
+    pageCount: file.pageCount,
+    groupId: file.groupId,
+    name: file.name,
+    trashed: file.trashedAt !== null,
+    named: namedBytes(file),
+  }
+}
 
 interface OpenView {
   fileId: string
@@ -179,6 +197,10 @@ async function boot(): Promise<void> {
   let pendingOpen: string | null = null
   // The open diagram (unit 4.8). Only one of `current` and this is set.
   let currentDiagram: DiagramView | null = null
+  // A line of the content search that the user tapped (unit 4.13). The PDF view takes it when it opens.
+  let pendingSearch: { fileId: string; query: string; view: number } | null = null
+  // The text index of this device (unit 4.13). It is made after the hub, because it asks the hub for bytes.
+  let content: ContentIndex | null = null
 
   const hub = await HubSync.start(
     library,
@@ -187,6 +209,7 @@ async function boot(): Promise<void> {
         list.render()
         folder?.request()
         keeper?.touch(fileId)
+        void content?.update()
         current?.view.bytesArrived()
         const file = pendingOpen ? library.file(pendingOpen) : null
         if (file && hub.hasBytes(file.sha256) && !current) {
@@ -202,7 +225,11 @@ async function boot(): Promise<void> {
           location.hash = "#/"
         }
       },
-      inkChanged: (fileId) => keeper?.touch(fileId),
+      inkChanged: (fileId) => {
+        keeper?.touch(fileId)
+        // WHY: another device can delete or add a page, and the text search must follow.
+        content?.planChanged(fileId)
+      },
       message,
     },
     config ? { serverUrl: config.hubWs, filesBase: config.hubHttp } : { serverUrl: syncServerUrl(location) },
@@ -425,8 +452,30 @@ async function boot(): Promise<void> {
     else messageBox.hidden = true
   }
 
+  // The text of every PDF for the content search of the list (unit 4.13, Q-A 2:18.3). It reads in the
+  // background, one PDF at a time, and waits while a PDF or a diagram is open.
+  const pageGap = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, READ_GAP_MS))
+  const index = new ContentIndex({
+    store: contentStore,
+    files: () => library.allFiles().map(contentFile),
+    hasBytes: (sha256) => hub.hasBytes(sha256),
+    readText: async (sha256) => {
+      const bytes = await getPdfBytes(sha256)
+      return bytes ? readPdfText(bytes, pageGap) : null
+    },
+    readPlan: readStoredPlan,
+    wait: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+  })
+  content = index
+  library.doc.on("update", () => void index.update())
+
   const list = new FileList(library, {
     open: (fileId) => (location.hash = `#/file/${fileId}`),
+    openAt: (fileId, query, view) => {
+      pendingSearch = { fileId, query, view }
+      location.hash = `#/file/${fileId}`
+    },
+    content: index,
     addFiles: (files, groupId) => void addFiles(files, groupId),
     addNotebook: (notebook, groupId) => void addNotebook(notebook, groupId),
     exportFile: (fileId) => void exportFromList(fileId),
@@ -479,6 +528,7 @@ async function boot(): Promise<void> {
     })
     currentDiagram = view
     list.element.hidden = true
+    content?.setActive(false)
     // WHY here: the diagram is in the list now. A key that did not open stays out of Recent (Q-A 2:8.7 line 1).
     list.openedDiagram(key)
     app.append(view.element)
@@ -500,6 +550,8 @@ async function boot(): Promise<void> {
     await hub.unlinkOpenFile()
     await open.store.close()
     await open.pdf.destroy()
+    // WHY: the user may have deleted, added or moved pages. The text search reads the page list again.
+    content?.planChanged(open.fileId)
   }
 
   async function showFile(fileId: string, token: number): Promise<void> {
@@ -610,10 +662,18 @@ async function boot(): Promise<void> {
       onInkChange: () => stamps.record(fileId),
     })
     list.element.hidden = true
+    // WHY: the text reader must not slow the pen. It waits until the list shows again (Q-A 2:18.3 line 3).
+    content?.setActive(false)
     // WHY here: the PDF is open now. A PDF that did not open stays out of Recent.
     list.opened(fileId)
     app.append(view.element)
     view.start()
+    // A tap on a line of the content search: show the page and the word (Q-A 2:18.2 line 3).
+    if (pendingSearch?.fileId === fileId) {
+      const search = pendingSearch
+      pendingSearch = null
+      view.showSearch(search.query, search.view)
+    }
     document.title = `${file.name} - x-pdf`
     const link = hub.linkOpenFile(fileId, store.doc)
     const share = new LiveShare(link.awareness, view.liveStroke, ink, () => view.repaintLive())
@@ -642,7 +702,9 @@ async function boot(): Promise<void> {
       await showFile(match[1], token)
       return
     }
+    pendingSearch = null
     list.element.hidden = false
+    content?.setActive(true)
     document.title = "x-pdf"
     list.render()
   }
@@ -680,6 +742,8 @@ async function boot(): Promise<void> {
 
   await route()
   document.body.dataset["ready"] = "1"
+  // WHY after the first screen: the reader works in the background and must not delay the list.
+  void index.start()
 
   // WHY wait for the first sync of the library (or a short time offline):
   // a new Mac must see the PDFs of the hub first. Else the link adds the

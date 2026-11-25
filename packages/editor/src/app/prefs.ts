@@ -50,6 +50,7 @@ const RECENT_KEY = "x-pdf.recent"
 const RECENT_FOLDED_KEY = "x-pdf.recent-folded"
 const SEARCH_MODE_KEY = "x-pdf.search-mode"
 const LIST_SORT_KEY = "x-pdf.list-sort"
+const LIST_SEARCH_MODE_KEY = "x-pdf.list-search-mode"
 const SCRIBBLE_ERASE_KEY = "x-pdf.scribble-erase"
 const viewKey = (fileId: string): string => `x-pdf.view.${fileId}`
 
@@ -248,6 +249,22 @@ export function loadListSort(): SortChoice {
 
 export function saveListSort(choice: SortChoice): void {
   writeJson(LIST_SORT_KEY, choice)
+}
+
+// The switch under the search box of the file list (unit 4.13, Q-A 2:18.2 line 1): the names of
+// the PDFs or the text inside them. Per device, not synced. The default is the name search.
+export type ListSearchMode = "names" | "content"
+
+export function parseListSearchMode(value: unknown): ListSearchMode {
+  return value === "content" ? "content" : "names"
+}
+
+export function loadListSearchMode(): ListSearchMode {
+  return parseListSearchMode(readJson(LIST_SEARCH_MODE_KEY))
+}
+
+export function saveListSearchMode(mode: ListSearchMode): void {
+  writeJson(LIST_SEARCH_MODE_KEY, mode)
 }
 
 // The "Scribble to erase" switch of Settings (Q-A 24.3 line 7). On unless the
