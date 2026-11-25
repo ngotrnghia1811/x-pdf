@@ -76,6 +76,19 @@ export function placeKeys(shown: readonly Orderable[], movingId: string, beforeI
   return keys
 }
 
+// The keys that make the manual order equal to the order that the list shows now, for a level
+// where nobody moved a row, or where a sort kind other than Custom shows another order.
+// The answer is empty when the keys already rise in that order.
+// WHY: a drag in the Name, Date or Type order switches the list to Custom (Q-A 2:17.3 line 4). The
+// rows of the level must keep the order that the person saw, with the dropped row at its new place.
+export function adoptKeys(shown: readonly Orderable[]): Map<string, string> {
+  const keys = new Map<string, string>()
+  if (keysRise(shown)) return keys
+  const series = orderSeries(shown.length)
+  shown.forEach((row, position) => keys.set(row.id, series[position] as string))
+  return keys
+}
+
 // The id of the row after `id` in the level, or null when `id` is last or not in the level.
 export function nextRowId(shown: readonly { id: string }[], id: string): string | null {
   const at = shown.findIndex((row) => row.id === id)

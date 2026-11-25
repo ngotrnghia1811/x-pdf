@@ -2,7 +2,8 @@ import * as Y from "yjs"
 import { readPins, type PinStore } from "../app/pins"
 import type { InkTool } from "../ink/stroke-model"
 import type { TemplateKind } from "../pages/page-model"
-import { nextRowId, placeKeys, sortLevel } from "./level-order"
+import { adoptKeys, nextRowId, placeKeys } from "./level-order"
+import { CUSTOM_SORT, folderDates, sortFiles, sortGroups, type FolderDate, type SortChoice } from "./list-sort"
 import { MAX_NAME_LENGTH, checkName, compareNames, freeName, sameName } from "./names"
 import { isOrderKey } from "./order-key"
 import { cleanTags, type TagColor } from "./tags"
@@ -277,7 +278,9 @@ export class Library implements PinStore {
     return list
   }
 
-  tree(): LibraryTree {
+  // The tree for one sort choice of the list (unit 4.13, Q-A 2:17.2). The default is the manual
+  // order, which shows the name order in a level that nobody moved (Q-A 2:16.5).
+  tree(choice: SortChoice = CUSTOM_SORT): LibraryTree {
     const parents = this.parents()
     const nodes = new Map<string, GroupNode>()
     this.groups.forEach((entry, id) => {
@@ -286,29 +289,39 @@ export class Library implements PinStore {
     })
     const top: LibraryTree = { groups: [], files: [] }
     for (const node of nodes.values()) (node.parentId === null ? top : (nodes.get(node.parentId) as GroupNode)).groups.push(node)
-    for (const file of this.allFiles()) {
+    const files = this.allFiles()
+    for (const file of files) {
       if (file.trashedAt !== null) continue
       ;(file.groupId === null ? top : (nodes.get(file.groupId) as GroupNode)).files.push(file)
     }
+    const dates = this.datesFor(choice, parents, files)
     // Groups first, then PDFs. Each list has its own order (unit 4.13, Q-A 2:16.5).
     const sort = (level: LibraryTree): void => {
-      level.groups = sortLevel(level.groups)
-      level.files = sortLevel(level.files)
+      level.groups = sortGroups(level.groups, choice, dates)
+      level.files = sortFiles(level.files, choice)
       level.groups.forEach(sort)
     }
     sort(top)
     return top
   }
 
+  // The newest PDF date of each folder, only for a sort kind that reads it.
+  private datesFor(choice: SortChoice, parents: ReadonlyMap<string, string | null>, files: readonly FileInfo[]): Map<string, FolderDate> {
+    return choice.kind === "changed" || choice.kind === "added" ? folderDates(parents, files) : new Map()
+  }
+
   // The groups or the PDFs (not in the Trash) of one level, in the order that the list shows.
-  private level(kind: ItemKind, parentId: string | null): (GroupInfo | FileInfo)[] {
-    if (kind === "file") return sortLevel(this.allFiles().filter((file) => file.trashedAt === null && file.groupId === parentId))
+  private level(kind: ItemKind, parentId: string | null, choice: SortChoice): (GroupInfo | FileInfo)[] {
     const parents = this.parents()
+    if (kind === "file") {
+      const files = this.allFiles()
+      return sortFiles(files.filter((file) => file.trashedAt === null && file.groupId === parentId), choice)
+    }
     const found: GroupInfo[] = []
     this.groups.forEach((entry, id) => {
       if ((parents.get(id) ?? null) === parentId) found.push({ id, name: text(entry, "name"), parentId, tags: cleanTags(entry.get("tags")), order: readOrder(entry, parentId) })
     })
-    return sortLevel(found)
+    return sortGroups(found, choice, this.datesFor(choice, parents, this.allFiles()))
   }
 
   trash(): FileInfo[] {
@@ -531,7 +544,8 @@ export class Library implements PinStore {
   // exists, a group does not go into itself or into one of its subgroups, and the item does not
   // land where it already is. `beforeId` is the item of the same kind that the dropped item
   // goes before, or null for the end of the list. The list marks only such places with a line.
-  canPlace(kind: ItemKind, id: string, parentId: string | null, beforeId: string | null): boolean {
+  // `choice` is the sort that the list shows. WHY: "where it already is" means in the shown order.
+  canPlace(kind: ItemKind, id: string, parentId: string | null, beforeId: string | null, choice: SortChoice = CUSTOM_SORT): boolean {
     if (parentId !== null && !this.groups.has(parentId)) return false
     const here = kind === "file" ? this.file(id) : this.group(id)
     if (!here || (kind === "file" && (here as FileInfo).trashedAt !== null)) return false
@@ -539,14 +553,20 @@ export class Library implements PinStore {
     if (beforeId === id) return false
     if (kind === "group" && parentId !== null && this.isInside(parentId, id)) return false
     if (current !== parentId) return true
-    return nextRowId(this.level(kind, parentId), id) !== beforeId
+    return nextRowId(this.level(kind, parentId, choice), id) !== beforeId
   }
 
   // Puts a PDF or a group at a place: into the group `parentId` (null for the top level), before
   // the item `beforeId` of the same kind, or at the end when `beforeId` is null. One transaction.
   // A change of the group is a move, with the rules of moveFile and moveGroup (a name that exists
   // in the target group refuses it). A place in the same group only writes order keys.
-  placeItem(kind: ItemKind, id: string, parentId: string | null, beforeId: string | null): Result {
+  //
+  // `choice` is the sort that the list shows. The keys that this method writes make the manual order
+  // equal to the shown order, with the item at its new place (unit 4.13, Q-A 2:17.3 line 4). In a
+  // kind other than Custom, the other list of the target level (the PDFs when a group moved, the
+  // groups when a PDF moved) takes the shown order as well. WHY: the list switches to Custom after
+  // the drop, and the person must not see that list in another order.
+  placeItem(kind: ItemKind, id: string, parentId: string | null, beforeId: string | null, choice: SortChoice = CUSTOM_SORT): Result {
     const entry = (kind === "file" ? this.files : this.groups).get(id)
     if (!entry) return fail(kind === "file" ? "The PDF does not exist." : "The group does not exist.")
     if (kind === "file" && this.file(id)?.trashedAt !== null) return fail("The PDF is in the Trash.")
@@ -562,8 +582,13 @@ export class Library implements PinStore {
         }
       }
       // WHY after the move: the level now holds the item. placeKeys leaves it out of the list.
-      for (const [itemId, key] of placeKeys(this.level(kind, parentId), id, beforeId)) {
-        ;(kind === "file" ? this.files : this.groups).get(itemId)?.set("order", { in: parentId ?? "", key })
+      const write = (rows: ItemKind, keys: Map<string, string>): void => {
+        for (const [itemId, key] of keys) (rows === "file" ? this.files : this.groups).get(itemId)?.set("order", { in: parentId ?? "", key })
+      }
+      write(kind, placeKeys(this.level(kind, parentId, choice), id, beforeId))
+      if (choice.kind !== "custom") {
+        const other: ItemKind = kind === "file" ? "group" : "file"
+        write(other, adoptKeys(this.level(other, parentId, choice)))
       }
     })
     return refused ?? ok(undefined)
