@@ -207,8 +207,10 @@ button,
 
 /* A tagged folder icon takes its first tag color (unit 4.11, Q-A 2:10.2 line 6). Each theme sets
    --tag-icon-<tag> so that the icon reads at 3 to 1 on the tint (themes.ts, folderIconColor).
-   An untagged folder keeps the blue icon. */
-.row.group[data-folder-tag] .row-icon {
+   An untagged folder keeps the blue icon. A Mac folder and a project folder of the Diagrams part
+   follow the same rule (unit 4.13, Q-A 2:16.5 line 1). */
+.row.group[data-folder-tag] .row-icon,
+.row.diagram-folder[data-folder-tag] .row-icon {
   color: var(--folder-icon);
 }
 

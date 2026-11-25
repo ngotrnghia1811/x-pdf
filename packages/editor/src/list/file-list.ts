@@ -2,12 +2,13 @@ import { makeBuildBadge, watchBuildBadge } from "../app/build-badge"
 import { icon } from "../app/icons"
 import { loadOpenGroups, loadRecent, loadRecentFolded, saveOpenGroups, saveRecent, saveRecentFolded } from "../app/prefs"
 import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
-import { blockTag, TAG_COLORS, toggleTag, type TagColor } from "../library/tags"
+import { blockTag, TAG_COLORS, type TagColor } from "../library/tags"
 import { askName, askNotebook, askYes, type NewNotebook } from "./ask-dialog"
 import { changeText, rowTime } from "./date-text"
 import { displayPath, findItems, isFinding, type FoundItem } from "./find"
 import { DragMove, type DragItem } from "./list-drag"
 import { closeMenu, showMenu, type MenuItem } from "./popup-menu"
+import { showTagMenu } from "./tag-menu"
 import { openedRecent, recentDiagramId, recentExists, removedRecent, shownRecent, type ShownRecent } from "./recent"
 import { el, folderIcon, indent, menuButton, tagDots, tintRow } from "./row-parts"
 import { ThumbQueue } from "./thumbs"
@@ -517,19 +518,10 @@ export class FileList {
   // The tags of one item: a tap adds or removes a color. The menu stays open,
   // so you can set more than one color.
   private tagMenu(box: DOMRect, kind: ItemKind, id: string): void {
-    const tags = (kind === "file" ? this.library.file(id)?.tags : this.library.group(id)?.tags) ?? []
-    showMenu(
+    showTagMenu(
       box,
-      TAG_COLORS.map((tag) => ({
-        label: tag.name,
-        color: tag.color,
-        checked: tags.includes(tag.tag),
-        item: `tag-${tag.tag}`,
-        run: () => {
-          this.report(this.library.setTags(kind, id, toggleTag(tags, tag.tag)))
-          this.tagMenu(box, kind, id)
-        },
-      })),
+      () => (kind === "file" ? this.library.file(id)?.tags : this.library.group(id)?.tags) ?? [],
+      (tags) => this.report(this.library.setTags(kind, id, tags)),
     )
   }
 

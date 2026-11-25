@@ -1,13 +1,18 @@
 import * as Y from "yjs"
+import { cleanTags, type TagColor } from "../library/tags"
 
 // The shape of the "diagrams" room on the hub (unit 4.8).
 //
-// The room holds three Y.Maps. Each value is a plain object. The owner of a
+// The room holds four Y.Maps. Each value is a plain value. The owner of a
 // key replaces the whole value, so no two devices merge half a value.
 //
 // - entries: the diagrams of every Mac. The bridge of that Mac writes them.
 // - requests: a Save of a device. The bridge of the owning Mac answers it.
 // - results: the answer of the bridge, with the id of the request.
+// - folders: the color tags of the Mac folders and the project folders (unit 4.13).
+//   The key is the id of the folder row, the value is the list of tags. Any device writes it.
+//   WHY here and not in an oc2 diagram file: x-pdf never writes a diagram file (Q-A 2:1.5 line 11).
+//   The hub and the bridge read only the other three maps, so they ignore this one.
 //
 // The scene and the PNG picture are bytes in the hub file store under their
 // SHA-256, like a PDF. WHY: a scene can have 8 MB, and a Yjs document never
@@ -118,6 +123,33 @@ export function requestMap(doc: Y.Doc): Y.Map<unknown> {
 
 export function resultMap(doc: Y.Doc): Y.Map<unknown> {
   return doc.getMap<unknown>("results")
+}
+
+export function folderMap(doc: Y.Doc): Y.Map<unknown> {
+  return doc.getMap<unknown>("folders")
+}
+
+// The ids of the folder rows of the Diagrams part (the same ids as the open state of a row).
+export function macFolderId(mac: string): string {
+  return `mac:${mac}`
+}
+
+export function projectFolderId(mac: string, path: string): string {
+  return `project:${mac}|${path}`
+}
+
+export function readFolderTags(doc: Y.Doc, id: string): TagColor[] {
+  return cleanTags(folderMap(doc).get(id))
+}
+
+// WHY delete for no tag: the map does not grow with folders that lost their tags. A tag of a
+// folder that is gone stays in the map. It is small, and the tag comes back with the folder.
+export function writeFolderTags(doc: Y.Doc, id: string, tags: readonly TagColor[]): void {
+  const clean = cleanTags(tags)
+  doc.transact(() => {
+    if (clean.length === 0) folderMap(doc).delete(id)
+    else folderMap(doc).set(id, clean)
+  })
 }
 
 export function readEntries(doc: Y.Doc): DiagramEntry[] {

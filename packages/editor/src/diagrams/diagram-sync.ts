@@ -1,4 +1,5 @@
 import * as Y from "yjs"
+import type { TagColor } from "../library/tags"
 import { openStoredDoc, type StoredDoc } from "../storage/yjs-stores"
 import { RoomLink, type LinkOptions } from "../sync/room-link"
 import {
@@ -9,11 +10,13 @@ import {
   newRequestId,
   readEntries,
   readEntry,
+  readFolderTags,
   readOutcome,
   requestMap,
   resultMap,
   sha256Of,
   textBytes,
+  writeFolderTags,
   type DiagramEntry,
   type SaveRequest,
 } from "./diagram-model"
@@ -100,6 +103,15 @@ export class DiagramSync {
 
   entry(key: string): DiagramEntry | null {
     return readEntry(this.doc, key)
+  }
+
+  // The color tags of a Mac folder or a project folder (unit 4.13, Q-A 2:16.5 line 1).
+  folderTags(id: string): TagColor[] {
+    return readFolderTags(this.doc, id)
+  }
+
+  setFolderTags(id: string, tags: readonly TagColor[]): void {
+    writeFolderTags(this.doc, id, tags)
   }
 
   // True when the list of diagrams is here: a copy on this device has entries, or the hub
