@@ -1,3 +1,4 @@
+import { parseSortChoice, type SortChoice } from "../library/list-sort"
 import { parseRecent } from "../list/recent"
 import { parseFloatingPrefs, type FloatingPrefs } from "./floating-prefs"
 import type { PanelSide } from "./panel-width"
@@ -48,6 +49,7 @@ const THEME_KEY = "x-pdf.theme"
 const RECENT_KEY = "x-pdf.recent"
 const RECENT_FOLDED_KEY = "x-pdf.recent-folded"
 const SEARCH_MODE_KEY = "x-pdf.search-mode"
+const LIST_SORT_KEY = "x-pdf.list-sort"
 const SCRIBBLE_ERASE_KEY = "x-pdf.scribble-erase"
 const viewKey = (fileId: string): string => `x-pdf.view.${fileId}`
 
@@ -236,6 +238,16 @@ export function loadSearchMode(): SearchMode {
 
 export function saveSearchMode(mode: SearchMode): void {
   writeJson(SEARCH_MODE_KEY, mode)
+}
+
+// The sort kind of the file list and its reverse flag (unit 4.13, Q-A 2:17.3 line 3). Per device,
+// not synced. WHY: the Mac and the iPad can sort differently. The custom order itself is in Yjs.
+export function loadListSort(): SortChoice {
+  return parseSortChoice(readJson(LIST_SORT_KEY))
+}
+
+export function saveListSort(choice: SortChoice): void {
+  writeJson(LIST_SORT_KEY, choice)
 }
 
 // The "Scribble to erase" switch of Settings (Q-A 24.3 line 7). On unless the

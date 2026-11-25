@@ -407,6 +407,36 @@ button,
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--tag);
 }
 
+/* The sort button of the list (unit 4.13, Q-A 2:17.3 line 1). WHY 44 px: a finger and a stylus
+   must hit it like a color dot. The icon turns to the accent color when the kind is not Name or
+   the order is reversed, so the person sees that the list is not in the default order. */
+.sort-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sort-button .icon {
+  display: inline-flex;
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+.sort-button:hover {
+  background: var(--hover);
+}
+
+.sort-button[data-active="true"] {
+  color: var(--accent);
+}
+
 /* ---- Drag to move (list/list-drag.ts) ---- */
 
 /* WHY over the find bar: the rows of the tree do not move when a drag
@@ -548,6 +578,16 @@ button,
 
 .menu-item.danger {
   color: var(--danger);
+}
+
+/* A grey line that does nothing, for example Reverse order while the sort is Custom (unit 4.13). */
+.menu-item[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.menu-item[aria-disabled="true"]:hover {
+  background: none;
 }
 
 .menu-dot {

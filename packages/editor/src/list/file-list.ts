@@ -1,7 +1,8 @@
 import { makeBuildBadge, watchBuildBadge } from "../app/build-badge"
 import { icon } from "../app/icons"
-import { loadOpenGroups, loadRecent, loadRecentFolded, saveOpenGroups, saveRecent, saveRecentFolded } from "../app/prefs"
+import { loadListSort, loadOpenGroups, loadRecent, loadRecentFolded, saveListSort, saveOpenGroups, saveRecent, saveRecentFolded } from "../app/prefs"
 import type { FileInfo, GroupNode, ItemKind, Library, Result } from "../library/library-model"
+import { CUSTOM_SORT, SORT_KINDS, SORT_LABELS, type SortChoice } from "../library/list-sort"
 import { blockTag, TAG_COLORS, type TagColor } from "../library/tags"
 import { askName, askNotebook, askYes, type NewNotebook } from "./ask-dialog"
 import { changeText, rowTime } from "./date-text"
@@ -27,6 +28,11 @@ import type { DiagramEntry } from "../diagrams/diagram-model"
 //
 // Unit 4.8 (Q-A 2:1.5 line 1): the Diagrams part below Recent (diagrams-part.ts).
 // It hides while a search or a color filter shows a flat list.
+//
+// Unit 4.13 (Q-A 2:17.2, Q-A 2:17.3): the sort button next to the color dots. Its menu picks Name,
+// Date changed, Date added, Type or Custom, and Reverse order. The choice sorts the folders and the
+// PDFs of every level, and stays on this device. Recent, the Diagrams part and a found list keep
+// their own order. A drop on a line while another kind shows switches the list to Custom.
 //
 // Unit 4.1 (Q-A 18.4): the Recent part above the groups, with the last 8 PDFs
 // that this device opened (recent.ts). It hides while a search or a color
@@ -81,6 +87,8 @@ export class FileList {
   private readonly search: HTMLInputElement
   private readonly filterDots = new Map<TagColor, HTMLButtonElement>()
   private readonly topTarget: HTMLElement
+  private readonly sortButton: HTMLButtonElement
+  private sort = loadListSort()
   private readonly thumbs: ThumbQueue
   private readonly openGroups = loadOpenGroups()
   private recent = loadRecent()
@@ -174,11 +182,18 @@ export class FileList {
       this.filterDots.set(tag.tag, dot)
       filter.append(dot)
     }
+    // The sort button (unit 4.13, Q-A 2:17.3 line 1): a 44 px target like the color dots.
+    this.sortButton = el("button", "sort-button")
+    this.sortButton.type = "button"
+    this.sortButton.dataset["action"] = "sort"
+    this.sortButton.setAttribute("aria-haspopup", "menu")
+    this.sortButton.append(icon("sort"))
+    this.sortButton.addEventListener("click", () => showMenu(this.sortButton, this.sortMenu()))
     // The "Top level" drop target shows over the find bar during a drag.
     this.topTarget = el("div", "top-target", "Top level")
     this.topTarget.dataset["drop"] = ""
     this.topTarget.hidden = true
-    find.append(searchBox, filter, this.topTarget)
+    find.append(searchBox, filter, this.sortButton, this.topTarget)
 
     this.targetLine = el("p", "target-line")
     this.importNote = el("p", "target-line markdown-note")
@@ -194,7 +209,7 @@ export class FileList {
       root: this.tree,
       canMove: (item, target) => library.canMove(item.kind, item.id, target),
       move: (item, target) => this.moveItem(item, target),
-      canPlace: (item, parentId, beforeId) => library.canPlace(item.kind, item.id, parentId, beforeId),
+      canPlace: (item, parentId, beforeId) => library.canPlace(item.kind, item.id, parentId, beforeId, this.sort),
       place: (item, parentId, beforeId) => this.placeItem(item, parentId, beforeId),
       dragging: (on) => (this.topTarget.hidden = !on),
     })
@@ -264,6 +279,7 @@ export class FileList {
     closeMenu()
     this.thumbs.forgetHolders()
     for (const [tag, dot] of this.filterDots) dot.setAttribute("aria-pressed", String(tag === this.color))
+    this.showSort()
     const target = this.selectedGroup()
     this.targetLine.textContent = `New PDFs go to: ${target === null ? "the top level" : this.library.groupPath(target).split("/").join(" / ")}`
     const finding = isFinding(this.query, this.color)
@@ -275,7 +291,7 @@ export class FileList {
       this.rows.replaceChildren(...nodes)
       return
     }
-    const tree = this.library.tree()
+    const tree = this.library.tree(this.sort)
     const nodes: HTMLElement[] = []
     const recent = this.recentSection()
     this.recentNode = recent
@@ -540,15 +556,70 @@ export class FileList {
   // A drop of a drag on a line between two rows (unit 4.13, Q-A 2:16.5). A place in another group moves
   // the item, so the folder link moves the file or folder on the disk. A place in the same group only
   // changes the order, and the folder link writes nothing for that.
+  //
+  // A drop while another kind than Custom shows switches the list to Custom at once, with the message
+  // "Sort: Custom" (Q-A 2:17.3 line 4). WHY: a drag must never seem to do nothing. The library writes
+  // the order that the list showed, with the item at its new place.
   private placeItem(item: DragItem, parentId: string | null, beforeId: string | null): void {
-    const result = this.library.placeItem(item.kind, item.id, parentId, beforeId)
-    if (!result.ok) return this.actions.message(result.reason)
+    const shown = this.sort
+    const switching = shown.kind !== "custom"
+    // WHY before the drop: the change of the library draws the list at once, and it must draw Custom.
+    if (switching) this.sort = CUSTOM_SORT
+    const result = this.library.placeItem(item.kind, item.id, parentId, beforeId, shown)
+    if (!result.ok) {
+      this.sort = shown
+      return this.actions.message(result.reason)
+    }
+    if (switching) {
+      saveListSort(CUSTOM_SORT)
+      this.actions.message(`Sort: ${SORT_LABELS.custom}`)
+    }
     // WHY open the group: the item goes into it, and the person sees where it is.
     if (parentId !== null && !this.openGroups.has(parentId)) {
       this.openGroups.add(parentId)
       saveOpenGroups(this.openGroups)
       this.render()
     }
+  }
+
+  // ---- Sort (unit 4.13, Q-A 2:17.2, Q-A 2:17.3) ----------------------------
+
+  // The button tells the kind in use by its name and by a colored icon when it is not the default.
+  private showSort(): void {
+    const { kind, reverse } = this.sort
+    const text = `Sort: ${SORT_LABELS[kind]}${reverse ? ", reversed" : ""}`
+    this.sortButton.title = text
+    this.sortButton.setAttribute("aria-label", text)
+    this.sortButton.dataset["kind"] = kind
+    this.sortButton.dataset["reverse"] = String(reverse)
+    this.sortButton.dataset["active"] = String(kind !== "name" || reverse)
+  }
+
+  // A choice of this device. Custom has no reverse, so a pick of Custom clears it.
+  private setSort(choice: SortChoice): void {
+    this.sort = choice
+    saveListSort(choice)
+    this.render()
+  }
+
+  // The 5 kinds with a check mark on the one in use, then Reverse order. WHY grey in Custom: the
+  // manual order has no direction (Q-A 2:17.3).
+  private sortMenu(): MenuItem[] {
+    const items: MenuItem[] = SORT_KINDS.map((kind) => ({
+      label: SORT_LABELS[kind],
+      item: `sort-${kind}`,
+      checked: this.sort.kind === kind,
+      run: () => this.setSort({ kind, reverse: kind === "custom" ? false : this.sort.reverse }),
+    }))
+    const custom = this.sort.kind === "custom"
+    items.push({
+      label: "Reverse order",
+      item: "sort-reverse",
+      checked: this.sort.reverse,
+      disabled: custom,
+      run: () => this.setSort({ kind: this.sort.kind, reverse: !this.sort.reverse }),
+    })
+    return items
   }
 
   private moveMenu(anchor: HTMLElement, file: FileInfo): void {

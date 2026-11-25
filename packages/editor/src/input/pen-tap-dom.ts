@@ -19,6 +19,9 @@ const BARS: ReadonlyArray<readonly [selector: string, name: string]> = [
   [".floating-size-popup", "size-popup"],
   [".color-picker", "color-picker"],
   [".menu", "menu"],
+  // The sort button of the file list (unit 4.13, Q-A 2:17.3 line 1). Only this button: the rest of
+  // the list bar keeps the click rule.
+  [".sort-button", "list-sort"],
   // The round button and the buttons of the visual issue tool (Q-A 2:10.3 line 1).
   ["[data-x-pdf-visual-issue-exclude]", "issue-tool"],
 ]

@@ -11,6 +11,8 @@ export interface MenuItem {
   checked?: boolean
   // A name for the browser check (data-item).
   item?: string
+  // A grey line that does nothing and leaves the menu open (unit 4.13: Reverse order in Custom).
+  disabled?: boolean
   // A line that opens a fold: more lines in the same menu, with a back line
   // (Q-A 13.4 line 7).
   fold?: MenuFold
@@ -101,6 +103,9 @@ export function showMenu(anchor: HTMLElement | DOMRect, items: MenuItem[]): void
     el.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemcheckbox")
     if (item.checked !== undefined) el.setAttribute("aria-checked", String(item.checked))
     if (item.item !== undefined) el.dataset["item"] = item.item
+    // WHY aria-disabled and not the disabled attribute: a disabled button gets no tap in some
+    // browsers, and the pen tap rule must reach the same code for every line.
+    if (item.disabled) el.setAttribute("aria-disabled", "true")
     if (item.color !== undefined) {
       const dot = document.createElement("span")
       dot.className = "menu-dot"
@@ -123,6 +128,7 @@ export function showMenu(anchor: HTMLElement | DOMRect, items: MenuItem[]): void
     }
     el.addEventListener("click", (event) => {
       event.stopPropagation()
+      if (item.disabled) return
       const fold = item.fold
       if (fold) {
         fill(fold.items, fold.choice, () => fill(level, choice, back))
