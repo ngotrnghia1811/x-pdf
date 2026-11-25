@@ -460,9 +460,10 @@ async function boot(): Promise<void> {
   const sleep = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms))
   const quiet = inputIdle({ now: () => Date.now(), wait: sleep, hidden: () => document.hidden })
   for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) window.addEventListener(type, () => quiet.touch(), { capture: true, passive: true })
+  // WHY content.pageGap: it also waits while a PDF or a diagram is open (content-index.ts).
   const pageGap = async (): Promise<void> => {
     await sleep(READ_GAP_MS)
-    await quiet.idle()
+    await (content ? content.pageGap() : quiet.idle())
   }
   const index = new ContentIndex({
     store: contentStore,

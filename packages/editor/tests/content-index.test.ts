@@ -176,6 +176,21 @@ describe("content index", () => {
     expect(r.reads).toEqual(["sa"])
   })
 
+  it("holds a read in the middle of a PDF at the page gap while a PDF is open", async () => {
+    const r = rig([], {})
+    // WHY a timer wait: the poll of the page gap must give the test a turn.
+    const index = new ContentIndex({ ...r.index["deps"], wait: () => new Promise<void>((resolve) => setTimeout(resolve, 0)) })
+    let passed = false
+    index.setActive(false)
+    const gap = index.pageGap().then(() => (passed = true))
+    await settle()
+    await settle()
+    expect(passed).toBe(false)
+    index.setActive(true)
+    await gap
+    expect(passed).toBe(true)
+  })
+
   it("does not try a PDF that failed again in the same session", async () => {
     const r = rig([file("fa", "sa", 1), file("fb", "sb", 1)], { sb: ["alpha"] })
     await r.index.start()

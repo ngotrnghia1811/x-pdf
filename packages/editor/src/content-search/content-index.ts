@@ -12,10 +12,15 @@ import { makeRecord, type TextRecord } from "./text-record"
 //   LAN for text that each device can read by itself, and an old index could lie about a
 //   PDF that this device has not got yet.
 // - WHY it pauses when a PDF or a diagram is open: the reader must not slow the pen
-//   (Q-A 2:18.3 line 3). It finishes the PDF that it reads, then waits.
+//   (Q-A 2:18.3 line 3). It also stops in the middle of a PDF at the next page gap
+//   (`pageGap`), and goes on with the same PDF when the list shows again.
+//   WHY in the middle: a read of a long PDF used the pdf.js worker while a PDF opened, and
+//   its first page did not draw within 20 s in a WebKit check (aki-main, 2026-11-25).
 
 // The pause between two jobs, so that the list and the pen stay free.
 export const JOB_GAP_MS = 60
+// The poll of a page gap while a PDF or a diagram is open.
+export const PAUSED_POLL_MS = 250
 // The wait after a change of a page list, before x-pdf reads the plan again.
 // WHY: another device that draws sends a change for each stroke.
 export const PLAN_DELAY_MS = 1500
@@ -112,6 +117,13 @@ export class ContentIndex {
   setActive(active: boolean): void {
     this.active = active
     if (active) void this.run()
+  }
+
+  // The gap between a few pages of one read (readPdfText `pause`). It waits while a PDF or a
+  // diagram is open, then for a quiet moment of the user.
+  async pageGap(): Promise<void> {
+    while (!this.active && !this.stopped) await this.deps.wait(PAUSED_POLL_MS)
+    await this.deps.idle?.()
   }
 
   // The page list of a file changed, for example a page was deleted or another device added
