@@ -39,6 +39,7 @@ import { checkPolish5 } from "./check-editor-polish5.mjs"
 import { checkPolish6 } from "./check-editor-polish6.mjs"
 import { checkPenBars } from "./check-editor-pen-bars.mjs"
 import { checkTintBlock } from "./check-editor-tint.mjs"
+import { checkListOrder } from "./check-editor-list-order.mjs"
 import { checkVisualIssues } from "./check-editor-visual-issues.mjs"
 import { checkShapeResize } from "./check-editor-shape-resize.mjs"
 import { offlineContext } from "./check-editor-polish6.mjs"
@@ -1347,6 +1348,16 @@ async function checkUnit21(name, page, shot, context) {
 
 // ---- One browser -----------------------------------------------------------------
 
+// What the list order steps need (unit 4.13): the hub, the shot names and the helpers.
+const listOrderContext = (name) => ({
+  expect,
+  base: BASE,
+  hubHttp: `http://127.0.0.1:${HTTP_PORT}`,
+  hubWs: `ws://127.0.0.1:${HTTP_PORT}/sync`,
+  shotFile: (label) => path.join(LOG_DIR, `editor-${name}-${label}.png`),
+  kit,
+})
+
 async function checkBrowser(name, launcher, launchOptions) {
   console.log(`\n--- ${name} ---`)
   const browser = await launcher.launch(launchOptions)
@@ -1380,6 +1391,13 @@ async function checkBrowser(name, launcher, launchOptions) {
           }
         },
       })
+      return
+    }
+    // `X_PDF_CHECK_ONLY=list-order` runs the steps of unit 4.13 (tags on Diagrams folders, the drop line,
+    // the order of folders and PDFs, the step of 44 px). It makes its own contexts, like the diagram steps.
+    // The full check runs it at the end (below).
+    if (process.env.X_PDF_CHECK_ONLY === "list-order") {
+      await checkListOrder(name, browser, listOrderContext(name))
       return
     }
     // `X_PDF_CHECK_ONLY=visual-issues` runs the whole of unit 4.11: the visual issue tool here, then the
@@ -2073,6 +2091,11 @@ async function checkBrowser(name, launcher, launchOptions) {
       shotFile: (label) => path.join(LOG_DIR, `editor-${name}-${label}.png`),
       kit,
     })
+
+    // ---- Unit 4.13 --------------------------------------------------------------
+    // WHY last: it adds a fake Mac to the hub, and it makes its own contexts.
+
+    await checkListOrder(name, browser, listOrderContext(name))
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
