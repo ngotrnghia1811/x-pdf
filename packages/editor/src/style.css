@@ -179,12 +179,13 @@ button,
 }
 
 /* One step and one thin guide line per level of nested groups (Q-A 8.4
-   line 5). Each step is 1.375rem (22 px at 100%), with the line in its middle. */
+   line 5). Each step is 2.75rem (44 px at 100%), with the line in its middle.
+   WHY twice the first step: the user asked for double the space (Q-A 2:15.2, Q-A 2:16.5). */
 .indent {
   flex: none;
-  width: calc(var(--depth, 0) * 1.375rem);
-  background-image: linear-gradient(to right, transparent calc(0.6875rem - 0.5px), var(--line) calc(0.6875rem - 0.5px), var(--line) calc(0.6875rem + 0.5px), transparent calc(0.6875rem + 0.5px));
-  background-size: 1.375rem 100%;
+  width: calc(var(--depth, 0) * 2.75rem);
+  background-image: linear-gradient(to right, transparent calc(1.375rem - 0.5px), var(--line) calc(1.375rem - 0.5px), var(--line) calc(1.375rem + 0.5px), transparent calc(1.375rem + 0.5px));
+  background-size: 2.75rem 100%;
   background-repeat: repeat-x;
 }
 

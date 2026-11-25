@@ -2,20 +2,32 @@ import * as Y from "yjs"
 import { readPins, type PinStore } from "../app/pins"
 import type { InkTool } from "../ink/stroke-model"
 import type { TemplateKind } from "../pages/page-model"
+import { nextRowId, placeKeys, sortLevel } from "./level-order"
 import { MAX_NAME_LENGTH, checkName, compareNames, freeName, sameName } from "./names"
+import { isOrderKey } from "./order-key"
 import { cleanTags, type TagColor } from "./tags"
 
 // The library: the PDFs and the groups, in one Yjs document.
 //
 // - Map "files": file id to a Y.Map with name, sha256, groupId, size,
 //   pageCount, addedAt, trashedAt, and from unit 1.4 changedAt and tags, and
-//   from unit 1.5 sources, and from unit 2.1 notebook.
-// - Map "groups": group id to a Y.Map with name, parentId and tags.
+//   from unit 1.5 sources, and from unit 2.1 notebook, and from unit 4.13 order.
+// - Map "groups": group id to a Y.Map with name, parentId, tags, and from unit 4.13 order.
 //
 // WHY tags as a plain array value: a nested Y.Array under the key "tags"
 // that two devices make at the same time loses the tags of one device. A
 // plain value is one write. Two devices that change the tags of the same item
 // at the same time keep one side, which is accepted (Q-A 8.4).
+//
+// WHY "order" (unit 4.13, Q-A 2:15.2, Q-A 2:16.5): the manual order of the groups and the PDFs of
+// a level. The value is one plain object { in, key }. "key" is a fractional order key
+// (order-key.ts). "in" is the id of the group that held the item when the key was written, or ""
+// for the top level. A key counts only while the item is still in that level. WHY: an item that
+// moves to another level, also in Finder, or whose group is deleted, must not carry a key that
+// means a place in the old level. It goes to the end of the new level, until a person moves it.
+// One object and not two fields: two devices that write at the same time cannot mix a key of one
+// with a level of the other. Folders and files on the disk keep their names. The order has no
+// name on the disk (Finder has no order), so the folder link never writes for an order change.
 //
 // WHY "sources": a plain array of SHA-256 strings. They name the bytes of
 // other PDFs whose pages this PDF uses (joined pages, unit 1.5). The hub and
@@ -65,6 +77,8 @@ export interface FileInfo {
   pictures: string[]
   // The page kind of a notebook, null for a PDF that came from outside.
   notebook: TemplateKind | null
+  // The order key that counts in the group of the PDF now, or null (unit 4.13).
+  order: string | null
 }
 
 export interface GroupInfo {
@@ -72,6 +86,8 @@ export interface GroupInfo {
   name: string
   parentId: string | null // the effective parent: null for the top level
   tags: TagColor[]
+  // The order key that counts in the parent group now, or null (unit 4.13).
+  order: string | null
 }
 
 export type ItemKind = "file" | "group"
@@ -127,6 +143,15 @@ function cleanSources(value: unknown): string[] {
 
 function notebookKind(value: unknown): TemplateKind | null {
   return value === "blank" || value === "lined" || value === "grid" ? value : null
+}
+
+// The order key of an entry, or null when the entry has none or the key is from another level.
+// `level` is the effective parent group of the entry, null for the top level.
+function readOrder(entry: Entry, level: string | null): string | null {
+  const value = entry.get("order")
+  if (typeof value !== "object" || value === null) return null
+  const { in: where, key } = value as { in?: unknown; key?: unknown }
+  return where === (level ?? "") && isOrderKey(key) ? key : null
 }
 
 export function randomEntryId(): string {
@@ -230,6 +255,7 @@ export class Library implements PinStore {
       sources: cleanSources(entry.get("sources")),
       pictures: cleanSources(entry.get("pictures")),
       notebook: notebookKind(entry.get("notebook")),
+      order: readOrder(entry, groupId !== null && this.groups.has(groupId) ? groupId : null),
     }
   }
 
@@ -241,7 +267,8 @@ export class Library implements PinStore {
   group(id: string): GroupInfo | null {
     const entry = this.groups.get(id)
     if (!entry) return null
-    return { id, name: text(entry, "name"), parentId: this.parents().get(id) ?? null, tags: cleanTags(entry.get("tags")) }
+    const parentId = this.parents().get(id) ?? null
+    return { id, name: text(entry, "name"), parentId, tags: cleanTags(entry.get("tags")), order: readOrder(entry, parentId) }
   }
 
   allFiles(): FileInfo[] {
@@ -253,20 +280,35 @@ export class Library implements PinStore {
   tree(): LibraryTree {
     const parents = this.parents()
     const nodes = new Map<string, GroupNode>()
-    this.groups.forEach((entry, id) => nodes.set(id, { id, name: text(entry, "name"), parentId: parents.get(id) ?? null, tags: cleanTags(entry.get("tags")), groups: [], files: [] }))
+    this.groups.forEach((entry, id) => {
+      const parentId = parents.get(id) ?? null
+      nodes.set(id, { id, name: text(entry, "name"), parentId, tags: cleanTags(entry.get("tags")), order: readOrder(entry, parentId), groups: [], files: [] })
+    })
     const top: LibraryTree = { groups: [], files: [] }
     for (const node of nodes.values()) (node.parentId === null ? top : (nodes.get(node.parentId) as GroupNode)).groups.push(node)
     for (const file of this.allFiles()) {
       if (file.trashedAt !== null) continue
       ;(file.groupId === null ? top : (nodes.get(file.groupId) as GroupNode)).files.push(file)
     }
+    // Groups first, then PDFs. Each list has its own order (unit 4.13, Q-A 2:16.5).
     const sort = (level: LibraryTree): void => {
-      level.groups.sort((a, b) => compareNames(a.name, b.name))
-      level.files.sort((a, b) => compareNames(a.name, b.name))
+      level.groups = sortLevel(level.groups)
+      level.files = sortLevel(level.files)
       level.groups.forEach(sort)
     }
     sort(top)
     return top
+  }
+
+  // The groups or the PDFs (not in the Trash) of one level, in the order that the list shows.
+  private level(kind: ItemKind, parentId: string | null): (GroupInfo | FileInfo)[] {
+    if (kind === "file") return sortLevel(this.allFiles().filter((file) => file.trashedAt === null && file.groupId === parentId))
+    const parents = this.parents()
+    const found: GroupInfo[] = []
+    this.groups.forEach((entry, id) => {
+      if ((parents.get(id) ?? null) === parentId) found.push({ id, name: text(entry, "name"), parentId, tags: cleanTags(entry.get("tags")), order: readOrder(entry, parentId) })
+    })
+    return sortLevel(found)
   }
 
   trash(): FileInfo[] {
@@ -481,6 +523,50 @@ export class Library implements PinStore {
   // of the Mac app then moves the file or the folder on the disk.
   moveItem(kind: ItemKind, id: string, groupId: string | null): Result {
     return kind === "file" ? this.moveFile(id, groupId) : this.moveGroup(id, groupId)
+  }
+
+  // ---- Unit 4.13: the manual order (Q-A 2:15.2, Q-A 2:16.5) ----------------
+
+  // True when a drop of the item at this place changes something: the place is in a group that
+  // exists, a group does not go into itself or into one of its subgroups, and the item does not
+  // land where it already is. `beforeId` is the item of the same kind that the dropped item
+  // goes before, or null for the end of the list. The list marks only such places with a line.
+  canPlace(kind: ItemKind, id: string, parentId: string | null, beforeId: string | null): boolean {
+    if (parentId !== null && !this.groups.has(parentId)) return false
+    const here = kind === "file" ? this.file(id) : this.group(id)
+    if (!here || (kind === "file" && (here as FileInfo).trashedAt !== null)) return false
+    const current = kind === "file" ? (here as FileInfo).groupId : (here as GroupInfo).parentId
+    if (beforeId === id) return false
+    if (kind === "group" && parentId !== null && this.isInside(parentId, id)) return false
+    if (current !== parentId) return true
+    return nextRowId(this.level(kind, parentId), id) !== beforeId
+  }
+
+  // Puts a PDF or a group at a place: into the group `parentId` (null for the top level), before
+  // the item `beforeId` of the same kind, or at the end when `beforeId` is null. One transaction.
+  // A change of the group is a move, with the rules of moveFile and moveGroup (a name that exists
+  // in the target group refuses it). A place in the same group only writes order keys.
+  placeItem(kind: ItemKind, id: string, parentId: string | null, beforeId: string | null): Result {
+    const entry = (kind === "file" ? this.files : this.groups).get(id)
+    if (!entry) return fail(kind === "file" ? "The PDF does not exist." : "The group does not exist.")
+    if (kind === "file" && this.file(id)?.trashedAt !== null) return fail("The PDF is in the Trash.")
+    if (parentId !== null && !this.groups.has(parentId)) return fail("The target group does not exist.")
+    const current = kind === "file" ? (this.file(id) as FileInfo).groupId : (this.group(id) as GroupInfo).parentId
+    let refused: Result | null = null
+    this.doc.transact(() => {
+      if (current !== parentId) {
+        const moved = this.moveItem(kind, id, parentId)
+        if (!moved.ok) {
+          refused = moved
+          return
+        }
+      }
+      // WHY after the move: the level now holds the item. placeKeys leaves it out of the list.
+      for (const [itemId, key] of placeKeys(this.level(kind, parentId), id, beforeId)) {
+        ;(kind === "file" ? this.files : this.groups).get(itemId)?.set("order", { in: parentId ?? "", key })
+      }
+    })
+    return refused ?? ok(undefined)
   }
 
   // WHY no write when the time is not newer: a late write from a device with

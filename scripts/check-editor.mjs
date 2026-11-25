@@ -1988,7 +1988,7 @@ async function checkBrowser(name, launcher, launchOptions) {
       const left = (n) => document.querySelector(`.row.group[data-name="${n}"] .row-icon`).getBoundingClientRect().left
       return [left("Level 1") - left("Work"), left("Level 3") - left("Work")].map(Math.round)
     })
-    expect((await depthOf(page, '.row.group[data-name="Level 3"]')) === "3" && indent19[0] >= 18 && indent19[0] <= 26 && indent19[1] >= 54, `${name}: 19d nested groups step right per level`, `level 1 +${indent19[0]} px, level 3 +${indent19[1]} px`)
+    expect((await depthOf(page, '.row.group[data-name="Level 3"]')) === "3" && indent19[0] >= 40 && indent19[0] <= 48 && indent19[1] >= 120, `${name}: 19d nested groups step right per level (44 px since unit 4.13)`, `level 1 +${indent19[0]} px, level 3 +${indent19[1]} px`)
     await shot(page, "10-file-list")
 
     // 20. Drag to move: a long press and touch Pointer Events in WebKit (the
