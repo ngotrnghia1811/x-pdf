@@ -1253,7 +1253,8 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - Device B shows the same order. A reload keeps it. LO-9: a new folder in an ordered level goes at the end.
       - LO-15: two devices move a folder at the same time. Every folder stays once and both devices show the same order. LO-17: a group cannot go into its own subgroup by a line. LO-14: every PDF shows once. LO-18: no page error and no console problem.
       - LS-0 to LS-6 (the sort button): a probe sets known dates. The page puts its file list data on `window.__xPdfLibrary` when the init script sets `window.__xPdfTest = { libraryProbe: true }` (`app/test-hooks.ts`). Nothing in the page sets it.
-        - The data: a notebook (Kappa book) and 3 PDFs at the top level, 4 folders (one empty, one with two subfolders that hold a PDF each) and added and changed dates in known days.
+        - The data: one folder that holds a notebook (Kappa book), 3 PDFs and 4 subfolders (one empty, one with two subfolders that hold a PDF each), with added and changed dates in known days.
+          - WHY one folder: in the full run the hub also holds the PDFs of earlier steps at the top level. The sort rows are the only rows of their folder.
         - LS-1: the button is in the file list bar after the color dots, 44 px at least, the default kind is Name (after a reload with no saved kind), and the menu has the 5 kinds and "Reverse order". The check mark is on Name and the menu is inside the window.
         - LS-2: each kind and its Reverse sort the folders, the PDFs and the folders of a level below. The folder dates come from the PDFs inside at any depth, an empty folder is last, a notebook is first in Type, and Reverse flips the rule.
         - LS-3: Custom clears Reverse, the line is grey, a tap on it does nothing and the menu stays open. LS-4: a reload keeps the kind of the device, and the second device keeps its own kind.

@@ -111,9 +111,6 @@ const hideToast = (page) =>
     if (box) box.hidden = true
   })
 
-// The rows of one kind at the top level, in the order of the list.
-const topKids = (page, kind) => page.evaluate((kind) => [...document.querySelectorAll(`.rows > .row.${kind}[data-parent=""]`)].map((row) => row.dataset.name), kind)
-
 // The state of the open sort menu: the items with their check marks, and the box of the menu.
 const sortMenuNow = (page) =>
   page.evaluate(() => {
@@ -609,15 +606,28 @@ export async function checkListOrder(name, browser, ctx) {
         await page.click(`.menu [data-item="${item}"]`)
         await page.waitForSelector(".menu", { state: "detached" })
       }
-      const seen = async (page) => ({ groups: await topKids(page, "group"), files: await topKids(page, "file"), kiwi: (await kids(page, group("Kiwi"), "group")) ?? [] })
+      // WHY one folder for all the sort rows: in the full run the hub holds the PDFs of earlier steps at the top level.
+      // The sort rows are the only rows of their folder, so each level reads the same in every run.
+      const box = `LS ${tag}`
+      const boxSel = group(box)
+      const seen = async (page) => ({ groups: (await kids(page, boxSel, "group")) ?? [], files: (await kids(page, boxSel, "file")) ?? [], kiwi: (await kids(page, group("Kiwi"), "group")) ?? [] })
+      // WHY: the sort changes the place of the folder in the list. The steps and the pictures need its rows in view.
+      const focusBox = (page) =>
+        page.evaluate((selector) => {
+          const row = document.querySelector(selector)
+          const tree = document.querySelector(".tree")
+          if (row && tree) tree.scrollTop += row.getBoundingClientRect().top - tree.getBoundingClientRect().top
+        }, boxSel)
 
+      await newGroup(a, box)
+      await select(a, boxSel)
       await a.click('[data-action="new-notebook"]')
       await a.waitForSelector(".notebook-dialog[open]")
       await a.fill(".notebook-dialog .ask-input", "Kappa book")
       await a.click('.notebook-dialog [data-action="ok"]')
       await a.waitForSelector(file("Kappa book"))
       for (const title of ["Beta", "Omega", "Sigma"]) await addPdf(a, title)
-      for (const title of ["Empty", "Kiwi", "Mango", "Plum"]) await newGroup(a, title)
+      for (const title of ["Empty", "Kiwi", "Mango", "Plum"]) await newSub(a, boxSel, title)
       await newSub(a, group("Kiwi"), "Kiwi-a")
       await newSub(a, group("Kiwi"), "Kiwi-b")
       for (const [parent, title] of [["Kiwi-a", "k-a"], ["Kiwi-b", "k-b"], ["Mango", "m-1"], ["Plum", "pl-1"]]) {
@@ -629,7 +639,8 @@ export async function checkListOrder(name, browser, ctx) {
       for (const [title, [added, changed]] of Object.entries(dates)) done.push(await setDates(a, title, T(added), changed === null ? null : T(changed)))
       for (const parent of ["Kiwi-a", "Kiwi-b", "Mango", "Plum"]) await openGroup(a, group(parent), false)
       await openGroup(a, group("Kiwi"), true)
-      await until(async () => (await topKids(b, "file")).length === 4 && (await topKids(b, "group")).length === 4, "the second device shows the sort data", 20_000)
+      await select(b, boxSel)
+      await until(async () => (await seen(b)).files.length === 4 && (await seen(b)).groups.length === 4, "the second device shows the sort data", 20_000)
       const NAME = { groups: ["Empty", "Kiwi", "Mango", "Plum"], files: ["Beta", "Kappa book", "Omega", "Sigma"], kiwi: ["Kiwi-a", "Kiwi-b"] }
       const built = await seen(a)
       expect(done.every(Boolean) && same(built, NAME), `${name}: LS-0 the sort data is here: a notebook, three PDFs, four folders, two subfolders and known dates (${sizeText})`, JSON.stringify({ done, built }))
@@ -641,7 +652,7 @@ export async function checkListOrder(name, browser, ctx) {
       await a.reload()
       await a.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
       await fold(a)
-      await until(async () => (await sortState(a)) !== null && (await topKids(a, "file")).length === 4, "the list is back with the default kind", 20_000)
+      await until(async () => (await sortState(a)) !== null && (await seen(a)).files.length === 4, "the list is back with the default kind", 20_000)
       const first = await sortState(a)
       const place = await a.evaluate(() => {
         const filter = document.querySelector(".find-bar .tag-filter").getBoundingClientRect()
@@ -671,7 +682,10 @@ export async function checkListOrder(name, browser, ctx) {
         const got = await seen(a)
         const state = await sortState(a)
         expect(state?.kind === kind && state.reverse === "false" && same(got, forward), `${name}: LS-2 the kind ${kind} sorts the folders, the PDFs and a level below (${sizeText})`, JSON.stringify({ state, got, want: forward }))
-        if (kind === "changed" || kind === "added" || kind === "type") await shot(a, `sort-${kind}`)
+        if (kind === "changed" || kind === "added" || kind === "type") {
+          await focusBox(a)
+          await shot(a, `sort-${kind}`)
+        }
       }
       await pickSort(a, "sort-reverse")
       for (const { kind, reverse } of KINDS) {
@@ -679,7 +693,10 @@ export async function checkListOrder(name, browser, ctx) {
         const got = await seen(a)
         const state = await sortState(a)
         expect(state?.kind === kind && state.reverse === "true" && same(got, reverse), `${name}: LS-2 the kind ${kind} with Reverse order flips the rule, folders stay above PDFs, an empty folder stays last (${sizeText})`, JSON.stringify({ state, got, want: reverse }))
-        if (kind === "changed") await shot(a, "sort-reverse")
+        if (kind === "changed") {
+          await focusBox(a)
+          await shot(a, "sort-reverse")
+        }
       }
 
       // LS-3: Custom clears Reverse and greys the line. A tap on it does nothing and the menu stays open.
@@ -699,33 +716,35 @@ export async function checkListOrder(name, browser, ctx) {
       await a.reload()
       await a.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
       await fold(a)
-      await until(async () => (await sortState(a)) !== null && (await topKids(a, "file")).length === 4, "the list is back after the reload", 20_000)
+      await until(async () => (await sortState(a)) !== null && (await seen(a)).files.length === 4, "the list is back after the reload", 20_000)
       const reloaded = await sortState(a)
       const reloadedRows = await seen(a)
       const secondKind = await sortState(b)
       expect(reloaded?.kind === "added" && reloaded.reverse === "true" && same(reloadedRows.files, KINDS[1].reverse.files) && same(reloadedRows.groups, KINDS[1].reverse.groups), `${name}: LS-4 a reload keeps the kind and Reverse of the device (${sizeText})`, JSON.stringify({ reloaded, reloadedRows }))
-      expect(secondKind?.kind === "custom" && same(await topKids(b, "file"), NAME.files), `${name}: LS-4 the second device keeps its own kind while the first device changes it (${sizeText})`, JSON.stringify({ secondKind, files: await topKids(b, "file") }))
+      expect(secondKind?.kind === "custom" && same((await seen(b)).files, NAME.files), `${name}: LS-4 the second device keeps its own kind while the first device changes it (${sizeText})`, JSON.stringify({ secondKind, files: (await seen(b)).files }))
       await pickSort(b, "sort-changed")
       await b.reload()
       await b.waitForSelector("body[data-ready='1']", { timeout: 20_000 })
-      await until(async () => (await topKids(b, "file")).length === 4, "the second device is back after the reload", 20_000)
+      await select(b, boxSel).catch(() => undefined)
+      await until(async () => (await seen(b)).files.length === 4, "the second device is back after the reload", 20_000)
       const secondAfter = await sortState(b)
-      expect(secondAfter?.kind === "changed" && secondAfter.reverse === "false" && same(await topKids(b, "file"), KINDS[0].forward.files) && (await sortState(a))?.kind === "added", `${name}: LS-4 each device keeps its own choice after a reload (${sizeText})`, JSON.stringify({ secondAfter, first: await sortState(a) }))
+      expect(secondAfter?.kind === "changed" && secondAfter.reverse === "false" && same((await seen(b)).files, KINDS[0].forward.files) && (await sortState(a))?.kind === "added", `${name}: LS-4 each device keeps its own choice after a reload (${sizeText})`, JSON.stringify({ secondAfter, first: await sortState(a) }))
 
       // LS-5: a drag between two rows in another kind switches to Custom with a message, and the drop goes where the line was.
       // WHY close Kiwi: the rows of the drag must be in view at 1024 x 736.
       await pickSort(a, "sort-changed")
       await pickSort(a, "sort-reverse")
       await openGroup(a, group("Kiwi"), false)
+      await focusBox(a)
       await hideToast(a)
       const beforeDrag = await seen(a)
       let dragFault = "no line"
       await dragRow(
         a,
         "touch",
-        file("Beta"),
+        file("Sigma"),
         async () => {
-          target = await slotAt(a, { before: file("Omega"), depth: 0 })
+          target = await slotAt(a, { before: file("Omega"), depth: 1 })
           return target.point
         },
         async () => {
@@ -735,19 +754,21 @@ export async function checkListOrder(name, browser, ctx) {
       const afterDrag = await seen(a)
       const stateDrag = await sortState(a)
       const toast = await toastText(a)
+      await focusBox(a)
       await shot(a, "sort-toast")
-      expect(same(beforeDrag.files, KINDS[0].forward.files) && dragFault === null && stateDrag?.kind === "custom" && stateDrag.reverse === "false" && toast === "Sort: Custom" && same(afterDrag.files, ["Beta", "Omega", "Kappa book", "Sigma"]) && same(afterDrag.groups, KINDS[0].forward.groups), `${name}: LS-5 a finger drag between two rows in the kind Date changed switches to Custom with the message, and the drop goes to the line (${sizeText})`, JSON.stringify({ beforeDrag, dragFault, stateDrag, toast, afterDrag }))
+      expect(same(beforeDrag.files, KINDS[0].forward.files) && dragFault === null && stateDrag?.kind === "custom" && stateDrag.reverse === "false" && toast === "Sort: Custom" && same(afterDrag.files, ["Sigma", "Omega", "Kappa book", "Beta"]) && same(afterDrag.groups, KINDS[0].forward.groups), `${name}: LS-5 a finger drag between two rows in the kind Date changed switches to Custom with the message, and the drop goes to the line (${sizeText})`, JSON.stringify({ beforeDrag, dragFault, stateDrag, toast, afterDrag }))
       await pickSort(b, "sort-custom")
-      await until(async () => same(await topKids(b, "file"), ["Beta", "Omega", "Kappa book", "Sigma"]) && same(await topKids(b, "group"), KINDS[0].forward.groups), "the second device shows the custom order of the first", 20_000)
+      await until(async () => same((await seen(b)).files, ["Sigma", "Omega", "Kappa book", "Beta"]) && same((await seen(b)).groups, KINDS[0].forward.groups), "the second device shows the custom order of the first", 20_000)
       expect(true, `${name}: LS-5 the second device shows the same custom order (${sizeText})`)
 
       // LS-5: a drop on the middle of a folder does not switch the kind.
       await hideToast(a)
       await pickSort(a, "sort-name")
-      await dragRow(a, "mouse", file("Sigma"), () => centerOf(a, group("Mango")))
-      await until(async () => (await placeOf(a, file("Sigma")))?.parent === "Mango", "Sigma is inside Mango", 15_000)
+      await focusBox(a)
+      await dragRow(a, "mouse", file("Beta"), () => centerOf(a, group("Mango")))
+      await until(async () => (await placeOf(a, file("Beta")))?.parent === "Mango", "Beta is inside Mango", 15_000)
       const stateMiddle = await sortState(a)
-      expect(stateMiddle?.kind === "name" && (await toastText(a)) === null && same(await topKids(a, "file"), ["Beta", "Kappa book", "Omega"]), `${name}: LS-5 a drop on the middle of a folder moves the PDF inside and keeps the kind (${sizeText})`, JSON.stringify({ stateMiddle, toast: await toastText(a) }))
+      expect(stateMiddle?.kind === "name" && (await toastText(a)) === null && same((await seen(a)).files, ["Kappa book", "Omega", "Sigma"]), `${name}: LS-5 a drop on the middle of a folder moves the PDF inside and keeps the kind (${sizeText})`, JSON.stringify({ stateMiddle, toast: await toastText(a) }))
 
       // LS-6: the button and the menu work with a finger, the pen and the mouse.
       await a.tap(sortButton)
@@ -772,7 +793,7 @@ export async function checkListOrder(name, browser, ctx) {
 
       // ---- Clean up, so that the next window starts with an empty list ----
       await openGroup(a, group("Kiwi"), true)
-      for (const title of ["Kiwi-a", "Kiwi-b", "Kiwi", "Mango", "Plum", "Empty"]) {
+      for (const title of ["Kiwi-a", "Kiwi-b", "Kiwi", "Mango", "Plum", "Empty", box]) {
         await rowMenu(a, group(title), "Delete")
         await answerAsk(a)
         await a.waitForSelector(group(title), { state: "detached", timeout: 15_000 })
@@ -781,7 +802,7 @@ export async function checkListOrder(name, browser, ctx) {
         await rowMenu(a, file(title), "Delete")
         await a.waitForSelector(file(title), { state: "detached", timeout: 15_000 })
       }
-      const sortRows = ["Empty", "Kiwi", "Kiwi-a", "Kiwi-b", "Mango", "Plum", "Beta", "Omega", "Sigma", "Kappa book", "k-a", "k-b", "m-1", "pl-1"].map((title) => `.rows > .row[data-name="${title}"]`).join(", ")
+      const sortRows = [box, "Empty", "Kiwi", "Kiwi-a", "Kiwi-b", "Mango", "Plum", "Beta", "Omega", "Sigma", "Kappa book", "k-a", "k-b", "m-1", "pl-1"].map((title) => `.rows > .row[data-name="${title}"]`).join(", ")
       await until(async () => (await b.locator(sortRows).count()) === 0, "the second device has no sort row", 20_000)
     }
     expect(problems.length === 0, `${name}: LO-18 no page error, console error or console warning in the list order steps`, problems.join(" | "))
