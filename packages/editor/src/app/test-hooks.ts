@@ -14,6 +14,11 @@ export interface PageTestHooks {
   diagramProbe?: boolean
   // The time in ms between two tries to send a waiting visual issue report. It shortens the wait of the check.
   issueRetryMs?: number
+  // True: the page puts its file list data on `window.__xPdfLibrary`, so the
+  // check can set the added and changed dates of a PDF (unit 4.13).
+  // WHY: the date sort kinds need known dates, and an ink change needs a
+  // real drawing and a wait for the change stamp.
+  libraryProbe?: boolean
 }
 
 export function testHooks(): PageTestHooks {

@@ -1,6 +1,7 @@
 import "./style.css"
 import { loadToolbarOrder, saveToolbarOrder, loadFloatingPrefs, saveFloatingPrefs } from "./app/prefs"
 import { setBuildUpdate, startBuildBadge } from "./app/build-badge"
+import { testHooks } from "./app/test-hooks"
 import { watchUpdate } from "./app/build-update"
 import { clientLog, startClientLog } from "./app/client-log-setup"
 import { installPenTap } from "./input/pen-tap-dom"
@@ -150,6 +151,7 @@ async function boot(): Promise<void> {
   setStoreLog((text) => clientLog.add("store", text))
   const libraryStore = await openStoredDoc(LIBRARY_DB)
   const library = new Library(libraryStore.doc)
+  if (testHooks().libraryProbe) (globalThis as { __xPdfLibrary?: Library }).__xPdfLibrary = library
   const device = deviceId()
   startClientLog(config ? config.hubHttp : "", device)
   // A stylus tap on a bar button runs it at pen up, and the later click is dropped (Q-A 2:10.2).
