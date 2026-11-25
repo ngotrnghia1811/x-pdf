@@ -34,7 +34,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
 ### Use the editor
 
 - File list:
-  - Groups come first, then PDFs. Each list is A to Z by name until you move a row in it (see "Drag to move"). Trash is at the bottom.
+  - Groups come first, then PDFs. Each list is A to Z by name until you pick another kind with the sort button (see "Sort button") or move a row in it (see "Drag to move"). Trash is at the bottom.
   - Each level of nested groups moves the rows right by one step of 44 px (unit 4.13, Q-A 2:15.2, Q-A 2:16.5). A thin guide line runs in the middle of each step. This holds in the Diagrams part too.
     - A long name gets its "..." a little earlier, most on the iPad mini 5.
   - A PDF row shows a small picture of page 1, the page count and the date of the last change.
@@ -67,6 +67,21 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - The size is in rem, so the UI scale of Settings scales it. Each theme has a `folderLine` color that is darker than its row line and calmer than its panel line.
   - Search: type in the search box to find PDFs by name. Case and accents do not count. Each match shows its group path.
   - Tap a color dot under the search box to show only the items with that color. Tap it again to show all. Search and color work together.
+  - Sort button (unit 4.13, Q-A 2:16.5, Q-A 2:17.2, Q-A 2:17.3): a button with two arrows in the file list bar, right of the color dots.
+    - A tap opens a menu with 5 kinds and "Reverse order". A check mark shows the kind in use. It works with a finger, with the pen and with the mouse.
+    - The kinds:
+      - Name: A to Z. This is the default on every device, and it is the order of earlier versions.
+      - Date changed: the newest change first. A PDF with no change uses the date when it came in.
+      - Date added: the newest PDF first (the day it came into x-pdf).
+      - Type: notebooks first, then PDFs. Each kind is A to Z by name.
+      - Custom: the order that you made by drag (see "Drag to move"). It syncs to every device.
+    - A folder takes the newest date of the PDFs inside it, at any depth. A folder with no PDF has no date and comes after the folders with a date, A to Z by name. A folder has no type, so Type keeps the folders A to Z.
+    - Folders stay above PDFs in every kind, and the kind sorts the folders and the PDFs at every level.
+    - "Reverse order" (the note of Q-A 2:17.2) turns the kind around: Name is Z to A, dates go oldest first, and Type puts PDFs before notebooks. Folders stay above PDFs, and equal dates stay A to Z by name.
+      - A check mark shows it. In Custom the line is grey and a tap does nothing, and the menu stays open. A tap on Custom clears Reverse.
+    - Each device keeps its own kind and Reverse (localStorage key `x-pdf.list-sort`). Only the order of Custom syncs.
+    - The button shows the accent color when the kind is not Name or Reverse is on. The title of the button says the kind, for example "Sort: Date added, reversed".
+    - Recent keeps "last opened". The Diagrams part keeps its own order. A found list (search or color) keeps its order, so the button has no effect there.
   - Drag to move: on an iPad, press and hold a row, then drag it. On a Mac, drag with the mouse. This works for a group and for a PDF (unit 4.13, Q-A 2:15.2, Q-A 2:16.5 line 2).
     - Drop on the middle of a group to put the item inside it, as before.
     - Drop on a line between two rows to put the item at that place. A blue drop line with a dot shows the place while you drag.
@@ -78,6 +93,10 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A group cannot move into itself or into its own subgroup.
     - The order syncs to every device. The names of the folders and files on the Mac disk do not change, because Finder has no order (see "The PDF folder").
     - Until you move a row in a level, that level keeps the order A to Z. After the first move in a level, a new group or PDF in that level goes at the end.
+    - A drop on a line while another kind is in use switches the sort to Custom at once, and a message says "Sort: Custom" (Q-A 2:17.3 line 4). So a drag never seems to do nothing.
+      - The drop goes to the line where you dropped it. The rows of that level keep the order that you saw, and the dragged row is at its new place.
+      - The other levels keep the order that Custom shows for them (their own keys, else A to Z).
+      - A drop on the middle of a group and a drop on "Top level" do not switch the kind.
     - Recent keeps its own order (last opened). The Diagrams part keeps its own order. Rows of a found list drop only inside a group.
   - Delete moves a PDF to Trash. Trash has Restore and Empty Trash.
   - Recent: a part above the groups with the last 8 PDFs and diagrams that this device opened, newest first (Q-A 18.4, Q-A 2:8.7).
@@ -339,7 +358,7 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A tap is a pen contact of under 450 ms that moves under 12 px. The click of the same tap, if it comes within 0.8 s, is dropped. A button never runs twice.
     - A pen hold on a pin still removes the pin. A pen drag of the grip still moves the floating bar.
     - Each pen tap writes one line to the client log: the bar, the button and `click=yes` or `click=no`. The line holds no page content.
-    - The file list bar and the Settings window keep the click rule.
+    - The sort button of the file list bar works with a pen tap (unit 4.13, Q-A 2:17.3 line 1). The rest of the file list bar and the Settings window keep the click rule.
     - The rule is `input/pen-tap.ts` (pure code). `input/pen-tap-dom.ts` listens on the window.
   - Color and pins:
     - One color button shows the color of the current tool. A tap opens the picker: a grid of 24 colors, a color input that opens the color wheel of the system, and the Pin button.
@@ -450,7 +469,9 @@ The iPads already trust the CA. If a new iPad does not trust it, open the setup 
     - A level sorts by key, then by id when two keys are equal. A row with no key comes after the rows with a key, in name order.
     - The first move in a level gives a key to every row of that list. Later, a move writes one key between its two neighbors. It writes new keys for the whole list only when the neighbor keys do not rise.
     - The list of groups and the list of PDFs of a level have their own keys. Groups stay above PDFs.
-    - `sortLevel(items, mode)` in `library/level-order.ts` takes a mode. The only mode today is `manual`. WHY: a later sort button can choose a mode with no change of the data.
+    - `sortLevel(items, mode)` in `library/level-order.ts` sorts by these keys. It is the kind Custom of the sort button.
+    - The other kinds (Name, Date changed, Date added, Type) read no key. `sortFiles` and `sortGroups` in `library/list-sort.ts` sort by name, date or type, so a kind needs no change of the data. WHY: each device keeps its own kind (Q-A 2:17.3 line 3).
+    - A drop in another kind (unit 4.13, Q-A 2:17.3 line 4) gives keys to the level that the user saw, in the order that the user saw. The row is at its new place. The device then switches to Custom.
   - The hub keeps each room in `rooms/` of its data folder. A restart of the hub keeps every room.
 - The live stroke:
   - While you draw, the other devices with the same PDF open show the stroke at once.
@@ -1223,7 +1244,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
       - The steps P12-9 to P12-11 run in a diagram (`checkIssuePictureDiagram`, called from `check-editor-visual-issues-diagram.mjs`). They draw two pen lines and a pen box that snaps, count the pixels of the pen color, take the picture, and check the log line. Undo takes the ink away.
       - Old code (2ed2490): the picture of desktop WebKit has 0 ink pixels and 0 text pixels in a PDF (P12-3 and P12-4, both sizes) and in a diagram (P12-10, both sizes). P12-6 and P12-11 fail in both browsers (no log line). P12-7 fails in both browsers (no ink). P12-8 stops: the editor does not open ("The picture failed: canvas refused").
       - Pictures use `editor-<browser>-visual-issues-<NN>-<name>`: 20 the picture of page 3 (the canvas of the editor), 21 the screen, 22 the picture with empty or throwing copies, 23 the picture of a diagram.
-    - Unit 4.13 runs LO-0 to LO-18 in both browsers at 1024 x 736 and 1590 x 1160 (`scripts/check-editor-list-order.mjs`, Q-A 2:15.2, Q-A 2:16.5). Run alone with `X_PDF_CHECK_ONLY=list-order scripts/dev/cleanenv.sh pnpm check:editor`. The full check runs it at the end of the steps.
+    - Unit 4.13 runs LO-0 to LO-18 and LS-0 to LS-6 in both browsers at 1024 x 736 and 1590 x 1160 (`scripts/check-editor-list-order.mjs`, Q-A 2:15.2, Q-A 2:16.5, Q-A 2:17.2, Q-A 2:17.3). Run alone with `X_PDF_CHECK_ONLY=list-order scripts/dev/cleanenv.sh pnpm check:editor`. The full check runs it at the end of the steps.
       - The steps start a fake Mac with two projects and the real bridge, and open two devices A and B through the hub. A touch uses a finger (touch pointer) or a stylus (pointer type `pen`) and the floating bar is on.
       - LO-1 to LO-4 (line 1): the menu of a Mac folder has 7 colors, a red tag tints the Mac folder, the project folders and the diagram rows (pixel test), a blue tag on a project folder starts its own block, the icon colors follow, device B shows the tags, a reload keeps them, and a second tap takes them off.
       - LO-5 and LO-6 (line 3): a level steps 44 px and the guide line is in the middle of the step, in the file list and in the Diagrams part. A level that nobody moved keeps the order A to Z.
@@ -1231,9 +1252,20 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
         - Each drag reads the drop line while the pointer is down. The line must sit at the gap (within 6 px) and at the depth of the pointer.
         - Device B shows the same order. A reload keeps it. LO-9: a new folder in an ordered level goes at the end.
       - LO-15: two devices move a folder at the same time. Every folder stays once and both devices show the same order. LO-17: a group cannot go into its own subgroup by a line. LO-14: every PDF shows once. LO-18: no page error and no console problem.
+      - LS-0 to LS-6 (the sort button): a probe sets known dates. The page puts its file list data on `window.__xPdfLibrary` when the init script sets `window.__xPdfTest = { libraryProbe: true }` (`app/test-hooks.ts`). Nothing in the page sets it.
+        - The data: a notebook (Kappa book) and 3 PDFs at the top level, 4 folders (one empty, one with two subfolders that hold a PDF each) and added and changed dates in known days.
+        - LS-1: the button is in the file list bar after the color dots, 44 px at least, the default kind is Name (after a reload with no saved kind), and the menu has the 5 kinds and "Reverse order". The check mark is on Name and the menu is inside the window.
+        - LS-2: each kind and its Reverse sort the folders, the PDFs and the folders of a level below. The folder dates come from the PDFs inside at any depth, an empty folder is last, a notebook is first in Type, and Reverse flips the rule.
+        - LS-3: Custom clears Reverse, the line is grey, a tap on it does nothing and the menu stays open. LS-4: a reload keeps the kind of the device, and the second device keeps its own kind.
+        - LS-5: a finger drag between two rows in Date changed switches to Custom with the message "Sort: Custom", the drop goes to the line, and the second device shows the order in Custom. A mouse drop on the middle of a folder keeps the kind and shows no message.
+        - LS-6: the button and its menu work with a finger (tap), with the pen (pointer events of type `pen`, the pen tap rule) and with the mouse.
+        - Device B starts in Custom (an init script sets `x-pdf.list-sort`), so LO-7 to LO-15 see the order that device A makes. LO-7 also checks that the first drag of device A, in the default kind Name, switches it to Custom with the message.
+        - Old code (a2f1ee9, with only the probe added): LO-7 fails (no sort button, no message) and LS-1 stops, because the page has no sort button.
+        - Pictures: 08 the open menu, 09 Date changed, 10 Date added, 11 Type, 12 Reverse on Date changed, 13 the message after a drag (the names are `sort-menu`, `sort-changed`, `sort-added`, `sort-type`, `sort-reverse`, `sort-toast`).
       - On the old code (50ca402) LO-1 stops, because a Mac folder has no menu. With the tag steps skipped, LO-5 and the 44 px step of LO-6 fail with 22 px. The drag steps cannot read the structure, because the old rows have no `data-parent`.
       - Pictures use `editor-<browser>-list-order-<NN>-<name>-<width>x<height>`: 01 and 02 the tags of the Diagrams folders (device A and B), 03 the drop line of a folder drag with a finger, 04 after two moves at once, 05 the drop line of a PDF drag with a pen, 06 the drop line in another group, 07 after a drop on the middle of a group.
     - Unit 4.13 unit tests: `order-key.test.ts` (the key between two keys), `level-order.test.ts` (the sort of a level and the new keys), `library-order.test.ts` (place, can place, a move that changes the level, two devices that move at once, equal keys), `drop-target.test.ts` (the line or the middle from the pointer place), `diagram-folder-tags.test.ts` (the map `folders`) and `folder-order.test.ts` (an order change writes nothing in the folder).
+    - Unit 4.13 sort unit tests: `list-sort.test.ts` (the saved choice, each kind and Reverse, ties, folder dates at any depth, an empty folder, a trashed PDF, a folder cycle) and `library-sort.test.ts` (the tree per kind, a drop in another kind, `canPlace` in the shown order, two devices that move at once).
     - Unit 4.7 runs P5-1 to P5-15 in both browsers (`scripts/check-editor-polish5.mjs`).
       - Pinches cover fast lifts, render order, resting fingers, a single lift, cancellation, pen interruption and a lost lift.
       - Checks cover size steps, Fit return, floating drag, rotation, fold, reload, Lock, popups, Settings order and Reset.
@@ -1332,9 +1364,10 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/editor/src/main.ts`: the editor page. It starts storage and switches between the file list and the PDF view.
 - `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, Trash) and the name rules. Pure code.
   - `tags.ts`: the 7 color tags and the first color of a row (`tintColor`, unit 4.10), and the block rule of an open folder (`rowTint`, `blockTag`, unit 4.11). `change-stamp.ts`: writes the date of the last change at most once a minute.
-  - `order-key.ts`: the key between two keys (`orderBetween`, `orderSeries`, unit 4.13). `level-order.ts`: the sort of a level (`sortLevel` with a mode) and the new keys of a move (`placeKeys`). `library-model.ts` holds `canPlace` and `placeItem`.
+  - `order-key.ts`: the key between two keys (`orderBetween`, `orderSeries`, unit 4.13). `level-order.ts`: the sort of a level (`sortLevel`, the kind Custom) and the new keys of a move (`placeKeys`, `adoptKeys`). `library-model.ts` holds `canPlace` and `placeItem`.
+  - `list-sort.ts`: the 5 sort kinds of the sort button, the saved choice (`parseSortChoice`), the folder dates (`folderDates`) and the sort of the PDFs and the folders of a level (`sortFiles`, `sortGroups`, unit 4.13). Pure code.
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
-  - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state.
+  - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state, and the sort kind of the device (`x-pdf.list-sort`, unit 4.13). `test-hooks.ts`: the switches that a check sets (`fault`, `diagramProbe`, `libraryProbe`).
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
   - `toolbar-buttons.ts`: the 24 toolbar buttons, their saved visibility, and the Lock, tool and fold rules. Pure code.
   - `toolbar-order.ts`: the three default parts, order migration and button moves. `panel-width.ts`: panel width limits. Pure code.
@@ -1360,7 +1393,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `item-geometry.ts`: item bounds, hit tests, lasso selection and transforms.
 - `packages/editor/src/input/finger-taps.ts`: two-finger undo pairs, three-finger redo pairs and run summaries. Pure code.
 - `packages/editor/src/input/contact-kind.ts`: the rules that tell the stylus from a finger. Pure code.
-- `packages/editor/src/input/pen-tap.ts`: the rule that runs a bar button at pen up and drops the click of the same tap (unit 4.11). Pure code. `pen-tap-dom.ts` listens on the window and writes the log line.
+- `packages/editor/src/input/pen-tap.ts`: the rule that runs a bar button at pen up and drops the click of the same tap (unit 4.11). Pure code. `pen-tap-dom.ts` listens on the window and writes the log line. It also covers the sort button of the file list bar (unit 4.13).
 - `packages/editor/src/pages/`: the page list of a PDF in its ink document (unit 1.5). Pure code except `page-list.ts`, which reads and writes Yjs.
   - `page-id.ts`: the page ids and the ink array names. `order-key.ts`: the order keys between two pages.
   - `page-model.ts`: builds the ordered visible pages from the maps. `page-list.ts`: the maps and the page actions.
@@ -1404,7 +1437,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/make-font-metrics.mjs`: rebuilds the advance table when the font changes.
 - `packages/editor/make-test-pdf.mjs`: makes small test PDFs with text and an outline for the checks.
 - `packages/editor/src/list/`: the file list screen.
-  - `file-list.ts`: the screen and its rows. `row-parts.ts`: small row parts, the tint of a row and the folder icon color.
+  - `file-list.ts`: the screen and its rows, and the sort button and its menu (unit 4.13). `popup-menu.ts`: the menu of a button. A line can be grey (`disabled`). `row-parts.ts`: small row parts, the tint of a row and the folder icon color.
   - `find.ts`: the name search and the color filter. Pure code. `date-text.ts`: the date text. Pure code.
   - `recent.ts`: the Recent list (unit 4.1): add, move to the top, the cap of 8, remove, and the ids to show. A diagram is the id "diagram:" and its key (unit 4.10). Pure code. `prefs.ts` keeps it in localStorage.
   - `list-drag.ts`: drag to move, with the drop line. `drop-target.ts`: pure code that turns a pointer place into "inside a group" or "a line before a row". `drop-aim.ts`: reads the rows in the page and gives the place of the line. `tag-menu.ts`: the menu of the 7 color tags, for a group, a PDF and a Diagrams folder. `thumbs.ts`: the first-page pictures, one at a time.
@@ -1452,7 +1485,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-editor-diagrams.mjs`: the browser steps 0 to 18 of unit 4.8. It has the fake OpenChamber server and the throwaway projects, and `check-desktop-diagrams.mjs` reuses them.
 - `scripts/check-editor-diagram-tools.mjs`: the browser steps 1 to 19 of unit 4.9 and the steps 20 to 22 of unit 4.10. `check-editor-diagram-tools-kit.mjs` has its helpers (view, pixel measure, strokes with a hold, contacts in the iPad event order, toolbar picks).
 - `scripts/check-editor-polish6-list.mjs`: the steps P6-19 to P6-25 of unit 4.10 (the tint of a tagged row and the space of a folder row). `check-editor-polish6.mjs` calls it.
-- `scripts/check-editor-list-order.mjs`: the steps LO-0 to LO-18 of unit 4.13 (tags on Diagrams folders, the drop line, the order and the 44 px step). `check-editor.mjs` calls it.
+- `scripts/check-editor-list-order.mjs`: the steps LO-0 to LO-18 and LS-0 to LS-6 of unit 4.13 (tags on Diagrams folders, the drop line, the order, the 44 px step and the sort button). `check-editor.mjs` calls it.
 - `scripts/check-editor-polish6-zoom.mjs`: the steps P6-26 to P6-29 of unit 4.10 (the Fit return and the glide rule). `check-editor-polish6.mjs` calls it.
 - `scripts/check-editor-zoom-kit.mjs`: helpers of the zoom steps (`placeOf`, `pageStep`, `wheelZoom`, `touchPan`).
 - `scripts/check-editor-diagram-recent.mjs`: the steps 19a to 19i of unit 4.10 (the diagrams in Recent, and the space of the Diagrams folders). The diagrams check calls it with its fake Macs.
