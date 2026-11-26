@@ -2,6 +2,41 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-25 Unit 4.13 file list order, sort and content search (048af46)
+
+- Color tags on the Diagrams folders. Drag folders and PDFs into a new order with a blue drop line. Twice the indent inside a folder (Q-A 2:15.2, Q-A 2:16.5).
+- Sort button next to the color dots: Name, Date changed, Date added, Type, Custom, and "Reverse order" (Q-A 2:17.2, Q-A 2:17.3, Q-A 2:18.1).
+- "Names" and "Content" switch under the list search box. Each device reads the printed text of each PDF once into IndexedDB (Q-A 2:18.2, Q-A 2:18.3).
+- Builder choices kept, 12 items (Q-A 2:20.2). The user's try: "All good" (Q-A 2:20.1).
+- aki-main fix: the text reader waits at the next page gap while a PDF or a diagram is open.
+
+## 2026-11-24 Unit 4.12 resize after a snap, build commit, snap log, ink in the issue picture (50ca402)
+
+- Keep the pen down after hold to shape and move it: the shape grows or shrinks, a square stays square (Q-A 2:12.4).
+- The visual issue picture shows the PDF page and the ink (Q-A 2:12.6).
+- The commit of the build shows at the end of the top bar. It turns orange with "update ready" when a new build waits (Q-A 2:14.3).
+- client.log gets one "shape-miss" line for each hold that does not snap, with the rule and the value (Q-A 2:14.4).
+- Builder choices kept (Q-A 2:14.5, Q-A 2:15.2). The user's try: "All good" (Q-A 2:15.1).
+
+## 2026-11-23 Unit 4.11 pen taps, folder tint block, visual issue tool (2ed2490)
+
+- A pen tap runs a bar button at pen up. A later click of the same tap is dropped (Q-A 2:10.2).
+- An open tagged folder tints its row and all rows inside. A tagged folder icon takes the tag color (Q-A 2:10.2).
+- The round button "Report a visual issue" with area pick, red pen, comment, offline queue, and a Settings tab. Reports live on the hub (Q-A 2:10.3, Q-A 2:10.4).
+- Builder choices kept, 8 items (Q-A 2:11.2). The user's try: "All good" (Q-A 2:11.1).
+- aki-main fix: the hub tests run through scripts/dev/cleanenv.sh, so a plain pnpm test passes.
+
+## 2026-11-22 Unit 4.10 polish 6 (fc26d64)
+
+- A refused IndexedDB write at close is written again. Pins show in the floating bar. The pen moves the floating bar (Q-A 2:8.2 to 2:8.7).
+- Diagrams in Recent. A light tint of the tag color on folder and PDF rows. More space between folders. A second Fit width tap stays on the current page.
+- Builder choices kept (Q-A 2:9.2). The user's try: "All good" (Q-A 2:9.1).
+
+## 2026-11-22 Fixes 4.9a, 4.9b and the check:sync fix (55a3e1c)
+
+- Fix 4.9a (6b22235) and fix 4.9b (55a3e1c) in a diagram. Both tries: "All good" (Q-A 2:7.2, Q-A 2:8.8).
+- The random WebKit fail in check:sync is fixed in the check (fa9fe7a, Q-A 2:7.4).
+
 ## 2026-11-20 Unit 4.9 x-pdf tools in a diagram (8cc9d77)
 
 - Pen, Highlighter, Eraser, Lasso, color pins and sizes of x-pdf work in a diagram (Q-A 2:3.3, Q-A 2:4.3).
