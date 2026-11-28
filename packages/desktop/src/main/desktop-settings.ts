@@ -16,6 +16,9 @@ export function defaultSettings(localHostName: string | null, home: string): Des
     hubAddress: DEFAULT_HUB_ADDRESS,
     folderPath: path.join(home, "Documents", "x-pdf"),
     keepInkCopies: false,
+    // WHY empty: the user sets the folder on the MacBook only (Q-A 2:16.4). With
+    // no folder, a Mac neither scans nor writes.
+    figureFolder: "",
   }
 }
 
@@ -43,6 +46,7 @@ export function parseSettings(text: string | null, defaults: DesktopSettings): D
     hubAddress: typeof value["hubAddress"] === "string" && isHubAddress(value["hubAddress"]) ? value["hubAddress"] : defaults.hubAddress,
     folderPath: typeof value["folderPath"] === "string" && path.isAbsolute(value["folderPath"]) ? value["folderPath"] : defaults.folderPath,
     keepInkCopies: typeof value["keepInkCopies"] === "boolean" ? value["keepInkCopies"] : defaults.keepInkCopies,
+    figureFolder: typeof value["figureFolder"] === "string" && (value["figureFolder"] === "" || path.isAbsolute(value["figureFolder"])) ? value["figureFolder"] : defaults.figureFolder,
   }
 }
 

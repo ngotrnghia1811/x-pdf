@@ -15,6 +15,10 @@ const xPdfHost: XPdfHost = {
   applyFolder: (ops) => ipcRenderer.invoke(CHANNELS.applyFolder, ops),
   readFolderFile: (path) => ipcRenderer.invoke(CHANNELS.readFolderFile, path),
   writeInkCopy: (pdfPath, bytes) => ipcRenderer.invoke(CHANNELS.writeInkCopy, pdfPath, bytes),
+  chooseFigureFolder: () => ipcRenderer.invoke(CHANNELS.chooseFigureFolder),
+  scanFigures: () => ipcRenderer.invoke(CHANNELS.scanFigures),
+  readFigureFile: (figurePath) => ipcRenderer.invoke(CHANNELS.readFigureFile, figurePath),
+  writeFigureCopy: (figurePath, bytes) => ipcRenderer.invoke(CHANNELS.writeFigureCopy, figurePath, bytes),
   showInFinder: (path) => ipcRenderer.invoke(CHANNELS.showInFinder, path),
   setWindowColor: (color) => ipcRenderer.invoke(CHANNELS.setWindowColor, color),
   copyImage: (png) => ipcRenderer.invoke(CHANNELS.copyImage, png),
@@ -24,6 +28,9 @@ const xPdfHost: XPdfHost = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   onFolderChange: (listener) => {
     ipcRenderer.on(CHANNELS.folderChanged, () => listener())
+  },
+  onFigureChange: (listener) => {
+    ipcRenderer.on(CHANNELS.figuresChanged, () => listener())
   },
   onCommand: (listener) => {
     ipcRenderer.on(CHANNELS.command, (_event, command: HostCommand) => listener(command))

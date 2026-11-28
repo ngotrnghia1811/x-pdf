@@ -9,6 +9,10 @@ export const CHANNELS = {
   applyFolder: "x-pdf:apply-folder",
   readFolderFile: "x-pdf:read-folder-file",
   writeInkCopy: "x-pdf:write-ink-copy",
+  chooseFigureFolder: "x-pdf:choose-figure-folder",
+  scanFigures: "x-pdf:scan-figures",
+  readFigureFile: "x-pdf:read-figure-file",
+  writeFigureCopy: "x-pdf:write-figure-copy",
   showInFinder: "x-pdf:show-in-finder",
   setWindowColor: "x-pdf:set-window-color",
   copyImage: "x-pdf:copy-image",
@@ -17,6 +21,7 @@ export const CHANNELS = {
   chooseMarkdown: "x-pdf:choose-markdown",
   // Events from the main process to the page.
   folderChanged: "x-pdf:folder-changed",
+  figuresChanged: "x-pdf:figures-changed",
   command: "x-pdf:command",
   stateChanged: "x-pdf:state-changed",
 } as const

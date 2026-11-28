@@ -1,3 +1,4 @@
+import type { FigureScanAnswer } from "../figures/figure-types"
 import type { ApplyAnswer, DiskOp, ScanAnswer } from "../folder/folder-types"
 
 // The narrow API that the Mac app gives to the page (packages/desktop/src/
@@ -19,6 +20,9 @@ export interface DesktopSettings {
   folderPath: string
   // Rewrites "name (ink).pdf" next to a PDF after each change (Q-A 12.5 line 5).
   keepInkCopies: boolean
+  // The absolute path of the figure folder (unit 4.14), or "" for none. Only
+  // the Mac that has the folder scans it and writes the "(ink).png" copies.
+  figureFolder: string
 }
 
 // The hub inside the Mac app.
@@ -64,6 +68,13 @@ export interface XPdfHost {
   // example "Math/Notes.pdf" gives "Math/Notes (ink).pdf". Returns the path of
   // the copy. It replaces an older copy and never touches the original.
   writeInkCopy(pdfPath: string, bytes: Uint8Array): Promise<string>
+  // The figure folder (unit 4.14). WHY optional: an older Mac bridge has none.
+  // Scans the PNG files, reads one, or writes "name (ink).png" next to one.
+  chooseFigureFolder?(): Promise<string | null>
+  scanFigures?(): Promise<FigureScanAnswer>
+  readFigureFile?(figurePath: string): Promise<Uint8Array>
+  writeFigureCopy?(figurePath: string, bytes: Uint8Array): Promise<string>
+  onFigureChange?(listener: () => void): void
   // A path in the PDF folder, "" for the folder itself.
   showInFinder(path: string): Promise<void>
   // The area color of the theme in use, "#rrggbb". The window takes it as its

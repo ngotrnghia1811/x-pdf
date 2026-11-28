@@ -12,6 +12,7 @@ import { createWindow, isAppPage } from "./create-window"
 import { DiagramBridge } from "./diagrams/bridge"
 import { scanRoots } from "./diagrams/scan"
 import { defaultSettings, isHubAddress, loadSettings, saveSettings } from "./desktop-settings"
+import { FigureAgent } from "./figure-agent"
 import { FolderAgent } from "./folder-agent"
 import { hostConfig, hubHost } from "./hub-address"
 import { HubController } from "./hub-controller"
@@ -88,6 +89,8 @@ const agent = new FolderAgent({
   onChange: () => send(CHANNELS.folderChanged),
 })
 
+const figures = new FigureAgent({ onChange: () => send(CHANNELS.figuresChanged) })
+
 // Accepts a call only from the app page in the main window.
 function handle<T extends unknown[], R>(channel: string, task: (...args: T) => R | Promise<R>): void {
   ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
@@ -110,6 +113,11 @@ async function setSettings(change: Partial<DesktopSettings>): Promise<HostState>
     if (!path.isAbsolute(change.folderPath)) throw new Error("The PDF folder must be a full path.")
     next.folderPath = change.folderPath
   }
+  if (typeof change.figureFolder === "string") {
+    if (change.figureFolder !== "" && !path.isAbsolute(change.figureFolder)) throw new Error("The figure folder must be a full path.")
+    next.figureFolder = change.figureFolder
+  }
+  const newFigures = next.figureFolder !== settings.figureFolder
   const reload = next.runHub !== settings.runHub || hubHost(next, hub.ports.http) !== hubHost(settings, hub.ports.http)
   const newFolder = next.folderPath !== settings.folderPath
   saveSettings(paths.settingsFile, next)
@@ -120,6 +128,7 @@ async function setSettings(change: Partial<DesktopSettings>): Promise<HostState>
   // WHY no move of the old files: a change of the folder writes the library
   // into the new folder and leaves the old folder as it is.
   if (newFolder) await agent.setRoot(settings.folderPath)
+  if (newFigures) await figures.setRoot(settings.figureFolder)
   send(CHANNELS.stateChanged, state())
   // WHY a reload: the hub address is part of the page CSP and the sync links.
   if (reload) mainWindow?.webContents.reload()
@@ -128,6 +137,12 @@ async function setSettings(change: Partial<DesktopSettings>): Promise<HostState>
 
 async function chooseFolder(): Promise<string | null> {
   const options: Electron.OpenDialogOptions = { title: "PDF folder", defaultPath: settings.folderPath, properties: ["openDirectory", "createDirectory"] }
+  const answer = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+  return answer.canceled ? null : (answer.filePaths[0] ?? null)
+}
+
+async function chooseFigureFolder(): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = { title: "Figure folder", defaultPath: settings.figureFolder || homeDir(), properties: ["openDirectory"] }
   const answer = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
   return answer.canceled ? null : (answer.filePaths[0] ?? null)
 }
@@ -192,6 +207,10 @@ function registerIpc(): void {
   handle(CHANNELS.applyFolder, (ops: Parameters<FolderAgent["apply"]>[0]) => agent.apply(ops))
   handle(CHANNELS.readFolderFile, (relative: string) => agent.readFile(relative))
   handle(CHANNELS.writeInkCopy, (relative: string, bytes: Uint8Array) => agent.writeInkCopy(relative, bytes))
+  handle(CHANNELS.chooseFigureFolder, () => chooseFigureFolder())
+  handle(CHANNELS.scanFigures, () => figures.scan())
+  handle(CHANNELS.readFigureFile, (figurePath: string) => figures.readFile(figurePath))
+  handle(CHANNELS.writeFigureCopy, (figurePath: string, bytes: Uint8Array) => figures.writeCopy(figurePath, bytes))
   handle(CHANNELS.showInFinder, (relative: string) => showInFinder(relative))
   handle(CHANNELS.setWindowColor, (color: string) => setWindowColor(color))
   handle(CHANNELS.copyImage, (png: Uint8Array) => copyImage(png))
@@ -244,6 +263,7 @@ app.on("will-quit", (event) => {
   stopping = true
   event.preventDefault()
   agent.stop()
+  figures.stop()
   void bridge?.stop().catch(() => undefined)
   // WHY exit and not quit: a second quit after preventDefault did not end
   // the app in Electron 44. The windows are closed at this point.
@@ -257,5 +277,6 @@ void app.whenReady().then(async () => {
   if (settings.runHub) await hub.start()
   await restartBridge()
   await agent.setRoot(settings.folderPath)
+  await figures.setRoot(settings.figureFolder)
   openWindow()
 })
