@@ -711,6 +711,66 @@ The default PDF folder is `~/Documents/x-pdf`. Each group is a subfolder, nested
 - Right-click a PDF or a group in the file list and choose Show in Finder.
 - Each Mac links its own folder. A change in Finder on one Mac reaches the folder of the other Mac through sync.
 
+### The figure folder
+
+A figure is a PNG picture that you draw on (unit 4.14, Q-A 2:16.2, Q-A 2:16.3, Q-A 2:16.4). The Mac writes the result as a PNG copy next to the picture. x-editor shows that copy.
+
+1. On the MacBook, open Settings, Folder. Find the line "Figure folder".
+2. Tap "Change..." and choose the folder, for example `~/Documents/x-editor/blog-figures`.
+3. Find the part "Figures" in the file list, below "Diagrams". Tap a figure row.
+4. Draw with the pen. Wait about 5 seconds. The Mac writes `<name> (ink).png` next to the picture.
+
+- The setting:
+  - The setting `figureFolder` belongs to one Mac. It is empty at first. With it empty, the Mac scans nothing and writes nothing.
+  - "Clear" in Settings, Folder empties it again. The line "Figure state" shows Off, Linked or the error of the scan.
+  - Set it on the MacBook only. Every other device gets the figures through the hub and draws on them.
+  - An iPad has no figure folder and writes no copy. A second Mac with the setting empty writes no copy.
+- Which files count:
+  - Only `.png` files in the folder and in its subfolders are figures.
+  - x-pdf leaves alone every hidden file, every `.pptx` file and every script. It never follows a link out of the folder.
+  - A file whose name ends with ` (ink).png` is never a figure. x-pdf never moves, renames or trashes it.
+  - x-pdf never renames, moves, trashes or changes a PNG on the disk. It reads the PNG files and writes the copies.
+  - A PNG with more than 25 million pixels, an empty file and a file that is not a PNG are skipped. One message gives the path and the reason.
+    - WHY the limit: an iPad mini 5 must decode the page. A 2560 x 1440 picture has 3.7 million pixels.
+- The Figures part (`figures-part.ts`):
+  - A folder row shows the folder name and the number of figures below it. A subfolder is nested like a group. All folders start open. Each device keeps its own open state.
+  - A figure row shows a small picture, the name, the time of the last ink change and the color tags. The row says "No ink yet" until the first ink change.
+  - The "..." menu of a figure has one item, Color tags. A figure has no Rename, Move or Delete, because x-pdf never changes the PNG.
+  - A figure is not in the name search, not in Recent and not in the PDF folder. A search or a color filter hides the part, as for Diagrams.
+- The page of a figure:
+  - A figure opens as one page with the pixel size of the PNG. One pixel is one page unit. All ink tools work as on a PDF.
+  - The page tools are off: add, copy, delete, rotate, join, move, select and the page menu. The bookmark stays.
+  - The sizes of the pen and the text are in page units. On a 2560 pixel figure the default pen is thin. Use the size slider.
+- The ink copy:
+  - The Mac with the figure folder writes `<name> (ink).png` about 5 seconds after the last ink change. A change from any device counts. It uses the same queue as Keep ink copies (`copy-queue.ts`), one figure at a time.
+  - The copy has the pixel size of the original. The Mac draws the original and then the ink in a canvas, with the same painter as the Screenshot.
+    - The copy has no `eXIf` chunk of the original. The pixels outside the ink are the same.
+  - The write goes to a hidden temp file `.x-pdf-<12 characters>.tmp` in the same folder, and then one rename. A cut write never leaves a broken copy, and the copy name never disappears.
+  - A failed write keeps the old copy and shows one message. x-pdf never deletes a copy.
+  - A figure that never had ink gets no copy. When you erase all ink, the Mac writes the plain picture. That file has the same bytes as the original.
+  - Export writes the copy at once. The button in the tool panel says "Export PNG". The note says `Saved "<name> (ink).png" in the figure folder.` An iPad has no figure folder, so Export there makes the normal PDF of the one page.
+  - After each start, the first scan of the folder writes the copy of every figure that has ink once. WHY: a Mac that sets the folder later gets the ink of other devices into copies.
+- A change in the folder:
+  - A new PNG becomes a new figure on every device.
+  - A changed PNG (same path, other bytes) shows the new picture. The ink stays at the same pixel, counted from the top left. Nothing scales. The Mac writes the copy again.
+  - A deleted or moved PNG sends its figure to the x-pdf Trash with the ink. The `(ink).png` file stays. Restore brings the figure back. The next scan does not trash it again.
+    - If the PNG returns, the figure returns, and the Trash mark goes away.
+  - A rename of a PNG is a deleted figure and a new figure. The ink stays with the old figure in the Trash. WHY: x-pdf never follows a rename, and the figure id comes from the path.
+  - A scan that fails, for example because the folder is missing, changes no figure. A PNG that changes between the scan and the read waits for the next scan.
+  - Figures of an earlier folder stay in the list. No copy is written for them, and Export says so.
+- How a figure is stored (the id, the page and the bytes):
+  - A figure is an entry of the library. It has three extra fields:
+    - `figure`: the path, with the folder name first.
+    - `figureSha`: the SHA-256 of the PNG.
+    - `figureGone`: the time that the PNG went.
+  - The name of a figure is the file name without `.png`.
+  - The id is the first 20 hex characters of the SHA-256 of `x-pdf-figure:` and the path. WHY: it stays the same when the PNG changes, so the ink room `ink-<id>` keeps the ink.
+  - The Mac builds a PDF of one page with `@cantoo/pdf-lib` (`figure-pdf.ts`). The page size is the pixel size and the picture fills the page.
+    - The PDF is stored by SHA-256 like any PDF. Sync, offline, the first-page picture, the Trash and the byte cleanup need no new code.
+    - The PDF re-encodes the pixels. The ink copy is drawn from the original PNG bytes.
+  - `library.pdfFiles()` lists the library without figures. The PDF folder link, Keep ink copies, the content search, the join list and the name rules use it. `library.allFiles()` includes figures, so the hub keeps their bytes.
+  - The bytes of the figure PDF stay outside Yjs, at `/files/<sha256>` on the hub. Only the Mac with the folder reads the PNG files, for the scan and for the copy.
+
 ### Import Markdown
 
 - On a Mac, open the "+" menu in the file list and choose Import Markdown.
@@ -793,6 +853,7 @@ Each Mac app links the oc2 workspaces of its own Mac to the hub (unit 4.8). Ever
   - UI scale: from 80% to 150%, in steps of 10%. It scales the toolbar, the list and the dialogs, not the PDF zoom.
 - Toolbar: a check box for each toolbar button, and Reset. Files and the cog always show, with the note "Always shown, so you can reach Settings."
 - Folder (Macs only): the path, "Change...", "Show in Finder", the state of the link or its error, and the switch "Keep ink copies".
+  - The lines "Figure folder" and "Figure state" come after them (unit 4.14). They have "Change..." and "Clear". Each Mac keeps its own value, empty at first. See "The figure folder".
   - Keep ink copies is off by default and belongs to this Mac. Each Mac keeps its own copies in its own folder.
   - When it is on, the Mac rewrites `<name> (ink).pdf` about 5 seconds after the last change of the ink or the page list of a PDF. A change that comes from another device counts too.
   - It writes copies only for PDFs that have ink or page changes, one PDF at a time.
@@ -1309,6 +1370,17 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
       - LSR-8: with `context.setOffline(true)` the search still finds the word. LSR-9: after a page delete the deleted page is not in the results. LSR-10: the text of a PDF in the Trash stays and is not searched, and Empty Trash removes it.
       - Old code (2bf9ecf): LSR-0 fails because the page has no switch, and the next step stops.
       - Pictures use `editor-<browser>-list-search-<NN>-<name>-<width>x<height>`: 01 the switch on Names, 02 the content results, 03 the accent results, 04 the red dot, 05 the PDF opened at page 33, 06 the second device, 07 the search with no network.
+    - Unit 4.14 runs FIG1 to FIG13 in both browsers (`scripts/check-editor-figures.mjs`, Q-A 2:16.3, Q-A 2:16.4, Q-A 3:1.5). Run alone with `X_PDF_CHECK_ONLY=figures scripts/dev/cleanenv.sh pnpm check:editor`. The full check runs it after the list search steps.
+      - The check has three devices on the test hub: a fake Mac with a figure folder, an iPad with no host and a fake Mac with the setting empty. A fake disk in memory holds 5 small PNG files in three folders. The fake Mac records each scan, read and write with its time.
+      - FIG1: 5 figures in 3 folder rows with the counts, no copy row, and the same on the iPad. FIG2: the 7 color tags tint a figure and go away. FIG3: the Settings lines, and 0 scans on the Mac with the setting empty.
+      - FIG4: no write for a figure with no ink. FIG5: one page with the pixel size of the PNG (the hub PDF and the page ratio). The Add, Select and page menu tools are off. FIG6: a stroke on the iPad shows on the Mac.
+      - FIG7: the copy comes about 5 s after the last ink change (one write for two strokes). It has the pixel size of the PNG, the strokes darken the pixels, and the other pixels are the picture. FIG8: Export writes at once and says so.
+      - FIG9: all ink erased writes the same bytes as the PNG. FIG10: a changed PNG of another size keeps the id. The stroke stays at the same pixel with no scale. The copy is written again.
+      - FIG11: a deleted PNG moves the figure to the Trash with its ink. Restore brings it back. A new scan does not trash it again. The copy stays. FIG12: the other files are the same, the Mac with the setting empty did nothing, and no page or console error shows.
+      - FIG13: an empty folder moves all figures to the Trash, Empty Trash deletes them, and no copy on the fake disk is touched.
+      - `scripts/check-figures-pixels.mjs` has the helpers that read the size of a PNG, decode it in the page and compare the pixels. The desktop check uses them too.
+      - Pictures use `editor-<browser>-figures-<NN>-<name>`: 01 the Figures part, 02 Settings, 03 an open figure with ink, 04 the changed figure, 05 the Trash.
+    - Unit 4.14 unit tests: `figure-path.test.ts` (the names, the copy name, the PNG size), `figure-plan.test.ts` (the id, the page size, the plan of adds, changes and gone figures), `figure-link.test.ts` (the link with a fake disk), `figure-tree.test.ts`, `figure-copy.test.ts` (the plain picture, the no-copy rule) and `library-figures.test.ts`. The desktop tests are `figure-agent.test.ts` (the scan rules and the safe write) and `desktop-settings.test.ts`.
     - Unit 4.13 unit tests: `order-key.test.ts` (the key between two keys), `level-order.test.ts` (the sort of a level and the new keys), `library-order.test.ts` (place, can place, a move that changes the level, two devices that move at once, equal keys), `drop-target.test.ts` (the line or the middle from the pointer place), `diagram-folder-tags.test.ts` (the map `folders`) and `folder-order.test.ts` (an order change writes nothing in the folder).
     - Unit 4.13 sort unit tests: `list-sort.test.ts` (the saved choice, each kind and Reverse, ties, folder dates at any depth, an empty folder, a trashed PDF, a folder cycle) and `library-sort.test.ts` (the tree per kind, a drop in another kind, `canPlace` in the shown order, two devices that move at once).
     - Unit 4.13 content search unit tests: `content-text-record.test.ts` (the stored record), `content-page-plan.test.ts` and `content-stored-plan.test.ts` (which pages count), `content-hits.test.ts` (the lines with the bold word, the match count, the ranking), `content-jobs.test.ts` (the order of the reading jobs), `content-index.test.ts` (the reading loop, the prune and the search with a fake store), `content-input-idle.test.ts` (the quiet moment), `content-store.test.ts` (the IndexedDB store), `content-rows.test.ts` (the status line and the saved switch) and two tests in `search.test.ts` (the engine reads the tapped page first).
@@ -1369,6 +1441,16 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
     - Test hooks leave the real clipboard alone. The original PDF keeps its SHA-256.
   - Unit 3.2 step 27 checks the Mac picture picker, Keep ink copies, image objects and rendered Export pixels.
     - It checks that the original SHA-256 stays unchanged. The existing no-focus step still runs.
+  - Unit 4.14 desktop steps FIG D1 to FIG D17 (`scripts/check-desktop-figures.mjs`) run on the real app, the real IPC and the real disk. Run them alone with `X_PDF_CHECK_ONLY=figures scripts/dev/cleanenv.sh pnpm check:desktop`. The full desktop check does not run them.
+    - The check copies `~/Documents/x-editor/blog-figures` into a temp folder. It adds a nested PNG, a hidden PNG, a stray `(ink).png` file and a text file. It sets the temp folder on app A. App B is a client with the setting empty.
+    - WHY a copy: the check never writes into the real folder. FIG D16 hashes every file of the real folder before and after the run and shows no difference.
+    - FIG D1 to FIG D3: the figure rows and the folder rows on both Macs, the 7 tags, and the Settings lines. FIG D4: no file changes without ink. FIG D5: the page has the pixel size of the real PNG, and the page tools are off on both Macs.
+    - FIG D6: app A writes the copy about 5 s after the last stroke on app B. It has the pixel size of the original. Only the pixels of the strokes changed, and no pixel outside the stroke rows changed. FIG D7: the strokes show on app A and the original keeps its SHA-256.
+    - FIG D8: Export writes at once. FIG D9: all ink erased writes the same bytes as the PNG. FIG D10 and FIG D15: every other file of the temp copy has the same bytes and name, and no file of the fixed set changed.
+    - FIG D11: a changed PNG of 3000 x 1500 pixels keeps the stroke at the same pixel. FIG D12: a deleted PNG goes to the Trash with its ink, and the copy stays.
+    - FIG D13: a poll every 10 ms never misses the copy name after the first write. Each write moves a new file over it. A hidden temp file shows in the same folder and none is left.
+    - FIG D14: with the setting empty, app A scans and writes nothing. App B refuses a forced write at the IPC. When the setting is set again, the missing copy is written. FIG D17: no page or console error. Step 20 (the focus watcher) runs as in the other parts.
+    - Pictures in `check-logs/`: `desktop-A-figures-part.png`, `desktop-A-figures-settings.png`, `desktop-A-figures-trash.png`, `desktop-B-figure-open.png`, `desktop-B-figure-changed.png`, `desktop-figures-copy-hero.png` and `desktop-figures-copy-changed.png`.
   - Unit 4.3 steps MD1 to MD16 (`scripts/check-desktop-markdown.mjs`) import Markdown through the real Mac bridge.
     - They check the "+" menu, the File menu shortcut, the busy note, duplicate blocking and the selected group.
     - `pdftotext` checks Vietnamese text and Mermaid labels. `pdfimages` checks a linked PNG, a picture in a parent folder and a raw `<img>` tag (MD14). A caption of only a number is not printed (MD15). The Mermaid block must be drawn and not kept as code (MD16). A missing picture gives one warning.
@@ -1408,12 +1490,13 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/pen-test/public/sample.pdf`: the sample page. `pnpm make-sample-pdf` in `packages/pen-test` makes it again.
 - `scripts/check-pen-test.mjs`: the browser check of the pen test.
 - `packages/editor/src/main.ts`: the editor page. It starts storage and switches between the file list and the PDF view.
-- `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, Trash) and the name rules. Pure code.
+- `packages/editor/src/library/`: the file list data in Yjs (groups, PDFs, figures, Trash) and the name rules. Pure code.
+  - `library-model.ts` also holds the figure entries (unit 4.14): `addFigure`, `replaceFigure`, `markFigureGone`, `figures()` and `pdfFiles()` (the library without figures).
   - `tags.ts`: the 7 color tags and the first color of a row (`tintColor`, unit 4.10), and the block rule of an open folder (`rowTint`, `blockTag`, unit 4.11). `change-stamp.ts`: writes the date of the last change at most once a minute.
   - `order-key.ts`: the key between two keys (`orderBetween`, `orderSeries`, unit 4.13). `level-order.ts`: the sort of a level (`sortLevel`, the kind Custom) and the new keys of a move (`placeKeys`, `adoptKeys`). `library-model.ts` holds `canPlace` and `placeItem`.
   - `list-sort.ts`: the 5 sort kinds of the sort button, the saved choice (`parseSortChoice`), the folder dates (`folderDates`) and the sort of the PDFs and the folders of a level (`sortFiles`, `sortGroups`, unit 4.13). Pure code.
 - `packages/editor/src/app/`: the per-device preferences and small shared parts.
-  - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state, the sort kind of the device (`x-pdf.list-sort`, unit 4.13) and the list search switch (`x-pdf.list-search-mode`, unit 4.13). `test-hooks.ts`: the switches that a check sets (`fault`, `diagramProbe`, `libraryProbe`).
+  - `sizes.ts`: the size ranges of the tools. `ui-scale.ts`: the UI scale. `prefs.ts`: the saved tool, view and scale state, the sort kind of the device (`x-pdf.list-sort`, unit 4.13) and the list search switch (`x-pdf.list-search-mode`, unit 4.13) and the folds of the Figures part (`x-pdf.figures-folded`, `x-pdf.figure-flips`, unit 4.14). `test-hooks.ts`: the switches that a check sets (`fault`, `diagramProbe`, `libraryProbe`).
   - `icons.ts`: the inline SVG icons. `fold-text.ts`: the search text without case and accents.
   - `toolbar-buttons.ts`: the 24 toolbar buttons, their saved visibility, and the Lock, tool and fold rules. Pure code.
   - `toolbar-order.ts`: the three default parts, order migration and button moves. `panel-width.ts`: panel width limits. Pure code.
@@ -1462,10 +1545,10 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `detail-rect.ts`: visible detail bounds, margin and pixel cap. Pure code. `detail-layer.ts`: cancelable sharp PDF and ink canvases.
   - `side-panel.ts`, `pages-tab.ts`, `contents-tab.ts`, `bookmarks-tab.ts`, `page-thumbs.ts`: the side panel and its tabs.
   - `panel-resize.ts`: panel edge drags, reset and per-device widths, with one final page layout.
-  - `page-actions.ts`, `page-drag.ts`, `join-picker.ts`: the page menu, the drag to move and the list of PDFs to join.
+  - `page-actions.ts`, `page-drag.ts`, `join-picker.ts`: the page menu, the drag to move and the list of PDFs to join. `page-actions.ts` has the switch `fixed`: a figure has one page, so every page action is off (unit 4.14).
   - `tool-panel.ts`, `search-section.ts`, `search-controller.ts`: the tool panel on the right and the search in it. The section has the switch "PDF text | My notes". The controller runs the PDF engine or the note engine. `show(query, page)` opens the search on a word and a page, without saving the switch (unit 4.13 part 3). `pdf-document.ts` also has `readPdfText`, which reads the text of every page with no drawing.
   - `search-results.ts`: the search result list. It mounts only the rows near the visible part.
-  - `export-section.ts`: the Export section of the tool panel.
+  - `export-section.ts`: the Export section of the tool panel. For a figure on a Mac it says "Export PNG" and writes the `(ink).png` copy (unit 4.14).
   - `color-picker.ts`: the color grid, the color input and the Pin button. `pin-bar.ts`: the pinned colors on the toolbar, with the long press and the right-click that remove a pin.
   - `lasso.ts`: the lasso (loop, selection, move, resize, the menu actions). `lasso-overlay.ts`: the dashed box, the corner handles, the move handle and the menu above it (it keeps the menu away from the handle).
   - `take-screenshot.ts`: the Screenshot of the lasso. `page-picture.ts`: draws the area of a page (PDF or template, and ink) into a PNG.
@@ -1481,7 +1564,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `exporter.ts`, `deliver.ts`: one export at a time, with one plain answer. A Mac writes the copy and shows it in Finder. An iPad opens the share sheet. A browser downloads the file.
   - `picture-area.ts`: the area, the scale and the file name of a Screenshot (unit 2.2). `deliver-picture.ts`: the one place that delivers the picture. The Mac app copies it, an iPad shares it, a browser copies it or downloads it.
   - `notebook-pdf.ts`: the real 1-page A4 PDF of a notebook.
-  - `ink-copy-keeper.ts`, `copy-queue.ts`, `ink-changes.ts`: Keep ink copies. The rules, the schedule (5 seconds after the last change, one PDF at a time) and the test whether a PDF has changes.
+  - `ink-copy-keeper.ts`, `copy-queue.ts`, `ink-changes.ts`: Keep ink copies. The rules, the schedule (5 seconds after the last change, one PDF at a time) and the test whether a PDF has changes. A second keeper in `main.ts` uses the same code for the `(ink).png` copies of figures (unit 4.14).
   - `text-content.ts`, `comment-content.ts`, `font-bytes.ts`: selectable text, real PDF comments and the embedded font subset.
   - `picture-content.ts`: image objects under the ink, with a clip rectangle for the crop.
 - `packages/editor/src/assets/fonts/`: Noto Sans Regular and its SIL Open Font License.
@@ -1514,6 +1597,12 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `hand-line.ts`: the hand line element, the pressure and the size mapping. `hand-erase.ts`: the eraser Whole, Part and the scribble pick, on hand lines and on marked pen shapes (eraser only).
   - `hand-shape.ts`: a detected shape as a normal element. `hand-lasso.ts`: the elements that a loop picks. `diagram-coords.ts`: screen and scene points. `avoid-bar.ts`: the shift of the Excalidraw bar. All pure code.
   - `excalidraw-mount.ts`: the lazy chunk with React and Excalidraw. `excalidraw-assets.ts`: the font folder and the `FontFace` wrapper. `font-source.ts`: the removal of the esm.sh fallback. Pure code.
+- `packages/editor/src/figures/`: the figures, the PNG pictures that you draw on (unit 4.14). Pure code except where it says.
+  - `figure-path.ts`: the copy name ` (ink).png`, which names are figures, the safe path, the PNG size from the header, the limit of 25 million pixels and its message. `figure-types.ts`: the types of the scan answer.
+  - `figure-id.ts`: the id of a figure from its path. `figure-pdf.ts`: the PDF of one page that has the pixel size of the PNG. `figure-plan.ts`: compares the figures in the library with the scan and gives the adds, the changes, the Trash moves and the returns.
+  - `figure-link.ts`: runs the plan in rounds, stores the PDF bytes, changes the library and tells the copy keeper. It never writes the disk.
+  - `figure-tree.ts`: the folder rows of the Figures part from the figure paths. `figures-part.ts`: the part "Figures" in the file list.
+  - `figure-copy.ts`: draws the original PNG and the ink into the copy (it needs a canvas). `figure-copy-job.ts`: reads the PNG and the ink of one figure, open or stored, and gives the bytes to write.
 - `packages/editor/build/service-worker-source.ts`: the offline service worker. It also keeps the Xiaolai fonts of Excalidraw in the cache `x-pdf-fonts` on first use.
 - `packages/hub/src/server.ts`: the HTTPS server of the editor and the hub, and the HTTP setup server.
 - `packages/hub/src/sync-hub.ts`: the hub. It serves the Yjs rooms over WebSocket and the PDF bytes over HTTPS. It has no Electron code.
@@ -1581,8 +1670,9 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `packages/desktop/src/main/`: the main process of the Mac app.
   - `index.ts`: the start, the IPC, Show in Finder, the Trash and the copy of a Screenshot picture to the clipboard.
   - `folder-agent.ts`: scans the PDF folder (it skips files that end with ` (ink).pdf`), watches it, makes the disk changes and keeps the manifest. It also writes an ink copy through a temp file and a rename.
+  - `figure-agent.ts`: the figure folder (unit 4.14). It scans and watches the folder, and it reads a PNG. The scan is read only and skips hidden files, links, other file types and ` (ink).png` files. It writes an `(ink).png` copy through a hidden temp file and one rename. It does nothing while the setting is empty.
   - `hub-controller.ts`, `hub-address.ts`: the hub inside the app, and the hub address of the page.
-  - `desktop-settings.ts`: the settings file (the hub switch, the hub address, the folder path and Keep ink copies). The reader never throws.
+  - `desktop-settings.ts`: the settings file (the hub switch, the hub address, the folder path, the figure folder and Keep ink copies). The reader never throws.
   - `app-protocol.ts`, `create-window.ts`, `app-menu.ts`, `app-paths.ts`: the page address `x-pdf://app/`, the window, the menus and the folders.
   - `background-mode.ts`: the mode of the checks that never takes the focus (`X_PDF_BACKGROUND=1`).
   - `window-color.ts`: the area color of the theme in `window-color.json`. The next start uses it as the window background.
@@ -1599,6 +1689,8 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
 - `scripts/check-desktop-markdown.mjs`: the real IPC import, PDF content, sync and screenshot checks.
 - `scripts/check-desktop-diagrams.mjs`: the steps DG1 to DG7 of unit 4.8 with a fake OpenChamber server. `check-desktop.mjs` runs them.
 - `scripts/check-desktop-visual-issues.mjs`: the steps D11-1 to D11-5 of unit 4.11 (the round button in the Mac app). `check-desktop.mjs` runs them.
+- `scripts/check-desktop-figures.mjs`: the steps FIG D1 to FIG D17 of unit 4.14 on a temp copy of the figure folder. `check-desktop.mjs` runs them only with `X_PDF_CHECK_ONLY=figures`.
+- `scripts/check-editor-figures.mjs`: the browser steps FIG1 to FIG13 of unit 4.14 with a fake Mac and a fake disk. `check-editor.mjs` calls it. `scripts/check-figures-pixels.mjs`: the PNG helpers of both figure checks.
 - `scripts/install-macs.mjs`: builds and installs the Mac app on this Mac and the my-mini.
 
 ## License
