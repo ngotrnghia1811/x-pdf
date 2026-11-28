@@ -37,6 +37,19 @@ export function figureTitle(figurePath: string): string {
   return figurePath.slice(figurePath.lastIndexOf("/") + 1).replace(PNG, "")
 }
 
+// The name of the figure folder: the last part of its full path, in NFC like the scan.
+// "/Users/me/blog-figures/" gives "blog-figures". It is "" for an empty path.
+export function folderName(root: string): string {
+  return (root.split("/").filter((part) => part !== "").pop() ?? "").normalize("NFC")
+}
+
+// True when the figure lies in the folder that the setting names. WHY: only then does the Mac own its
+// copy. A figure of an older folder stays in the list, but this Mac writes no copy for it.
+export function inFigureFolder(figurePath: string, root: string): boolean {
+  const name = folderName(root)
+  return name !== "" && figurePath.normalize("NFC").startsWith(`${name}/`)
+}
+
 // The folder names above the file, root first: "a/b/c.png" gives ["a", "b"].
 export function figureFolders(figurePath: string): string[] {
   return figurePath.split("/").slice(0, -1)

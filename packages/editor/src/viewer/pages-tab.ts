@@ -101,10 +101,10 @@ export class PagesTab {
       scrollBox: this.element,
       // WHY off in select mode: a hold and a drag must not move a page while
       // the user marks pages.
-      canMove: () => !host.locked() && !this.selecting,
+      canMove: () => !host.locked() && !host.actions.fixed && !this.selecting,
       onMove: (id, slot) => host.actions.move(id, slot),
       onMenu: (id, anchor) => {
-        if (!this.selecting) showMenu(anchor, host.actions.menu(id))
+        if (!this.selecting && !host.actions.fixed) showMenu(anchor, host.actions.menu(id))
       },
     })
     this.list.addEventListener("click", (event) => {
@@ -131,7 +131,7 @@ export class PagesTab {
 
   // Done, Lock, a closed panel and a new file all leave the mode.
   setSelecting(selecting: boolean): void {
-    if (selecting && this.host.locked()) return
+    if (selecting && (this.host.locked() || this.host.actions.fixed)) return
     this.selecting = selecting
     this.selection.clear()
     this.paintSelection()
@@ -140,7 +140,7 @@ export class PagesTab {
   private paintSelection(): void {
     const marked = this.selection.size
     this.element.dataset["selecting"] = String(this.selecting)
-    this.selectButton.hidden = this.selecting || this.host.locked()
+    this.selectButton.hidden = this.selecting || this.host.locked() || this.host.actions.fixed
     this.selectBar.hidden = !this.selecting
     this.selectCount.textContent = `${marked} selected`
     this.copyButton.disabled = marked === 0
@@ -175,7 +175,8 @@ export class PagesTab {
   }
 
   setLocked(): void {
-    const locked = this.host.locked()
+    // WHY: Lock and a figure (unit 4.14) both stop the page tools.
+    const locked = this.host.locked() || this.host.actions.fixed
     this.addButton.hidden = locked
     if (locked && this.selecting) this.setSelecting(false)
     this.selectButton.hidden = locked || this.selecting
@@ -233,6 +234,7 @@ export class PagesTab {
     more.title = "Page menu"
     more.setAttribute("aria-label", "Page menu")
     more.append(icon("more"))
+    more.hidden = this.host.actions.fixed
     // The check mark of select mode. The CSS shows it on a marked picture.
     const check = document.createElement("span")
     check.className = "thumb-check"

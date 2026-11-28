@@ -2,6 +2,7 @@ import type { StoredBytes } from "../folder/folder-link"
 import type { XPdfHost } from "../host/host-api"
 import type { Library } from "../library/library-model"
 import { figureId } from "./figure-id"
+import { folderName } from "./figure-path"
 import { makeFigurePdf } from "./figure-pdf"
 import { planFigures, type FigureOp, type PlanEntry } from "./figure-plan"
 import type { FigureFile } from "./figure-types"
@@ -26,6 +27,9 @@ export interface FigureLinkDeps {
   // Keeps the bytes of the one-page PDF on this device and returns its data.
   storeBytes(bytes: Uint8Array): Promise<StoredBytes>
   message(text: string): void
+  // Called after a run with the ids of the figures whose copy may need a new write: a new figure, a
+  // changed original (Q-A 2:16.3 line 4), and every figure at the first scan of a folder.
+  changed?(fileIds: string[]): void
   // Replaceable for tests. The default builds a real PDF.
   makePdf?(png: Uint8Array, file: FigureFile): Promise<Uint8Array>
   now?(): number
@@ -56,6 +60,8 @@ export class FigureLink {
   private running = false
   private again = false
   private started = false
+  // The folder that the last run swept. See `changed`.
+  private swept = ""
   private timer: ReturnType<typeof setTimeout> | null = null
   private current: FigureLinkState = { root: "", error: null }
   private readonly listeners = new Set<(state: FigureLinkState) => void>()
@@ -130,6 +136,7 @@ export class FigureLink {
     this.running = true
     try {
       if (!this.deps.enabled() || !this.deps.host.scanFigures) {
+        this.swept = ""
         this.setState({ root: "", error: null })
         return
       }
@@ -141,8 +148,17 @@ export class FigureLink {
       this.setState({ root: scan.root, error: null })
       for (const skip of scan.skipped) this.tell(`x-pdf skipped the figure "${skip.path}". The file ${skip.reason}.`)
       const found = await Promise.all(scan.files.map(async (file) => ({ id: await this.idOf(file.path), file })))
-      const rootName = scan.root.split("/").filter((part) => part !== "").pop() ?? ""
-      for (const op of planFigures(rootName.normalize("NFC"), this.entries(), found)) await this.apply(op)
+      const touched = new Set<string>()
+      // WHY the first scan of a folder: a figure whose ink came from another device has no copy on this Mac yet.
+      if (this.swept !== scan.root) {
+        this.swept = scan.root
+        for (const file of this.deps.library.figures()) touched.add(file.id)
+      }
+      for (const op of planFigures(folderName(scan.root), this.entries(), found)) {
+        await this.apply(op)
+        if (op.kind === "add" || op.kind === "replace") touched.add(op.id)
+      }
+      if (touched.size > 0) this.deps.changed?.([...touched])
     } catch (error) {
       this.tell(`The figure folder link stopped: ${errorText(error)}`)
     } finally {

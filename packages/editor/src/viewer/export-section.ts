@@ -8,6 +8,8 @@ export interface ExportSectionHost {
   run(): Promise<ExportOutcome>
   readonly busy: boolean
   onBusy(listener: () => void): () => void
+  // True when Export writes the "(ink).png" copy of a figure (unit 4.14) and not a PDF.
+  readonly figure?: boolean
 }
 
 export class ExportSection {
@@ -21,12 +23,12 @@ export class ExportSection {
     this.element.className = "export"
     const hint = document.createElement("p")
     hint.className = "export-hint"
-    hint.textContent = "Writes a new PDF with your pages and ink. The original stays as it is."
+    hint.textContent = host.figure === true ? 'Writes the "(ink).png" copy in the figure folder now. The original stays as it is.' : "Writes a new PDF with your pages and ink. The original stays as it is."
     this.button = document.createElement("button")
     this.button.type = "button"
     this.button.className = "bar-button primary export-button"
     this.button.dataset["action"] = "export"
-    this.button.textContent = "Export PDF"
+    this.button.textContent = host.figure === true ? "Export PNG" : "Export PDF"
     this.note = document.createElement("p")
     this.note.className = "export-note"
     this.note.setAttribute("aria-live", "polite")

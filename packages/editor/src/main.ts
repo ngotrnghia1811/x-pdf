@@ -28,12 +28,14 @@ import { THEMES, THEME_CHOICES } from "./app/themes"
 import type { ToolbarButtonId } from "./app/toolbar-buttons"
 import { applyUiScale } from "./app/ui-scale"
 import { exportPdfBytes, type ExportParts } from "./export/export-job"
-import { Exporter } from "./export/exporter"
+import { Exporter, type ExportOutcome } from "./export/exporter"
 import { hasChanges } from "./export/ink-changes"
 import { InkCopyKeeper, type KeeperFile } from "./export/ink-copy-keeper"
 import { makeNotebookPdf } from "./export/notebook-pdf"
 import { withStoredFile } from "./export/stored-file"
+import { figureCopyBytes } from "./figures/figure-copy-job"
 import { FigureLink, canLinkFigures } from "./figures/figure-link"
+import { inFigureFolder } from "./figures/figure-path"
 import { FolderLink, type StoredBytes } from "./folder/folder-link"
 import { host, type HostState } from "./host/host-api"
 import { ContentIndex, type ContentFile } from "./content-search/content-index"
@@ -211,6 +213,7 @@ async function boot(): Promise<void> {
         list.render()
         folder?.request()
         keeper?.touch(fileId)
+        figureKeeper?.touch(fileId)
         void content?.update()
         current?.view.bytesArrived()
         const file = pendingOpen ? library.file(pendingOpen) : null
@@ -229,6 +232,7 @@ async function boot(): Promise<void> {
       },
       inkChanged: (fileId) => {
         keeper?.touch(fileId)
+        figureKeeper?.touch(fileId)
         // WHY: another device can delete or add a page, and the text search must follow.
         content?.planChanged(fileId)
       },
@@ -362,6 +366,7 @@ async function boot(): Promise<void> {
         enabled: () => (hostState?.settings.figureFolder ?? "") !== "",
         storeBytes,
         message,
+        changed: (fileIds) => fileIds.forEach((fileId) => figureKeeper?.touch(fileId)),
       })
     : null
   if (figures) {
@@ -414,6 +419,59 @@ async function boot(): Promise<void> {
     })
   }
 
+  // The "(ink).png" copies of the figures (unit 4.14). Only a Mac with a figure folder writes them.
+  // WHY the same keeper class as the PDF copies: the same wait of 5 seconds, one write at a time and one
+  // message for each file (Q-A 2:16.3 line 2). A figure that never had ink gets no copy.
+  const figureFolderPath = (): string => hostState?.settings.figureFolder ?? ""
+  const readFigure = mac?.readFigureFile?.bind(mac)
+  const writeFigure = mac?.writeFigureCopy?.bind(mac)
+  const figureCopy = (fileId: string, always: boolean): Promise<Uint8Array | null> => {
+    const file = library.file(fileId)
+    if (!file || file.figure === null || !readFigure) return Promise.resolve(null)
+    return figureCopyBytes(
+      { id: file.id, sha256: file.sha256, figure: file.figure },
+      {
+        readPng: readFigure,
+        loadBytes: getPdfBytes,
+        open: (id) => (current?.fileId === id ? { doc: current.store.doc, ink: current.ink, pageList: current.parts.pageList } : null),
+      },
+      always,
+    )
+  }
+  const figureKeeper =
+    figures && readFigure && writeFigure
+      ? new InkCopyKeeper({
+          enabled: () => figureFolderPath() !== "",
+          file: (fileId) => {
+            const file = library.file(fileId)
+            return file?.figure != null && inFigureFolder(file.figure, figureFolderPath()) ? keeperFile(file) : null
+          },
+          files: () => library.figures().filter((file) => file.figure !== null && inFigureFolder(file.figure, figureFolderPath())).map(keeperFile),
+          hasBytes: (sha256) => hub.hasBytes(sha256),
+          build: (file) => figureCopy(file.id, false),
+          pdfPath: (fileId) => library.file(fileId)?.figure ?? null,
+          write: writeFigure,
+          message,
+        })
+      : null
+  // Export of a figure writes the PNG copy at once, and no PDF (Q-A 2:16.3 line 2). An iPad has no figure
+  // folder, so there Export keeps the PDF of the one page.
+  const exportsPng = (fileId: string): boolean => library.file(fileId)?.figure != null && writeFigure !== undefined
+  async function exportFigure(fileId: string): Promise<ExportOutcome> {
+    const file = library.file(fileId)
+    if (!file || file.figure === null || !writeFigure) return { ok: false, text: "This figure is not in the library." }
+    if (!inFigureFolder(file.figure, figureFolderPath())) return { ok: false, text: `"${file.name}" is not in the figure folder of this Mac. The copy is not written.` }
+    try {
+      const bytes = await figureCopy(fileId, true)
+      if (!bytes) return { ok: false, text: `x-pdf could not read the figure "${file.name}".` }
+      const copy = await writeFigure(file.figure, bytes)
+      return { ok: true, text: `Saved "${copy.slice(copy.lastIndexOf("/") + 1)}" in the figure folder.` }
+    } catch (error) {
+      return { ok: false, text: `x-pdf could not write the copy of "${file.name}": ${errorText(error)}` }
+    }
+  }
+  const runExport = (fileId: string, parts?: ExportParts): Promise<ExportOutcome> => (exportsPng(fileId) ? exportFigure(fileId) : exporter.run(fileId, parts))
+
   const settings = new SettingsDialog(() =>
     settingsSections({
       status: hub.status,
@@ -458,6 +516,7 @@ async function boot(): Promise<void> {
                 return () => stateListeners.delete(listener)
               },
               folder,
+              figures,
             }
           : null,
     }),
@@ -470,7 +529,7 @@ async function boot(): Promise<void> {
   // The "Export" item of a file row. The answer shows in the message line.
   async function exportFromList(fileId: string): Promise<void> {
     message("Exporting...")
-    const outcome = await exporter.run(fileId)
+    const outcome = await runExport(fileId)
     if (outcome.text !== "") message(outcome.text)
     else messageBox.hidden = true
   }
@@ -639,7 +698,10 @@ async function boot(): Promise<void> {
     const stopSources = pageList.onChange(keepSources)
     // WHY the document and not the view: Keep ink copies also follows a change
     // that another device sends while this PDF is open.
-    const touchCopy = (): void => keeper?.touch(fileId)
+    const touchCopy = (): void => {
+      keeper?.touch(fileId)
+      figureKeeper?.touch(fileId)
+    }
     const doc = store.doc
     doc.on("update", touchCopy)
     const parts: ExportParts = { ownSha256: file.sha256, ink, pageList, outline: () => pdf.outline() }
@@ -683,12 +745,15 @@ async function boot(): Promise<void> {
       },
       endPageKind: file.notebook ?? "blank",
       exporter: {
-        run: () => exporter.run(fileId, parts),
+        run: () => runExport(fileId, parts),
         get busy() {
           return exporter.busy
         },
         onBusy: (listener) => exporter.onBusy(listener),
+        figure: exportsPng(fileId),
       },
+      // WHY: a figure is one page at the size of its PNG. The page tools stay off (Q-A 2:16.3 line 1).
+      fixedPages: file.figure !== null,
       onBack: () => (location.hash = "#/"),
       onError: message,
       onViewState: saveViewState,

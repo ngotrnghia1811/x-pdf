@@ -1,3 +1,4 @@
+import type { FigureLink } from "../figures/figure-link"
 import type { FolderLink } from "../folder/folder-link"
 import type { HostConfig, HostState, XPdfHost } from "../host/host-api"
 import type { StorageFacts } from "../storage/storage-facts"
@@ -26,7 +27,8 @@ export interface SectionContext {
   // when this page has no service worker (the Mac app).
   buildIds(): Promise<string[] | null>
   // Null in a browser.
-  mac: { host: XPdfHost; config: HostConfig; state(): HostState; onState(listener: () => void): () => void; folder: FolderLink } | null
+  // `figures` is the link to the figure folder (unit 4.14). It is null when the host cannot scan one.
+  mac: { host: XPdfHost; config: HostConfig; state(): HostState; onState(listener: () => void): () => void; folder: FolderLink; figures: FigureLink | null } | null
 }
 
 function errorText(error: unknown): string {
@@ -186,7 +188,38 @@ function folderSection(mac: NonNullable<SectionContext["mac"]>): SettingsSection
         state.textContent = link.error ?? "Linked"
         state.classList.toggle("error", link.error !== null)
         keep.checked = mac.state().settings.keepInkCopies
+        const figureRoot = mac.state().settings.figureFolder
+        figurePath.textContent = figureRoot === "" ? "None" : figureRoot
+        const figureError = mac.figures?.state.error ?? null
+        figureState.textContent = figureRoot === "" ? "Off" : figureError ?? "Linked"
+        figureState.classList.toggle("error", figureRoot !== "" && figureError !== null)
+        clearFigures.hidden = figureRoot === ""
       }
+      // The figure folder (unit 4.14, Q-A 2:16.2): PNG pictures to draw on. For this Mac only, off by default.
+      const figurePath = el("span", "settings-value")
+      const figureState = el("span", "settings-value")
+      const chooseFigures = button("Change...", "change-figure-folder", () => {
+        void mac.host
+          .chooseFigureFolder?.()
+          .then((chosen) => (chosen === null || chosen === undefined ? null : mac.host.setSettings({ figureFolder: chosen })))
+          .catch((error: unknown) => (figureState.textContent = `The figure folder did not change: ${errorText(error)}`))
+      })
+      const clearFigures = button("Clear", "clear-figure-folder", () => {
+        mac.host.setSettings({ figureFolder: "" }).catch((error: unknown) => (figureState.textContent = `The figure folder did not change: ${errorText(error)}`))
+      })
+      const figureActions = el("div", "settings-actions")
+      figureActions.append(chooseFigures, clearFigures)
+      const figureLines = [
+        settingsLine("Figure folder", figurePath, "figure-folder-path"),
+        settingsLine("Figure state", figureState, "figure-folder-state"),
+        figureActions,
+        el(
+          "p",
+          "settings-note",
+          'Each PNG in this folder and its folders shows in the Figures part of the list on every device. When you draw, x-pdf writes a file "name (ink).png" next to the PNG about 5 seconds later. It never changes the PNG. This setting is for this Mac only.',
+        ),
+      ]
+      for (const line of figureLines) line.dataset["words"] = "figure png picture image draw x-editor blog"
       const change = button("Change...", "change-folder", () => {
         void mac.host
           .chooseFolder()
@@ -220,12 +253,15 @@ function folderSection(mac: NonNullable<SectionContext["mac"]>): SettingsSection
         keepLine,
         el("p", "settings-note", 'When this is on, x-pdf keeps a file "name (ink).pdf" next to each PDF that has ink or page changes. It writes the file about 5 seconds after the last change. When you turn it off, the files stay.'),
       )
+      if (mac.figures) body.append(...figureLines)
       fill()
       const stopState = mac.onState(fill)
       const stopLink = mac.folder.onChange(fill)
+      const stopFigures = mac.figures?.onChange(fill)
       return () => {
         stopState()
         stopLink()
+        stopFigures?.()
       }
     },
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { FIGURE_MAX_PIXELS, figureCopyPath, figureFolders, figureSizeProblem, figureTitle, isFigureCopy, isFigurePng, isSafeFigurePath, pngSize } from "../src/figures/figure-path"
+import { FIGURE_MAX_PIXELS, figureCopyPath, figureFolders, figureSizeProblem, figureTitle, folderName, inFigureFolder, isFigureCopy, isFigurePng, isSafeFigurePath, pngSize } from "../src/figures/figure-path"
 
 function header(width: number, height: number): Uint8Array {
   const bytes = new Uint8Array(33)
@@ -65,5 +65,15 @@ describe("PNG size", () => {
     expect(figureSizeProblem(null)).toBe("is not a PNG picture")
     const side = Math.ceil(Math.sqrt(FIGURE_MAX_PIXELS)) + 1
     expect(figureSizeProblem({ width: side, height: side })).toContain("more than the limit of 25 million")
+  })
+
+  it("names the figure folder and tells which figures lie in it", () => {
+    expect(folderName("/Users/me/Documents/blog-figures/")).toBe("blog-figures")
+    expect(folderName("")).toBe("")
+    expect(inFigureFolder("blog-figures/a/hero.png", "/Users/me/blog-figures")).toBe(true)
+    expect(inFigureFolder("other/hero.png", "/Users/me/blog-figures")).toBe(false)
+    expect(inFigureFolder("blog-figures/hero.png", "")).toBe(false)
+    // A folder with a similar name is a different folder.
+    expect(inFigureFolder("blog-figures-old/hero.png", "/Users/me/blog-figures")).toBe(false)
   })
 })

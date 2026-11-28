@@ -88,6 +88,8 @@ export interface PdfViewOptions {
   savePicture(bytes: Uint8Array): Promise<string>
   // The kind of page that the "+" at the end of the Pages tab adds.
   endPageKind: TemplateKind
+  // True for a figure (unit 4.14): the page tools are off, the one page keeps its size.
+  fixedPages: boolean
   // The Export section of the tool panel.
   exporter: ExportSectionHost
   onBack(): void
@@ -157,6 +159,7 @@ export class PdfView implements ViewInputHost {
       candidates: () => options.candidates(),
       keepSource: (sha256) => options.keepSource(sha256),
       endKind: options.endPageKind,
+      fixed: options.fixedPages,
     })
     this.sidePanel = new SidePanel({
       pageList: options.pageList,

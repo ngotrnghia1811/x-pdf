@@ -30,6 +30,9 @@ export interface PageActionDeps {
   // The kind of page that the "+" at the end adds. WHY: the pages of a
   // notebook keep the look of the notebook (unit 2.1).
   endKind: TemplateKind
+  // True for a figure (unit 4.14, Q-A 2:16.3 line 1): one page at the size of its PNG. WHY: the
+  // copy "<name> (ink).png" has the pixel size of the PNG, so the page list must not change.
+  fixed: boolean
 }
 
 export class PageActions {
@@ -37,6 +40,16 @@ export class PageActions {
 
   get endKind(): TemplateKind {
     return this.deps.endKind
+  }
+
+  // True when the page tools are off for this document. The bookmark stays.
+  get fixed(): boolean {
+    return this.deps.fixed
+  }
+
+  // Lock or a fixed page list: no tool changes the page list.
+  private off(): boolean {
+    return this.deps.locked() || this.deps.fixed
   }
 
   addAtEnd(): void {
@@ -50,7 +63,7 @@ export class PageActions {
   }
 
   addTemplate(refId: string | null, template: TemplateKind, placement: Placement = "after"): void {
-    if (this.deps.locked()) return
+    if (this.off()) return
     const id = this.deps.pageList.addTemplate(refId, template, placement)
     this.deps.changed()
     this.show(id)
@@ -58,7 +71,7 @@ export class PageActions {
 
   // Copies pages with their ink, in one step (Q-A 13.4 lines 6 and 7).
   copy(ids: readonly string[], refId: string, placement: Placement = "after"): string[] {
-    if (this.deps.locked()) return []
+    if (this.off()) return []
     const copies = this.deps.pageList.copyPages(ids, refId, placement)
     if (copies.length > 0) this.deps.changed()
     this.show(copies[0])
@@ -66,7 +79,7 @@ export class PageActions {
   }
 
   async join(refId: string | null, placement: Placement = "after"): Promise<void> {
-    if (this.deps.locked()) return
+    if (this.off()) return
     const choice = await pickPdf(this.deps.candidates())
     if (!choice) return
     const pdf = await this.deps.pool.ensure(choice.sha256).catch(() => null)
@@ -82,7 +95,7 @@ export class PageActions {
   }
 
   rotate(id: string, quarterTurns: number): void {
-    if (this.deps.locked()) return
+    if (this.off()) return
     this.deps.pageList.rotate(id, quarterTurns)
     this.deps.changed()
   }
@@ -93,12 +106,12 @@ export class PageActions {
   }
 
   move(id: string, slot: number): void {
-    if (this.deps.locked()) return
+    if (this.off()) return
     if (this.deps.pageList.move(id, slot)) this.deps.changed()
   }
 
   async remove(id: string): Promise<void> {
-    if (this.deps.locked()) return
+    if (this.off()) return
     const entries = this.deps.pageList.entries()
     const position = entries.findIndex((entry) => entry.id === id) + 1
     if (position === 0) return
@@ -113,7 +126,7 @@ export class PageActions {
   // Deletes the marked pages after one question, in one undo step. A PDF keeps
   // at least one page. Returns true when the pages went.
   async removeMany(ids: readonly string[]): Promise<boolean> {
-    if (this.deps.locked()) return false
+    if (this.off()) return false
     const entries = this.deps.pageList.entries()
     const count = entries.filter((entry) => ids.includes(entry.id)).length
     if (count === 0) return false
@@ -133,6 +146,7 @@ export class PageActions {
     const entry = this.deps.pageList.entry(id)
     if (!entry) return []
     const bookmark: MenuItem = { label: entry.bookmarked ? "Remove bookmark" : "Bookmark", item: "bookmark", run: () => this.toggleBookmark(id) }
+    if (this.deps.fixed) return []
     if (this.deps.locked()) return [bookmark]
     // WHY a new choice for each menu: After is the default each time.
     let placement: Placement = "after"

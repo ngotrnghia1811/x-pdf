@@ -184,6 +184,34 @@ describe("FigureLink", () => {
     expect(library.figures()).toEqual([])
   })
 
+  it("names the figures whose copy may need a write", async () => {
+    const library = new Library(new Y.Doc())
+    const disk = new FakeDisk()
+    const changed: string[][] = []
+    const link = new FigureLink({
+      host: disk.host(),
+      library,
+      enabled: () => true,
+      makePdf: async (png) => png,
+      storeBytes: async (bytes) => ({ sha256: sha(bytes), size: bytes.length, pageCount: 1, finish: () => undefined }),
+      message: () => undefined,
+      changed: (ids) => changed.push(ids),
+    })
+    disk.put("blog-figures/a.png", "one")
+    disk.put("blog-figures/b.png", "two")
+    await link.run()
+    expect(changed).toHaveLength(1)
+    expect(changed[0]).toHaveLength(2)
+    // Nothing changed, so the second run names nothing.
+    await link.run()
+    expect(changed).toHaveLength(1)
+    // A changed original names its figure.
+    disk.put("blog-figures/a.png", "three")
+    await link.run()
+    expect(changed).toHaveLength(2)
+    expect(changed[1]).toEqual([library.figures().find((file) => file.figure === "blog-figures/a.png")!.id])
+  })
+
   it("asks for a run when the agent reports a change", async () => {
     const { disk, link } = setup()
     link.start()
