@@ -45,7 +45,7 @@ export function findItems(library: Library, query: string, color: TagColor | nul
       if (group && color !== null && group.tags.includes(color)) found.push({ kind: "group", id, name: group.name, path: displayPath(library, group.parentId), file: null, group })
     }
   }
-  for (const file of library.allFiles()) {
+  for (const file of library.pdfFiles()) {
     if (file.trashedAt !== null) continue
     if (color !== null && !file.tags.includes(color)) continue
     if (!hasWords(file.name, words)) continue

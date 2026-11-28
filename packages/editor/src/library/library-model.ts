@@ -2,6 +2,7 @@ import * as Y from "yjs"
 import { readPins, type PinStore } from "../app/pins"
 import type { InkTool } from "../ink/stroke-model"
 import type { TemplateKind } from "../pages/page-model"
+import { figureTitle } from "../figures/figure-path"
 import { adoptKeys, nextRowId, placeKeys } from "./level-order"
 import { CUSTOM_SORT, folderDates, sortFiles, sortGroups, type FolderDate, type SortChoice } from "./list-sort"
 import { MAX_NAME_LENGTH, checkName, compareNames, freeName, sameName } from "./names"
@@ -12,7 +13,8 @@ import { cleanTags, type TagColor } from "./tags"
 //
 // - Map "files": file id to a Y.Map with name, sha256, groupId, size,
 //   pageCount, addedAt, trashedAt, and from unit 1.4 changedAt and tags, and
-//   from unit 1.5 sources, and from unit 2.1 notebook, and from unit 4.13 order.
+//   from unit 1.5 sources, and from unit 2.1 notebook, and from unit 4.13 order, and from
+//   unit 4.14 figure, figureSha and figureGone (see the section "Unit 4.14" below).
 // - Map "groups": group id to a Y.Map with name, parentId, tags, and from unit 4.13 order.
 //
 // WHY tags as a plain array value: a nested Y.Array under the key "tags"
@@ -80,6 +82,12 @@ export interface FileInfo {
   notebook: TemplateKind | null
   // The order key that counts in the group of the PDF now, or null (unit 4.13).
   order: string | null
+  // Unit 4.14: the path of the PNG file of a figure ("blog-figures/a/hero.png"), null for a PDF.
+  figure: string | null
+  // The SHA-256 of the PNG bytes that the figure shows now, null for a PDF.
+  figureSha: string | null
+  // The time the PNG file vanished from the figure folder, null while it is there.
+  figureGone: number | null
 }
 
 export interface GroupInfo {
@@ -113,6 +121,25 @@ export interface NewFile {
 }
 
 type Entry = Y.Map<unknown>
+
+// WHY: x-pdf never renames or moves a picture file (Q-A 2:16.4), so a figure keeps its name and place.
+const FIGURE_KEEPS_PLACE = "A figure keeps the name and the place of its picture file."
+
+// What the figure link knows about one PNG file.
+export interface FigureBytes {
+  // The SHA-256 and size of the one-page PDF that shows the picture.
+  sha256: string
+  size: number
+  // The SHA-256 of the PNG file itself. A change of it means the picture changed.
+  figureSha: string
+}
+
+export interface NewFigure extends FigureBytes {
+  // The id from figureId(). WHY: the same path gives the same id on every device, so a figure that
+  // two devices see at the same time is one entry.
+  id: string
+  figure: string
+}
 
 function ok<T>(value: T): Result<T> {
   return { ok: true, value }
@@ -257,6 +284,9 @@ export class Library implements PinStore {
       pictures: cleanSources(entry.get("pictures")),
       notebook: notebookKind(entry.get("notebook")),
       order: readOrder(entry, groupId !== null && this.groups.has(groupId) ? groupId : null),
+      figure: idOrNull(entry, "figure"),
+      figureSha: idOrNull(entry, "figureSha"),
+      figureGone: typeof entry.get("figureGone") === "number" ? (entry.get("figureGone") as number) : null,
     }
   }
 
@@ -278,6 +308,20 @@ export class Library implements PinStore {
     return list
   }
 
+  // The PDFs only. WHY: a figure has no group, no name rules and no PDF file in the PDF folder. Code that
+  // works with the PDF folder, the file tree, the search and the join of pages reads this list. Code that
+  // keeps bytes alive (hub sync, Empty Trash) reads allFiles, so a figure keeps its bytes.
+  pdfFiles(): FileInfo[] {
+    return this.allFiles().filter((file) => file.figure === null)
+  }
+
+  // The figures that are not in the Trash, in name order of their path.
+  figures(): FileInfo[] {
+    return this.allFiles()
+      .filter((file) => file.figure !== null && file.trashedAt === null)
+      .sort((a, b) => compareNames(a.figure as string, b.figure as string))
+  }
+
   // The tree for one sort choice of the list (unit 4.13, Q-A 2:17.2). The default is the manual
   // order, which shows the name order in a level that nobody moved (Q-A 2:16.5).
   tree(choice: SortChoice = CUSTOM_SORT): LibraryTree {
@@ -289,7 +333,7 @@ export class Library implements PinStore {
     })
     const top: LibraryTree = { groups: [], files: [] }
     for (const node of nodes.values()) (node.parentId === null ? top : (nodes.get(node.parentId) as GroupNode)).groups.push(node)
-    const files = this.allFiles()
+    const files = this.pdfFiles()
     for (const file of files) {
       if (file.trashedAt !== null) continue
       ;(file.groupId === null ? top : (nodes.get(file.groupId) as GroupNode)).files.push(file)
@@ -314,14 +358,14 @@ export class Library implements PinStore {
   private level(kind: ItemKind, parentId: string | null, choice: SortChoice): (GroupInfo | FileInfo)[] {
     const parents = this.parents()
     if (kind === "file") {
-      const files = this.allFiles()
+      const files = this.pdfFiles()
       return sortFiles(files.filter((file) => file.trashedAt === null && file.groupId === parentId), choice)
     }
     const found: GroupInfo[] = []
     this.groups.forEach((entry, id) => {
       if ((parents.get(id) ?? null) === parentId) found.push({ id, name: text(entry, "name"), parentId, tags: cleanTags(entry.get("tags")), order: readOrder(entry, parentId) })
     })
-    return sortGroups(found, choice, this.datesFor(choice, parents, this.allFiles()))
+    return sortGroups(found, choice, this.datesFor(choice, parents, this.pdfFiles()))
   }
 
   trash(): FileInfo[] {
@@ -371,7 +415,7 @@ export class Library implements PinStore {
   }
 
   private fileNameTaken(groupId: string | null, name: string, except?: string): boolean {
-    return this.allFiles().some((file) => file.id !== except && file.trashedAt === null && file.groupId === groupId && sameName(file.name, name))
+    return this.pdfFiles().some((file) => file.id !== except && file.trashedAt === null && file.groupId === groupId && sameName(file.name, name))
   }
 
   // ---- Groups -----------------------------------------------------------
@@ -470,6 +514,7 @@ export class Library implements PinStore {
   renameFile(id: string, rawName: string): Result {
     const file = this.file(id)
     if (!file) return fail("The PDF does not exist.")
+    if (file.figure !== null) return fail(FIGURE_KEEPS_PLACE)
     const check = checkName(rawName)
     if (!check.ok) return fail(check.reason)
     if (this.fileNameTaken(file.groupId, check.name, id)) return fail(`A PDF named "${check.name}" exists in this group.`)
@@ -480,6 +525,7 @@ export class Library implements PinStore {
   moveFile(id: string, groupId: string | null): Result {
     const file = this.file(id)
     if (!file) return fail("The PDF does not exist.")
+    if (file.figure !== null) return fail(FIGURE_KEEPS_PLACE)
     if (groupId !== null && !this.groups.has(groupId)) return fail("The target group does not exist.")
     if (this.fileNameTaken(groupId, file.name, id)) return fail(`A PDF named "${file.name}" exists in the target group.`)
     ;(this.files.get(id) as Entry).set("groupId", groupId)
@@ -499,7 +545,8 @@ export class Library implements PinStore {
     const file = this.file(id)
     const entry = this.files.get(id)
     if (!file || !entry) return fail("The PDF does not exist.")
-    const name = freeName(file.name, (candidate) => this.fileNameTaken(file.groupId, candidate, id))
+    // WHY: a figure shows the name of its picture file, so it never gets a number.
+    const name = file.figure !== null ? file.name : freeName(file.name, (candidate) => this.fileNameTaken(file.groupId, candidate, id))
     this.doc.transact(() => {
       entry.set("trashedAt", null)
       if (name !== file.name) entry.set("name", name)
@@ -680,6 +727,53 @@ export class Library implements PinStore {
       entry.set("pageCount", bytes.pageCount)
     })
     return ok(undefined)
+  }
+
+  // ---- Unit 4.14: figures (PNG files of the figure folder) -----------------
+  //
+  // A figure is a file entry with the key "figure". The entry has no group, so the tree never
+  // shows it. Its name is the name of the picture file. Its bytes are a one-page PDF that the figure
+  // link of the Mac made from the PNG (figures/figure-pdf.ts), so the viewer, the ink, the sync
+  // and the Trash work as for a PDF.
+
+  // Adds the figure, or does nothing when the entry exists (a second Mac that sees the same path).
+  addFigure(input: NewFigure, now = Date.now()): boolean {
+    if (this.files.has(input.id)) return false
+    this.doc.transact(() => {
+      const entry = new Y.Map<unknown>()
+      entry.set("name", figureTitle(input.figure))
+      entry.set("sha256", input.sha256)
+      entry.set("groupId", null)
+      entry.set("size", input.size)
+      entry.set("pageCount", 1)
+      entry.set("addedAt", now)
+      entry.set("trashedAt", null)
+      entry.set("figure", input.figure)
+      entry.set("figureSha", input.figureSha)
+      this.files.set(input.id, entry)
+    })
+    return true
+  }
+
+  // The PNG file changed. The entry keeps its id, so the ink stays at the same pixels.
+  replaceFigure(id: string, bytes: FigureBytes): Result {
+    const entry = this.files.get(id)
+    if (!entry || idOrNull(entry, "figure") === null) return fail("The figure does not exist.")
+    this.doc.transact(() => {
+      entry.set("sha256", bytes.sha256)
+      entry.set("size", bytes.size)
+      entry.set("figureSha", bytes.figureSha)
+    })
+    return ok(undefined)
+  }
+
+  // The PNG file vanished (a time) or came back (null). The figure link also puts the figure in the
+  // Trash or back. WHY a mark: a person can restore a gone figure, and the link must not trash it again.
+  markFigureGone(id: string, time: number | null): void {
+    const entry = this.files.get(id)
+    if (!entry || idOrNull(entry, "figure") === null) return
+    if (time === null) entry.delete("figureGone")
+    else entry.set("figureGone", time)
   }
 
   // Removes every PDF in the Trash. It returns the ids of the removed files

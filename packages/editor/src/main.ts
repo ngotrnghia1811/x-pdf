@@ -367,9 +367,10 @@ async function boot(): Promise<void> {
           enabled: () => hostState?.settings.keepInkCopies === true,
           file: (fileId) => {
             const file = library.file(fileId)
-            return file ? keeperFile(file) : null
+            // WHY: a figure writes a PNG copy, not a PDF copy (see the figure copy keeper below).
+            return file && file.figure === null ? keeperFile(file) : null
           },
-          files: () => library.allFiles().map(keeperFile),
+          files: () => library.pdfFiles().map(keeperFile),
           hasBytes: (sha256) => hub.hasBytes(sha256),
           // WHY the open view first: it holds the newest ink of its PDF.
           build: (file) =>
@@ -467,7 +468,7 @@ async function boot(): Promise<void> {
   }
   const index = new ContentIndex({
     store: contentStore,
-    files: () => library.allFiles().map(contentFile),
+    files: () => library.pdfFiles().map(contentFile),
     hasBytes: (sha256) => hub.hasBytes(sha256),
     readText: async (sha256) => {
       const bytes = await getPdfBytes(sha256)
@@ -640,7 +641,7 @@ async function boot(): Promise<void> {
       outline: () => pdf.outline(),
       candidates: () =>
         library
-          .allFiles()
+          .pdfFiles()
           .filter((other) => other.id !== fileId && other.trashedAt === null)
           .sort((a, b) => a.name.localeCompare(b.name))
           .map((other) => ({ id: other.id, name: other.name, sha256: other.sha256, pageCount: other.pageCount, onDevice: hub.hasBytes(other.sha256) })),

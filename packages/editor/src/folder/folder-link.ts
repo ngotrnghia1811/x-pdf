@@ -47,7 +47,8 @@ export function librarySnapshot(library: Library, hasBytes: (sha256: string) => 
     const group = library.group(id)
     if (group) groups.push({ id, name: group.name, parentId: group.parentId })
   })
-  const files = library.allFiles().map((file) => ({
+  // WHY pdfFiles: a figure has no PDF file in the PDF folder, so the link must not plan one for it.
+  const files = library.pdfFiles().map((file) => ({
     id: file.id,
     name: file.name,
     groupId: file.groupId,
