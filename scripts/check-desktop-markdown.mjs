@@ -31,9 +31,12 @@ export async function checkDesktopMarkdown(A, B, kit) {
     "- **Purpose:** keep the weekly review look.", "", "```python", 'print("Linked picture")', "```", "",
     "```text", "┌────────┐", "│ x-pdf  │", "└────────┘", "```", "",
     "![Linked picture](assets/linked.png)", "", "![Missing picture](assets/missing.png)", "",
+    "![1.00](assets/linked.png)", "", '<img src="assets/linked.png" alt="1.00" width="240">', "",
     "\\newpage", "", "# Diagram", "", "```mermaid", "flowchart LR", '  A[Mac] --> B["Hub sync"]', "  B --> C[iPad]", "```", "",
   ].join("\n")
-  const source = path.join(sampleDir, "sample.md")
+  // WHY: the .md file sits in "notes" and its pictures in the parent "assets" folder, like a x-editor post in BLOGPOST with blog-figures at the top.
+  mkdirSync(path.join(sampleDir, "notes"), { recursive: true })
+  const source = path.join(sampleDir, "notes", "sample.md")
   writeFileSync(source, markdown)
 
   await page.click('[data-action="add-menu"]')
@@ -72,6 +75,11 @@ export async function checkDesktopMarkdown(A, B, kit) {
     expect(text.includes("Markdown sample") && text.includes("Tiếng Việt: đồng bộ ghi chú.") && text.includes("Hub sync"), "MD6 pdftotext finds the heading, Vietnamese text and vector Mermaid labels", text.replace(/\s+/g, " ").slice(0, 360))
     const images = (await exec("pdfimages", ["-list", first])).stdout
     expect(/^\s*1\s+\d+\s+image\s+240\s+80\s/m.test(images), "MD7 pdfimages finds the linked PNG", images.trim())
+    // WHY: MD6 also passes when a failed diagram stays as code, because the code holds the same labels. This line fails then.
+    expect(!/Mermaid/.test(note) && !text.includes("flowchart LR"), "MD16 the Mermaid block is drawn as a diagram, not kept as code", note)
+    const pictures = (images.match(/\bimage\s+240\s+80\b/g) || []).length
+    expect(pictures >= 3, "MD14 the pictures in a parent folder and the raw img tag show: 3 pictures expected", `${pictures} pictures\n${images.trim()}`)
+    expect(!/1\.00/.test(text), "MD15 a caption that is only a number is not printed", text.replace(/\s+/g, " ").slice(0, 360))
 
     await A.app.evaluate(({ Menu }) => {
       Menu.getApplicationMenu().items.find((entry) => entry.label === "File").submenu.items.find((entry) => entry.label === "Import Markdown…").click()

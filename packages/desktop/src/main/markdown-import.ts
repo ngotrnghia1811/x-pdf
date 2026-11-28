@@ -5,7 +5,7 @@ import path from "node:path"
 import filter from "./markdown-style.lua?raw"
 import type { MarkdownResult } from "../../../editor/src/host/host-api"
 import { prepareMedia } from "./markdown-media"
-import { cutError, findTool, missingTool, pandocArgs, warningText } from "./markdown-options"
+import { cutError, findBrowser, findTool, missingTool, pandocArgs, pictureRoots, puppeteerConfig, warningText } from "./markdown-options"
 import { runImportTool } from "./markdown-process"
 import { MARKDOWN_HEADER } from "./markdown-style"
 
@@ -34,10 +34,10 @@ export async function importMarkdown(file: string): Promise<MarkdownResult> {
     const run = (tool: string, args: string[]): Promise<string> => runImportTool(tool, args, cwd, deadline)
     const sourceDir = path.dirname(source)
     const ast = await run(pandoc, [source, "-f", "markdown+smart", "-t", "json", `--resource-path=${sourceDir}`])
-    await writeFile(path.join(temp, "puppeteer.json"), JSON.stringify({ headless: true, args: ["--no-first-run", "--no-default-browser-check"] }))
+    await writeFile(path.join(temp, "puppeteer.json"), JSON.stringify(puppeteerConfig(await findBrowser(executable))))
     await writeFile(path.join(temp, "mermaid.json"), JSON.stringify({ flowchart: { htmlLabels: false } }))
     const warnings = { pictures: 0, mermaid: 0, noMermaid: false }
-    const prepared = await prepareMedia(ast, { sourceDir, temp, run, warnings,
+    const prepared = await prepareMedia(ast, { sourceDir, roots: pictureRoots(sourceDir, os.homedir()), temp, run, warnings,
       mmdc: await findTool("mmdc", executable), rsvg: await findTool("rsvg-convert", executable), sips: await findTool("sips", executable) })
     const input = path.join(temp, "input.json")
     const output = path.join(temp, "output.pdf")

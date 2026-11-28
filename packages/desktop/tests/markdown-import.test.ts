@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
-import { cutError, findTool, missingTool, pandocArgs, pictureKind, warningText } from "../src/main/markdown-options"
+import { cutError, errorReason, findBrowser, findTool, imgTag, isNumberCaption, missingTool, pandocArgs, pictureKind, pictureRoots, puppeteerConfig, warningText } from "../src/main/markdown-options"
 import { prepareMedia } from "../src/main/markdown-media"
 import { ImportTimeout, runImportTool } from "../src/main/markdown-process"
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { MARKDOWN_HEADER } from "../src/main/markdown-style"
@@ -22,6 +22,35 @@ describe("Markdown options", () => {
     expect(await findTool("mmdc", async () => false)).toBeNull()
     expect(missingTool("pandoc")).toContain("brew install pandoc")
     expect(missingTool("xelatex")).toContain("MacTeX")
+  })
+  it("points Mermaid at an installed Chromium browser and keeps the first error line", async () => {
+    expect(await findBrowser(async (file) => file.includes("Google Chrome"))).toBe("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    expect(await findBrowser(async (file) => file.includes("Brave"))).toBe("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")
+    expect(await findBrowser(async () => false)).toBeNull()
+    expect(puppeteerConfig("/b")).toEqual({ headless: true, args: ["--no-first-run", "--no-default-browser-check"], executablePath: "/b" })
+    expect(puppeteerConfig(null)).toEqual({ headless: true, args: ["--no-first-run", "--no-default-browser-check"] })
+    expect(errorReason(new Error("Generating single mermaid chart\n\nError: Could not find Chrome (ver. 151).\nmore"))).toBe("Error: Could not find Chrome (ver. 151).")
+    expect(errorReason("x".repeat(300))).toHaveLength(141)
+    expect(warningText({ pictures: 0, mermaid: 2, noMermaid: false, mermaidReason: "Error: Could not find Chrome" })).toBe("2 Mermaid diagrams failed. Code kept. Reason: Error: Could not find Chrome")
+  })
+  it("tries the folder of the .md file, then up to 4 parent folders, never home or the root", () => {
+    expect(pictureRoots("/h/Documents/x-editor/BLOGPOST", "/h")).toEqual(["/h/Documents/x-editor/BLOGPOST", "/h/Documents/x-editor", "/h/Documents"])
+    expect(pictureRoots("/h", "/h")).toEqual(["/h"])
+    expect(pictureRoots("/a/b/c/d/e/f/g", "/h")).toEqual(["/a/b/c/d/e/f/g", "/a/b/c/d/e/f", "/a/b/c/d/e", "/a/b/c/d", "/a/b/c"])
+    expect(pictureRoots("/a/b", "/h")).toEqual(["/a/b", "/a"])
+    expect(pictureRoots("/a", "/h")).toEqual(["/a"])
+  })
+  it("reads an img tag with double or single quotes and refuses other HTML", () => {
+    expect(imgTag('<img src="blog-figures/a.png" alt="1.00" width="876">')).toEqual({ src: "blog-figures/a.png", alt: "1.00" })
+    expect(imgTag("<IMG ALT='Two words' SRC='a b.png' />")).toEqual({ src: "a b.png", alt: "Two words" })
+    expect(imgTag('<img src="a.png?x=1&amp;y=2">')).toEqual({ src: "a.png?x=1&y=2", alt: "" })
+    for (const html of ['<img alt="no source">', "<b>bold</b>", '<imgx src="a.png">', '<img src="a.png"> text']) expect(imgTag(html)).toBeNull()
+  })
+  it("treats only a number as an empty caption", () => {
+    const caption = (...text: string[]) => [null, [{ t: "Plain", c: text.map((word) => word === " " ? { t: "Space" } : { t: "Str", c: word }) }]]
+    for (const text of [["1.00"], ["2"], ["0,75"], [" ", "1.00"]]) expect(isNumberCaption(caption(...text))).toBe(true)
+    for (const text of [["Overview"], ["Figure", " ", "1"], ["1.00x"], ["1", " ", "2"]]) expect(isNumberCaption(caption(...text))).toBe(false)
+    expect(isNumberCaption([null, []])).toBe(false)
   })
   it("cuts to eight lines and 240 characters per line", () => {
     const lines = cutError(Array.from({ length: 12 }, (_, i) => `${i} ` + "x".repeat(500)).join("\r\n")).split("\n")
@@ -68,8 +97,66 @@ describe("Markdown media fallback", () => {
       const result = await prepareMedia(ast, { ...opts, run: async () => { throw new Error("Bad diagram") } })
       expect(JSON.parse(result).blocks[0].t).toBe("CodeBlock")
       expect(warnings.mermaid).toBe(1)
+      expect(warnings).toMatchObject({ mermaidReason: "Bad diagram" })
       expect(await readdir(temp)).toHaveLength(1)
       await expect(prepareMedia(ast, { ...opts, run: async () => { throw new ImportTimeout() } })).rejects.toThrow("120 seconds")
+    } finally { await rm(temp, { recursive: true, force: true }) }
+  })
+  it("finds a picture in a parent folder, like x-editor, and reads a raw img tag", async () => {
+    const top = await mkdtemp(path.join(os.tmpdir(), "x-pdf-md-roots-"))
+    try {
+      await mkdir(path.join(top, "figures"), { recursive: true })
+      await mkdir(path.join(top, "posts"), { recursive: true })
+      await writeFile(path.join(top, "figures", "a.png"), "x")
+      await writeFile(path.join(top, "posts", "own.png"), "x")
+      await writeFile(path.join(top, "figures", "own.png"), "x")
+      const warnings = { pictures: 0, mermaid: 0, noMermaid: false }
+      const sourceDir = path.join(top, "posts")
+      const image = (name: string, alt = "Alt") => ({ t: "Image", c: [["", [], []], [{ t: "Str", c: alt }], [name, ""]] })
+      const ast = { blocks: [
+        { t: "Para", c: [image("figures/a.png")] },
+        { t: "Para", c: [image("own.png")] },
+        { t: "Para", c: [{ t: "RawInline", c: ["html", '<img src="figures/a.png" alt="Raw" width="876">'] }] },
+        { t: "Para", c: [{ t: "RawInline", c: ["html", "<b>bold</b>"] }] },
+        { t: "Para", c: [image("figures/none.png")] },
+      ] }
+      const result = JSON.parse(await prepareMedia(JSON.stringify(ast), { sourceDir, roots: [sourceDir, top], temp: top, mmdc: null, rsvg: null, sips: null, warnings, run: async () => "" }))
+      expect(result.blocks[0].c[0].c[2][0]).toBe(path.join(top, "figures", "a.png"))
+      expect(result.blocks[1].c[0].c[2][0]).toBe(path.join(top, "posts", "own.png"))
+      expect(result.blocks[2].c[0]).toEqual({ t: "Image", c: [["", [], []], [{ t: "Str", c: "Raw" }], [path.join(top, "figures", "a.png"), ""]] })
+      expect(result.blocks[3].c[0].t).toBe("RawInline")
+      expect(result.blocks[4].c[0].t).toBe("Emph")
+      expect(warnings.pictures).toBe(1)
+      const own = await prepareMedia(JSON.stringify({ blocks: [{ t: "Para", c: [image("figures/a.png")] }] }), { sourceDir, temp: top, mmdc: null, rsvg: null, sips: null, warnings: { pictures: 0, mermaid: 0, noMermaid: false }, run: async () => "" })
+      expect(JSON.parse(own).blocks[0].c[0].t).toBe("Emph")
+    } finally { await rm(top, { recursive: true, force: true }) }
+  })
+  it("drops a caption that is only a number and keeps a real caption", async () => {
+    const temp = await mkdtemp(path.join(os.tmpdir(), "x-pdf-md-caption-"))
+    try {
+      await writeFile(path.join(temp, "p.png"), "x")
+      const figure = (alt: string) => ({ t: "Figure", c: [["", [], []], [null, [{ t: "Plain", c: [{ t: "Str", c: alt }] }]],
+        [{ t: "Plain", c: [{ t: "Image", c: [["", [], []], [{ t: "Str", c: alt }], ["p.png", ""]] }] }]] })
+      const result = JSON.parse(await prepareMedia(JSON.stringify({ blocks: [figure("1.00"), figure("Overview")] }), { sourceDir: temp, temp, mmdc: null, rsvg: null, sips: null,
+        warnings: { pictures: 0, mermaid: 0, noMermaid: false }, run: async () => "" }))
+      expect(result.blocks[0].t).toBe("Div")
+      expect(result.blocks[0].c[1][0].c[0].t).toBe("Image")
+      expect(result.blocks[1].t).toBe("Figure")
+      expect(result.blocks[1].c[1]).toEqual([null, [{ t: "Plain", c: [{ t: "Str", c: "Overview" }] }]])
+    } finally { await rm(temp, { recursive: true, force: true }) }
+  })
+  it("drops the fig: title of a number-only picture in pandoc 2 and keeps a real caption", async () => {
+    const temp = await mkdtemp(path.join(os.tmpdir(), "x-pdf-md-fig-"))
+    try {
+      await writeFile(path.join(temp, "p.png"), "x")
+      const lone = (alt: string, title: string) => ({ t: "Para", c: [{ t: "Image", c: [["", [], []], [{ t: "Str", c: alt }], ["p.png", title]] }] })
+      const result = JSON.parse(await prepareMedia(JSON.stringify({ blocks: [lone("1.00", "fig:"), lone("Overview", "fig:"), lone("1.00", "")] }), { sourceDir: temp, temp, mmdc: null, rsvg: null, sips: null,
+        warnings: { pictures: 0, mermaid: 0, noMermaid: false }, run: async () => "" }))
+      expect(result.blocks[0].c[0].c[1]).toEqual([])
+      expect(result.blocks[0].c[0].c[2][1]).toBe("")
+      expect(result.blocks[1].c[0].c[2][1]).toBe("fig:")
+      expect(result.blocks[1].c[0].c[1]).toEqual([{ t: "Str", c: "Overview" }])
+      expect(result.blocks[2].c[0].c[1]).toEqual([{ t: "Str", c: "1.00" }])
     } finally { await rm(temp, { recursive: true, force: true }) }
   })
   it("kills a timed-out child process", async () => {
