@@ -28,11 +28,12 @@ export interface FigureCopyDeps {
 // The bytes of the copy. Null when the figure never had ink and `always` is false. WHY: a figure with
 // no ink needs no copy, but Export writes one at once (Q-A 2:16.3 line 2).
 export async function figureCopyBytes(file: StoredFile & { figure: string }, deps: FigureCopyDeps, always: boolean): Promise<Uint8Array | null> {
-  const png = await deps.readPng(file.figure)
   const render = async (parts: FigureParts): Promise<Uint8Array | null> => {
     if (!always && !hasChanges(parts.doc)) return null
     const entry = parts.pageList.entries()[0]
     if (!entry) throw new FigureCopyError("The figure has no page.")
+    // WHY after the check: the first sweep of a folder looks at every figure, and most have no ink.
+    const png = await deps.readPng(file.figure)
     const pictures = new PictureCache(deps.loadBytes)
     try {
       return await renderFigureCopy(png, parts.ink.content(entry.inkKey), pictures)

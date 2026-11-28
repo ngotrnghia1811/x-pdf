@@ -41,6 +41,7 @@ import { checkPenBars } from "./check-editor-pen-bars.mjs"
 import { checkTintBlock } from "./check-editor-tint.mjs"
 import { checkListOrder } from "./check-editor-list-order.mjs"
 import { checkListSearch } from "./check-editor-list-search.mjs"
+import { checkFigures } from "./check-editor-figures.mjs"
 import { checkVisualIssues } from "./check-editor-visual-issues.mjs"
 import { checkShapeResize } from "./check-editor-shape-resize.mjs"
 import { offlineContext } from "./check-editor-polish6.mjs"
@@ -1406,6 +1407,11 @@ async function checkBrowser(name, launcher, launchOptions) {
       await checkListSearch(name, browser, listOrderContext(name))
       return
     }
+    // `X_PDF_CHECK_ONLY=figures` runs the PNG figure steps of unit 4.14 (the Figures part, the ink, the copy "name (ink).png").
+    if (process.env.X_PDF_CHECK_ONLY === "figures") {
+      await checkFigures(name, browser, listOrderContext(name))
+      return
+    }
     // `X_PDF_CHECK_ONLY=visual-issues` runs the whole of unit 4.11: the visual issue tool here, then the
     // pen taps (pen-bars) and the tint (tint) below. The tool makes its own contexts, like the diagram steps.
     // `X_PDF_CHECK_ONLY=issue-picture` runs only the ink in the picture (P12, unit 4.12 part D).
@@ -2103,6 +2109,11 @@ async function checkBrowser(name, launcher, launchOptions) {
 
     await checkListOrder(name, browser, listOrderContext(name))
     await checkListSearch(name, browser, listOrderContext(name))
+
+    // ---- Unit 4.14 --------------------------------------------------------------
+    // WHY after the list steps: the part ends with an empty Trash, so the later steps see no figure.
+
+    await checkFigures(name, browser, listOrderContext(name))
 
     expect(problems.length === 0, `${name}: no page error, console error or console warning`, problems.join(" | "))
   } catch (error) {
