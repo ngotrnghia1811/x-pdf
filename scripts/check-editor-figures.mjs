@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { deflateSync } from "node:zlib"
 import { openApp, sleep, until } from "./check-editor-diagrams.mjs"
+import { near, readPng, sha, sizeOf, sum } from "./check-figures-pixels.mjs"
 
 // The figure steps of unit 4.14 (Q-A 2:16.2, 2:16.3, 2:16.4). `X_PDF_CHECK_ONLY=figures` runs them alone.
 // A figure is a PNG of the figure folder of a Mac. It shows on every device, and the Mac with the folder
@@ -77,8 +77,6 @@ function makePng(width, height, color, corner = "top-left") {
   }
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))])
 }
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex")
-const sizeOf = (png) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
 
 // ---- The fake disk of one Mac ---------------------------------------------------------
 
@@ -146,39 +144,6 @@ const fakeHost = (settings) => `(() => {
   }
 })()`
 
-// The pixels of a PNG, read in the page: the size, the pixels at the points, and the darkest sum of
-// red, green and blue within 3 pixels of each point.
-const readPng = (page, png, points) =>
-  page.evaluate(
-    async ({ text, points }) => {
-      const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }))
-      const canvas = document.createElement("canvas")
-      canvas.width = bitmap.width
-      canvas.height = bitmap.height
-      const context = canvas.getContext("2d", { willReadFrequently: true })
-      context.drawImage(bitmap, 0, 0)
-      const data = context.getImageData(0, 0, canvas.width, canvas.height).data
-      const at = (x, y) => [data[(y * canvas.width + x) * 4], data[(y * canvas.width + x) * 4 + 1], data[(y * canvas.width + x) * 4 + 2], data[(y * canvas.width + x) * 4 + 3]]
-      const darkest = ([x, y]) => {
-        let best = 765
-        for (let dy = -3; dy <= 3; dy++)
-          for (let dx = -3; dx <= 3; dx++) {
-            const px = x + dx
-            const py = y + dy
-            if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) continue
-            const [r, g, b] = at(px, py)
-            best = Math.min(best, r + g + b)
-          }
-        return best
-      }
-      return { width: canvas.width, height: canvas.height, pixels: points.map(([x, y]) => at(x, y)), darkest: points.map(darkest) }
-    },
-    { text: png.toString("base64"), points },
-  )
-
-const near = (got, want, tolerance = 3) => got.length >= 3 && want.every((value, index) => Math.abs(got[index] - value) <= tolerance)
-const sum = (color) => color[0] + color[1] + color[2]
 const figureRow = (title) => `.row.figure[data-name="${title}"]`
 
 export async function checkFigures(name, browser, ctx) {

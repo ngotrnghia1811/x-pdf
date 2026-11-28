@@ -24,6 +24,7 @@ import { checkDesktopPictures } from "./check-desktop-picture.mjs"
 import { checkDesktopMarkdown } from "./check-desktop-markdown.mjs"
 import { checkDesktopVisualIssues } from "./check-desktop-visual-issues.mjs"
 import { checkDesktopDiagrams, prepareDesktopDiagrams } from "./check-desktop-diagrams.mjs"
+import { checkDesktopFigures, prepareDesktopFigures } from "./check-desktop-figures.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const LOG_DIR = path.join(ROOT, "check-logs")
@@ -465,7 +466,9 @@ async function main() {
   const frontBefore = await frontApp()
   startFocusWatch()
 
-  A = makeMac("A", base, { runHub: true, hubAddress: "my-mac.local" })
+  // WHY before the app: the figure folder of A goes into its settings file. It is a temp copy of the real folder.
+  const figures = process.env.X_PDF_CHECK_ONLY === "figures" ? prepareDesktopFigures(base) : null
+  A = makeMac("A", base, { runHub: true, hubAddress: "my-mac.local", ...(figures ? { figureFolder: figures.root } : {}) })
   B = makeMac("B", base, { runHub: false, hubAddress: HUB })
   // Step 13 needs files that x-pdf must leave alone, from the start.
   writeFileSync(path.join(A.folder, "notes.txt"), "not a PDF")
@@ -485,6 +488,14 @@ async function main() {
     await startMac(B, electron)
     await checkDesktopDiagrams(A, B, { expect, until, shot, hub: HUB }, diagrams)
     expect([...A.problems, ...B.problems].length === 0, "DG7 no page or console error", [...A.problems, ...B.problems].join(" | "))
+    stopFocusWatch()
+    expect(focus.samples > 0 && focus.hits.length === 0, "20 the apps of this check never became the front app", `${focus.samples} samples, taken focus ${focus.hits.length}, ${[...focus.names.keys()].join(", ")}`)
+    return
+  }
+  if (figures) {
+    await startMac(B, electron)
+    await checkDesktopFigures(A, B, { expect, until, shot, rowMenu, openSettings, closeSettings, settingsText, stroke, strokeCount, waitStrokes, pdfLib, logDir: LOG_DIR }, figures)
+    expect([...A.problems, ...B.problems].length === 0, "FIG D17 no page or console error in Mac A and Mac B", [...A.problems, ...B.problems].join(" | "))
     stopFocusWatch()
     expect(focus.samples > 0 && focus.hits.length === 0, "20 the apps of this check never became the front app", `${focus.samples} samples, taken focus ${focus.hits.length}, ${[...focus.names.keys()].join(", ")}`)
     return
