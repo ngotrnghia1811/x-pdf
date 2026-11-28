@@ -233,6 +233,7 @@ export async function checkDesktopFigures(A, B, kit, fig) {
     // ---- FIG D3: the Settings lines ----------------------------------------------------
     await openSettings(a)
     const lineA = { path: await settingsText(a, "folder", "figure-folder-path"), state: await settingsText(a, "folder", "figure-folder-state"), clear: await shown(a, '[data-action="clear-figure-folder"]'), change: await shown(a, '[data-action="change-figure-folder"]') }
+    await a.locator('[data-action="clear-figure-folder"]').scrollIntoViewIfNeeded()
     await shot(a, "A-figures-settings")
     await closeSettings(a)
     await openSettings(b)
@@ -382,6 +383,7 @@ export async function checkDesktopFigures(A, B, kit, fig) {
     await a.waitForSelector(`.row.trashed[data-name="${HERO}"]`, { timeout: 30_000 })
     const inTrash = await a.locator(`.row.trashed[data-name="${HERO}"]`).count()
     const copyStays = existsSync(heroCopy) && sha(readFileSync(heroCopy)) === copyBefore
+    await a.locator(`.row.trashed[data-name="${HERO}"]`).scrollIntoViewIfNeeded()
     await shot(a, "A-figures-trash")
     await a.click(`.row.trashed[data-name="${HERO}"] [data-action="restore"]`)
     await a.waitForSelector(row(HERO), { timeout: 30_000 })

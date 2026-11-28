@@ -275,7 +275,10 @@ export async function checkFigures(name, browser, ctx) {
         clear: await isShown(page, '[data-action="clear-figure-folder"]'),
         change: await isShown(page, '[data-action="change-figure-folder"]'),
       }
-      if (picture) await shot(page, "settings")
+      if (picture) {
+        await page.locator('[data-line="figure-folder-state"]').scrollIntoViewIfNeeded()
+        await shot(page, "settings")
+      }
       await page.click('[data-action="close-settings"]')
       return lines
     }
