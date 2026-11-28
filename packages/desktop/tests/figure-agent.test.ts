@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { FigureAgent } from "../src/main/figure-agent"
 
 // The figure folder rules of the disk agent (unit 4.14): the scan only reads,
@@ -99,9 +99,16 @@ describe("scan", () => {
   it("tells the page about a change of the folder", async () => {
     const { agent, root, changes } = await makeAgent()
     const before = changes()
-    writeFileSync(path.join(root, "new.png"), png(2, 2))
-    await new Promise((resolve) => setTimeout(resolve, 1200))
-    expect(changes()).toBeGreaterThan(before)
+    // WHY write again at each try: macOS starts the watch stream a little after setRoot returns, and a
+    // write before that is not reported. The agent scans at the start, so this gap costs nothing there.
+    let count = 0
+    await vi.waitFor(
+      () => {
+        writeFileSync(path.join(root, `new-${count++}.png`), png(2, 2))
+        expect(changes()).toBeGreaterThan(before)
+      },
+      { timeout: 10_000, interval: 700 },
+    )
     expect(agent.folder).toBe(root)
   })
 })

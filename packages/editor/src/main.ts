@@ -33,6 +33,7 @@ import { hasChanges } from "./export/ink-changes"
 import { InkCopyKeeper, type KeeperFile } from "./export/ink-copy-keeper"
 import { makeNotebookPdf } from "./export/notebook-pdf"
 import { withStoredFile } from "./export/stored-file"
+import { FigureLink, canLinkFigures } from "./figures/figure-link"
 import { FolderLink, type StoredBytes } from "./folder/folder-link"
 import { host, type HostState } from "./host/host-api"
 import { ContentIndex, type ContentFile } from "./content-search/content-index"
@@ -352,6 +353,26 @@ async function boot(): Promise<void> {
         message,
       })
     : null
+
+  // The figure folder of a Mac (unit 4.14). None on the iPads. It scans only while the setting names a folder.
+  const figures = canLinkFigures(mac)
+    ? new FigureLink({
+        host: mac,
+        library,
+        enabled: () => (hostState?.settings.figureFolder ?? "") !== "",
+        storeBytes,
+        message,
+      })
+    : null
+  if (figures) {
+    let figureFolder = hostState?.settings.figureFolder ?? ""
+    stateListeners.add(() => {
+      const next = hostState?.settings.figureFolder ?? ""
+      if (next === figureFolder) return
+      figureFolder = next
+      figures.request(0)
+    })
+  }
 
   const exporter = new Exporter({
     host: mac,
@@ -761,6 +782,7 @@ async function boot(): Promise<void> {
   // a new Mac must see the PDFs of the hub first. Else the link adds the
   // files of its folder as new PDFs next to the same PDFs from the hub.
   if (folder) void hub.librarySynced(FOLDER_START_WAIT_MS).then(() => folder.start())
+  if (figures) void hub.librarySynced(FOLDER_START_WAIT_MS).then(() => figures.start())
 }
 
 boot().catch((error: unknown) => {
