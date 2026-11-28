@@ -225,6 +225,26 @@ export function saveDiagramFlips(ids: Set<string>): void {
   writeJson("x-pdf.diagram-flips", [...ids])
 }
 
+// The Figures part of the file list (unit 4.14). Per device, not synced. "Folded" is the fold button
+// of the whole part. "Flips" holds the ids of the folders that the user changed from their first
+// state (open).
+export function loadFiguresFolded(): boolean {
+  return readJson("x-pdf.figures-folded") === true
+}
+
+export function saveFiguresFolded(folded: boolean): void {
+  writeJson("x-pdf.figures-folded", folded)
+}
+
+export function loadFigureFlips(): Set<string> {
+  const value = readJson("x-pdf.figure-flips")
+  return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [])
+}
+
+export function saveFigureFlips(ids: Set<string>): void {
+  writeJson("x-pdf.figure-flips", [...ids])
+}
+
 // The search switch of the tool panel (Q-A 19.2 line 4): the text of the PDF
 // or the notes of the user. Per device, not synced.
 export type SearchMode = "pdf" | "notes"

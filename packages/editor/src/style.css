@@ -194,7 +194,8 @@ button,
 /* A folder row has more space above it and a darker line below it (Q-A 2:8.7 line 2). WHY rem:
    the UI scale of Settings scales it. A PDF row keeps its 56 px. */
 .row.group,
-.row.diagram-folder {
+.row.diagram-folder,
+.row.figure-folder {
   margin-top: 0.5rem;
   border-bottom-color: var(--folder-line);
 }
@@ -276,6 +277,7 @@ button,
 }
 
 .row.file .row-icon,
+.row.figure .row-icon,
 .row.recent-row .row-icon {
   color: var(--muted);
 }
@@ -283,13 +285,15 @@ button,
 /* The Recent part above the groups (Q-A 18.4). The fold button is a 44 px
    target. */
 .recent,
-.diagrams {
+.diagrams,
+.figures {
   border-bottom: 1px solid var(--line);
   margin-bottom: 0.5rem;
 }
 
 .recent-head,
-.diagrams-head {
+.diagrams-head,
+.figures-head {
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -2510,7 +2514,8 @@ button,
 
 /* ---- Diagrams (unit 4.8) ---- */
 
-.row.diagram-folder .row-name {
+.row.diagram-folder .row-name,
+.row.figure-folder .row-name {
   font-weight: 600;
 }
 

@@ -32,6 +32,7 @@ import { ThumbQueue } from "./thumbs"
 import { markdownMenuItems } from "./markdown-menu"
 import { DiagramsPart, type DiagramsPartOptions } from "../diagrams/diagrams-part"
 import type { DiagramEntry } from "../diagrams/diagram-model"
+import { FiguresPart } from "../figures/figures-part"
 
 // The file list: the group tree, the PDFs of each group, and the Trash.
 //
@@ -146,6 +147,8 @@ export class FileList {
   private readonly diagramsPart: DiagramsPart | null
   // The node of the Diagrams part in the list now, or null when the list has none.
   private diagramsNode: HTMLElement | null = null
+  // The Figures part (unit 4.14). It sits below Diagrams and shows in the plain list only.
+  private readonly figuresPart: FiguresPart
   // The Recent part in the list now, and what its diagram rows showed at the last draw.
   private recentNode: HTMLElement | null = null
   private recentSign = ""
@@ -290,6 +293,14 @@ export class FileList {
     // would flicker and would close an open row menu. The list draws again only in content results.
     actions.content?.onChange(() => this.indexChanged())
     this.diagramsPart = actions.diagrams ? new DiagramsPart({ ...actions.diagrams, changed: () => this.render() }) : null
+    this.figuresPart = new FiguresPart({
+      figures: () => library.figures(),
+      hasBytes: (sha256) => actions.hasBytes(sha256),
+      attachThumb: (holder, sha256) => this.thumbs.attach(holder, sha256),
+      open: (fileId) => actions.open(fileId),
+      tagMenu: (box, fileId) => this.tagMenu(box, "file", fileId),
+      changed: () => this.render(),
+    })
     // WHY not while hidden: an open diagram changes its draft often. The route draws the list again on Back.
     // WHY only the part and not render(): render() closes the open row menu. A link status change
     // or a bridge write must not take a menu away from the user (the full editor check found this).
@@ -335,6 +346,9 @@ export class FileList {
   // A PDF was opened on this device (a new PDF or notebook too). The list is
   // hidden then, and the route draws it again when the PDF closes.
   opened(fileId: string): void {
+    // WHY not a figure: the Recent part shows PDF rows, with Rename, Move and Delete. A figure has
+    // its own part, and x-pdf never renames, moves or trashes a PNG (unit 4.14, Q-A 2:16.4 line 4).
+    if (this.library.file(fileId)?.figure) return
     this.pushRecent(fileId)
   }
 
@@ -379,6 +393,8 @@ export class FileList {
     const diagrams = this.diagramsPart?.element() ?? null
     this.diagramsNode = diagrams
     if (diagrams) nodes.push(diagrams)
+    const figures = this.figuresPart.element()
+    if (figures) nodes.push(figures)
     this.appendLevel(nodes, tree.groups, tree.files, 0, null)
     if (tree.groups.length === 0 && tree.files.length === 0) nodes.push(el("p", "empty", "No PDFs yet. Tap Add PDF."))
     nodes.push(this.trashSection())
