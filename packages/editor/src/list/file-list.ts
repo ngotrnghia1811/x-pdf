@@ -850,7 +850,8 @@ export class FileList {
       empty.type = "button"
       empty.dataset["action"] = "empty-trash"
       empty.addEventListener("click", () => {
-        const count = trashed.length === 1 ? "1 PDF" : `${trashed.length} PDFs`
+        // WHY "item": the Trash holds PDFs and figures (unit 4.14, Q-A 3:3.4).
+        const count = trashed.length === 1 ? "1 item" : `${trashed.length} items`
         void askYes(`Delete ${count} and their ink for good? You cannot undo this.`, "Empty Trash").then((yes) => {
           if (!yes) return
           this.actions.emptyTrash().catch((error: unknown) => this.actions.message(`Empty Trash failed: ${error instanceof Error ? error.message : String(error)}`))

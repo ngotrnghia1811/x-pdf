@@ -348,15 +348,17 @@ export async function checkFigures(name, browser, ctx) {
     if (!(await isShown(a, ".tool-panel"))) await a.click('[data-action="tool-panel"]')
     await a.waitForSelector(".tool-panel", { state: "visible" })
     const exportButton = await a.textContent('.tool-panel [data-action="export"]')
+    // The top bar button says "Export PNG" too (Q-A 3:3.4).
+    const barExport = await a.getAttribute('[data-action="toolbar-export"]', "title")
     const before = Date.now()
     await a.click('.tool-panel [data-action="export"]')
     await waitWrites(2, "the export copy", 8000)
     const exported = macDisk.writes[1]
     const note = await a.textContent(".export-note")
     expect(
-      exported.at - before < 3000 && exported.copy === first.copy && sizeOf(exported.bytes).width === 320 && sizeOf(exported.bytes).height === 180 && exportButton === "Export PNG" && /hero \(ink\)\.png/.test(note ?? ""),
-      `${name}: FIG8 Export writes the copy at once, in the same file name and pixel size, and tells it`,
-      JSON.stringify({ ms: exported.at - before, copy: exported.copy, size: sizeOf(exported.bytes), exportButton, note }),
+      exported.at - before < 3000 && exported.copy === first.copy && sizeOf(exported.bytes).width === 320 && sizeOf(exported.bytes).height === 180 && exportButton === "Export PNG" && barExport === "Export PNG" && /hero \(ink\)\.png/.test(note ?? ""),
+      `${name}: FIG8 Export writes the copy at once, in the same file name and pixel size, and tells it, and both Export buttons say "Export PNG"`,
+      JSON.stringify({ ms: exported.at - before, copy: exported.copy, size: sizeOf(exported.bytes), exportButton, barExport, note }),
     )
     await a.click('[data-action="tool-panel"]')
 

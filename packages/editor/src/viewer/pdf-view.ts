@@ -183,6 +183,7 @@ export class PdfView implements ViewInputHost {
         settings: options.settingsButton,
         // WHY: the iPad user must see which build runs (Q-A 2:12.1, Q-A 2:14.3). Only the top bar has it.
         badge: makeBuildBadge(),
+        exportName: options.exporter.figure === true ? "Export PNG" : "Export PDF",
       },
       {
         picture: () => this.pictures.pick(),
@@ -214,7 +215,7 @@ export class PdfView implements ViewInputHost {
     )
     const barCopy = copyBarParts(options.statusElement, options.settingsButton)
     this.cleanups.push(barCopy.stop)
-    this.floating = new FloatingToolbar({ prefs: options.tools, locked: this.viewState.locked, folded: false, hidden: new Set(), order: options.toolbarOrder, pins: options.pins, status: barCopy.status, settings: barCopy.settings }, this.toolbar.actions)
+    this.floating = new FloatingToolbar({ prefs: options.tools, locked: this.viewState.locked, folded: false, hidden: new Set(), order: options.toolbarOrder, pins: options.pins, status: barCopy.status, settings: barCopy.settings, exportName: options.exporter.figure === true ? "Export PNG" : "Export PDF" }, this.toolbar.actions)
     this.column = new PageColumn({
       fileId: options.fileId,
       ink: options.ink,

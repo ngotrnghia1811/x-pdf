@@ -67,6 +67,9 @@ export interface ToolbarConfig {
   // The build commit (unit 4.12 part B, Q-A 2:14.3). Only the top bar of a PDF gets it.
   // It sits at the right end of the right group and hides before any button moves.
   badge?: HTMLElement
+  // The title of the Export button. A figure that writes its "(ink).png" copy says "Export PNG"
+  // (unit 4.14, Q-A 3:3.4). The default is "Export PDF".
+  exportName?: string
 }
 
 function button(name: string, className: string, iconName: IconName | null): HTMLButtonElement {
@@ -222,7 +225,7 @@ export class Toolbar {
     this.searchButton.dataset["action"] = "tool-panel"
     this.searchButton.addEventListener("click", () => actions.toolPanel())
     put("search", this.searchButton)
-    const exportButton = button("Export PDF", "bar-button", "export")
+    const exportButton = button(config.exportName ?? "Export PDF", "bar-button", "export")
     exportButton.dataset["action"] = "toolbar-export"
     exportButton.addEventListener("click", () => actions.export())
     put("export", exportButton)

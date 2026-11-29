@@ -748,7 +748,7 @@ A figure is a PNG picture that you draw on (unit 4.14, Q-A 2:16.2, Q-A 2:16.3, Q
   - The write goes to a hidden temp file `.x-pdf-<12 characters>.tmp` in the same folder, and then one rename. A cut write never leaves a broken copy, and the copy name never disappears.
   - A failed write keeps the old copy and shows one message. x-pdf never deletes a copy.
   - A figure that never had ink gets no copy. When you erase all ink, the Mac writes the plain picture. That file has the same bytes as the original.
-  - Export writes the copy at once. The button in the tool panel says "Export PNG". The note says `Saved "<name> (ink).png" in the figure folder.` An iPad has no figure folder, so Export there makes the normal PDF of the one page.
+  - Export writes the copy at once. The button in the tool panel and the Export button of the top bar say "Export PNG". The Empty Trash question counts "items". The note says `Saved "<name> (ink).png" in the figure folder.` An iPad has no figure folder, so Export there makes the normal PDF of the one page.
   - After each start, the first scan of the folder writes the copy of every figure that has ink once. WHY: a Mac that sets the folder later gets the ink of other devices into copies.
 - A change in the folder:
   - A new PNG becomes a new figure on every device.
