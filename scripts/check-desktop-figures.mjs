@@ -290,9 +290,11 @@ export async function checkDesktopFigures(A, B, kit, fig) {
       `FIG D6 Mac A, with the figure closed, writes "${HERO} (ink).png" about 5 s after the last ink change on Mac B, one write for two strokes, and nothing else`,
       JSON.stringify({ delay, inodes, afterWrite }),
     )
+    // The pen scales with the figure width (Q-A 3:5.3): a pen of 2 on a 2560 px figure is 2 x 2.56 = 5.12 pixels thick.
+    // Before the scale each stroke changed about 3,100 pixels. Now it changes more than 6,000 (9,240 on 2026-11-29).
     expect(
-      copySize.width === heroSize.width && copySize.height === heroSize.height && strokeBoth.same && strokeOne.inside > 1000 && strokeTwo.inside > 1000 && strokeBoth.outside === 0,
-      "FIG D6 the copy has the pixel size of the original, both strokes are in it, and no other pixel changed",
+      copySize.width === heroSize.width && copySize.height === heroSize.height && strokeBoth.same && strokeOne.inside > 6000 && strokeTwo.inside > 6000 && strokeBoth.outside === 0,
+      "FIG D6 the copy has the pixel size of the original, both strokes are in it with the pen scaled to the figure width, and no other pixel changed",
       JSON.stringify({ copySize, strokeOne: strokeOne.inside, strokeTwo: strokeTwo.inside, outsideBands: strokeBoth.outside, bandA, bandB }),
     )
     copyFileSync(heroCopy, path.join(logDir, "desktop-figures-copy-hero.png"))

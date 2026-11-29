@@ -3,6 +3,7 @@ import { icon } from "../app/icons"
 import type { PinStore } from "../app/pins"
 import { saveToolPrefs, type ToolPrefs, type ViewState } from "../app/prefs"
 import { SIZE_RANGES } from "../app/sizes"
+import { figureScale } from "../figures/figure-scale"
 import type { ToolbarButtonId } from "../app/toolbar-buttons"
 import type { EraserSweep } from "../ink/eraser"
 import { HOLD_MS, HOLD_SLOP_PX, HoldDetector, realClock } from "../ink/hold-detector"
@@ -321,6 +322,7 @@ export class PdfView implements ViewInputHost {
       message: (text) => options.onError(text),
       prefs: () => this.toolbar.current,
       locked: () => this.viewState.locked,
+      figure: options.fixedPages,
       changed: () => options.onInkChange(),
       undo: () => this.undo(),
       redo: () => this.redo(),
@@ -563,21 +565,24 @@ export class PdfView implements ViewInputHost {
       return true
     }
     const pick = prefs[prefs.tool]
+    // WHY: on a figure the sizes follow the picture width (unit 4.14, Q-A 3:5.3). A PDF gets 1.
+    const k = this.options.fixedPages ? figureScale(this.column.surfaceAt(point.index)?.entry.width) : 1
+    const width = pick.width * k
     this.clearLocal()
-    this.live.start({ id: randomId(), page: point.key, tool: prefs.tool, color: pick.color, width: pick.width })
+    this.live.start({ id: randomId(), page: point.key, tool: prefs.tool, color: pick.color, width })
     this.live.add([point.x, point.y])
     this.resize = null
     this.hold.start(event.clientX, event.clientY)
-    if (prefs.tool === "highlighter") this.startGrow(event, pick.width)
+    if (prefs.tool === "highlighter") this.startGrow(event, width, SIZE_RANGES.highlighter.max * k)
     this.scheduleLivePaint()
     return true
   }
 
   // ---- Hold to grow ---------------------------------------------------------
 
-  private startGrow(event: PointerEvent, width: number): void {
+  private startGrow(event: PointerEvent, width: number, max: number): void {
     this.stopGrow()
-    this.grow.start(event.clientX, event.clientY, performance.now(), width, SIZE_RANGES.highlighter.max)
+    this.grow.start(event.clientX, event.clientY, performance.now(), width, max)
     this.growTimer = window.setTimeout(() => {
       this.growTimer = 0
       this.growStep()

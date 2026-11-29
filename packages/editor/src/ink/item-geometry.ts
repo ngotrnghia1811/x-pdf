@@ -109,7 +109,9 @@ export function transformedFields(item: PageItem, t: Transform): ItemFields {
   if (item.kind === "note") return { x, y }
   // WHY no size write for a move: a concurrent crop keeps its new dimensions.
   if (isPicture(item)) return t.scale === 1 ? { x, y } : { x, y, w: item.w * t.scale, h: item.h * t.scale }
-  const size = clampTextSize(item.size * t.scale)
+  // WHY the item's own size widens the range: on a figure the text size follows the picture
+  // width (unit 4.14, Q-A 3:5.3) and can lie outside 8 to 48. A move (scale 1) must not change it.
+  const size = Math.min(Math.max(TEXT_SIZE.max, item.size), Math.max(Math.min(TEXT_SIZE.min, item.size), item.size * t.scale))
   const factor = size / item.size
   return { x, y, size, w: Math.max(TEXT_BOX_MIN_WIDTH, item.w * factor) }
 }

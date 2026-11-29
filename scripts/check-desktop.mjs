@@ -93,10 +93,20 @@ async function frontApp() {
     const info = (await execFileAsync("lsappinfo", ["info", "-only", "name", "-only", "pid", asn])).stdout
     const name = /"LSDisplayName"="([^"]*)"/.exec(info)?.[1] ?? ""
     const pid = Number(/"pid"=(\d+)/.exec(info)?.[1] ?? 0)
-    return name || pid ? { name, pid } : null
+    const bundle = (await execFileAsync("lsappinfo", ["info", "-only", "bundlepath", asn]).catch(() => ({ stdout: "" }))).stdout
+    const bundlePath = /"LSBundlePath"="([^"]*)"/.exec(bundle)?.[1] ?? ""
+    return name || pid ? { name, pid, bundlePath } : null
   } catch {
     return null
   }
+}
+
+// WHY: the name "Electron" is also the name of any other Electron app in dev mode, for example an app
+// of another repo that the user opens during the check (2026-11-29: x-browser, no hit of x-pdf).
+// An app counts as ours when its bundle is in this repo, in the Playwright cache or in a check folder.
+// An unknown bundle path counts as ours, so the guard stays strict when lsappinfo gives no path.
+function isOurApp(bundlePath) {
+  return bundlePath === "" || bundlePath.startsWith(ROOT) || bundlePath.includes("ms-playwright") || bundlePath.includes("x-pdf-check")
 }
 
 // WHY the pids: the real x-pdf app of the user has the same name as the
@@ -112,7 +122,7 @@ function startFocusWatch() {
     if (app) {
       focus.samples += 1
       focus.names.set(app.name, (focus.names.get(app.name) ?? 0) + 1)
-      if (focus.pids.has(app.pid) || /Electron|Chrome|Chromium/.test(app.name)) focus.hits.push(`${app.name} (pid ${app.pid})`)
+      if (focus.pids.has(app.pid) || (/Electron|Chrome|Chromium/.test(app.name) && isOurApp(app.bundlePath))) focus.hits.push(`${app.name} (pid ${app.pid})`)
     }
     if (focus.running) focus.timer = setTimeout(tick, 150)
   }

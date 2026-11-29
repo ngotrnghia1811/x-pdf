@@ -37,4 +37,16 @@ describe("mixed item geometry for the lasso", () => {
     expect(transformedFields(text, { ...t, scale: 100 })).toMatchObject({ size: 48, w: 100 * 48 / 14 })
     expect(transformedFields(text, { ...t, scale: 0.01 })).toMatchObject({ size: 8 })
   })
+  it("keeps a text size outside 8 to 48 on a move, for a figure (Q-A 3:5.3)", () => {
+    const move = { dx: 5, dy: 10, scale: 1, anchorX: 0, anchorY: 0 }
+    const big: PageItem = { ...text, id: "big", size: 36, w: 400 } as PageItem
+    const small: PageItem = { ...text, id: "small", size: 4.5, w: 60 } as PageItem
+    expect(transformedFields(big, move)).toMatchObject({ x: 25, y: 40, size: 36 })
+    expect(transformedFields(small, move)).toMatchObject({ size: 4.5 })
+    // A resize may grow a small text, and may shrink a big one. The old limits still hold for the rest.
+    expect(transformedFields(small, { ...move, scale: 2 })).toMatchObject({ size: 9 })
+    expect(transformedFields(big, { ...move, scale: 0.5 })).toMatchObject({ size: 18 })
+    expect(transformedFields(big, { ...move, scale: 100 })).toMatchObject({ size: 48 })
+    expect(transformedFields(small, { ...move, scale: 0.01 })).toMatchObject({ size: 4.5 })
+  })
 })

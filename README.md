@@ -740,7 +740,10 @@ A figure is a PNG picture that you draw on (unit 4.14, Q-A 2:16.2, Q-A 2:16.3, Q
 - The page of a figure:
   - A figure opens as one page with the pixel size of the PNG. One pixel is one page unit. All ink tools work as on a PDF.
   - The page tools are off: add, copy, delete, rotate, join, move, select and the page menu. The bookmark stays.
-  - The sizes of the pen and the text are in page units. On a 2560 pixel figure the default pen is thin. Use the size slider.
+  - The pen scale (Q-A 3:5.3, `figure-scale.ts`): the pen, the highlighter and the text are in page units, and one page unit is one PNG pixel. So on a figure the size on the page is the size that you pick times (picture width / 1000). A 2560 pixel figure draws a pen of 2 as 5.12 pixels. A PDF keeps its sizes.
+    - The size slider and the saved settings keep the size that you pick. A stroke keeps the width that it had when drawn, so a changed picture does not change old ink.
+    - The eraser has no scale. Its radius is in screen pixels, so it looks the same on every page.
+    - A new text box gets the scaled size, box width and edge. A move with the lasso keeps a text size outside 8 to 48. A resize of a text still stops at 48 on the large side.
 - The ink copy:
   - The Mac with the figure folder writes `<name> (ink).png` about 5 seconds after the last ink change. A change from any device counts. It uses the same queue as Keep ink copies (`copy-queue.ts`), one figure at a time.
   - The copy has the pixel size of the original. The Mac draws the original and then the ink in a canvas, with the same painter as the Screenshot.
@@ -1475,6 +1478,7 @@ The log files are in `pen-test-logs/`. They hold the totals and the first and la
   - Step 20: a watcher reads the front app every 150 ms with `lsappinfo`. It needs no permission prompt.
     - It runs from before the first app starts to the end.
     - The step fails if an app of the check, Electron, Chrome or Chromium is the front app.
+    - An app with one of these names counts only when its bundle is in this repo, in the Playwright cache or in a check folder, or when its path is unknown. WHY: an Electron app of another repo that you open during a run has the same name "Electron" and gave a false hit on 2026-11-29 (the app of `x-browser`).
     - It prints the front app names that it saw.
   - The screenshots and `desktop-A-folder-tree.txt` go to `check-logs/`.
 - `pnpm check:pen-test` builds the pen test page, starts the real server, and tests the page in WebKit and Chromium with synthetic pen and touch events. It prints `PASS` at the end when every step passed.
@@ -1599,7 +1603,7 @@ Desktop WebKit cannot make synthetic Touch Events. Both checks print SKIP for th
   - `excalidraw-mount.ts`: the lazy chunk with React and Excalidraw. `excalidraw-assets.ts`: the font folder and the `FontFace` wrapper. `font-source.ts`: the removal of the esm.sh fallback. Pure code.
 - `packages/editor/src/figures/`: the figures, the PNG pictures that you draw on (unit 4.14). Pure code except where it says.
   - `figure-path.ts`: the copy name ` (ink).png`, which names are figures, the safe path, the PNG size from the header, the limit of 25 million pixels and its message. `figure-types.ts`: the types of the scan answer.
-  - `figure-id.ts`: the id of a figure from its path. `figure-pdf.ts`: the PDF of one page that has the pixel size of the PNG. `figure-plan.ts`: compares the figures in the library with the scan and gives the adds, the changes, the Trash moves and the returns.
+  - `figure-scale.ts`: the pen scale of a figure, the picture width over 1000 (Q-A 3:5.3). `figure-id.ts`: the id of a figure from its path. `figure-pdf.ts`: the PDF of one page that has the pixel size of the PNG. `figure-plan.ts`: compares the figures in the library with the scan and gives the adds, the changes, the Trash moves and the returns.
   - `figure-link.ts`: runs the plan in rounds, stores the PDF bytes, changes the library and tells the copy keeper. It never writes the disk.
   - `figure-tree.ts`: the folder rows of the Figures part from the figure paths. `figures-part.ts`: the part "Figures" in the file list.
   - `figure-copy.ts`: draws the original PNG and the ink into the copy (it needs a canvas). `figure-copy-job.ts`: reads the PNG and the ink of one figure, open or stored, and gives the bytes to write.

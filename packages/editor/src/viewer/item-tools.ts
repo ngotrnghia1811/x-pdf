@@ -1,6 +1,7 @@
 import type { ToolPrefs } from "../app/prefs"
 import type { InkDoc } from "../ink/ink-doc"
 import { hitItem } from "../ink/item-geometry"
+import { figureScale } from "../figures/figure-scale"
 import { TEXT_BOX_WIDTH } from "../ink/page-items"
 import { LINE_HEIGHT } from "../ink/text-layout"
 import type { PagePoint, PageColumn } from "./page-column"
@@ -35,6 +36,8 @@ export interface ItemToolsOptions {
   message(text: string): void
   prefs(): ToolPrefs
   locked(): boolean
+  // True for a figure (unit 4.14): the text size follows the picture width (Q-A 3:5.3).
+  figure?: boolean
   changed(): void
   undo(): void
   redo(): void
@@ -129,7 +132,13 @@ export class ItemTools {
       this.editor.close()
       return
     }
-    if (this.editor.isOpen) this.editor.apply({ size: prefs.text.width, color: prefs.text.color })
+    const key = this.editor.itemKey
+    if (this.editor.isOpen && key !== null) this.editor.apply({ size: prefs.text.width * this.scaleAt(this.options.column.indexOfKey(key)), color: prefs.text.color })
+  }
+
+  // The size factor of a page: 1 for a PDF, the picture width over 1000 for a figure (Q-A 3:5.3).
+  private scaleAt(index: number): number {
+    return this.options.figure === true ? figureScale(this.options.column.surfaceAt(index)?.entry.width) : 1
   }
 
   // Lock turned on: nothing stays open.
@@ -289,11 +298,15 @@ export class ItemTools {
     }
     const entry = column.surfaceAt(point.index)?.entry
     if (!entry) return
-    const { width: size, color } = this.options.prefs().text
-    const w = Math.max(40, Math.min(TEXT_BOX_WIDTH, entry.width - 2 * EDGE))
-    const x = Math.min(Math.max(EDGE, point.x), Math.max(EDGE, entry.width - EDGE - w))
+    const { width: picked, color } = this.options.prefs().text
+    // WHY: on a figure the size, the box width and the edge follow the picture width (Q-A 3:5.3).
+    const k = this.scaleAt(point.index)
+    const size = picked * k
+    const edge = EDGE * k
+    const w = Math.max(40 * k, Math.min(TEXT_BOX_WIDTH * k, entry.width - 2 * edge))
+    const x = Math.min(Math.max(edge, point.x), Math.max(edge, entry.width - edge - w))
     // WHY: the first line is centered on the tap.
-    const y = Math.min(Math.max(EDGE / 2, point.y - (LINE_HEIGHT * size) / 2), Math.max(EDGE / 2, entry.height - EDGE / 2 - LINE_HEIGHT * size))
+    const y = Math.min(Math.max(edge / 2, point.y - (LINE_HEIGHT * size) / 2), Math.max(edge / 2, entry.height - edge / 2 - LINE_HEIGHT * size))
     this.editor.openNew({ key: point.key, x, y, w, size, color })
   }
 }
