@@ -192,7 +192,7 @@ export class ContentIndex {
   }
 
   // Deletes what no file names any more. WHY the Trash counts: a PDF in the Trash keeps its
-  // bytes until the Trash is emptied (README, The PDF folder), so its text stays too and a
+  // bytes until the Trash is emptied (docs/manual.md, The PDF folder), so its text stays too and a
   // restore needs no new read.
   private async prune(): Promise<void> {
     const files = this.deps.files()

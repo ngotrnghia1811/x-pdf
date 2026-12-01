@@ -195,7 +195,7 @@ describe("the nearest miss and the log line", () => {
     expect(["box-error", "oval-error"]).toContain(miss?.rule)
   })
 
-  it("writes the line form that the README names", () => {
+  it("writes the line form that the manual names", () => {
     const points = square(160, 30)
     const text = shapeMissText("pen", points, 1, explainShape(points, 1, "pen").misses)
     expect(text).toBe("pen size=160x160 rule=box-error value=11.9% limit=6.5% also=oval-error:14%/6%")

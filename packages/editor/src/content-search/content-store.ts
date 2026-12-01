@@ -5,7 +5,7 @@ import { readRecord, type TextRecord } from "./text-record"
 // The stored text and plans of the content search, in IndexedDB (unit 4.13, Q-A 2:18.3 line 3).
 //
 // - WHY a database of its own and never `x-pdf-files`: the cleanup of the PDF bytes deletes
-//   each key that the library does not name (README, Diagrams). A text record under a PDF key
+//   each key that the library does not name (docs/manual.md, Diagrams). A text record under a PDF key
 //   would go in the next sweep.
 // - WHY it does not sync: each device reads its own PDFs. A loss of this database loses
 //   nothing, because x-pdf reads the text again.
